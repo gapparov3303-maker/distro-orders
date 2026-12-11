@@ -501,8 +501,8 @@ const pubCfg = (cfg, admin) => {
   c.shop.far.req = '';
   return c;
 };
-const publicOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.tg; delete x.msgs; delete x.rs; delete x.cm; delete x.cr; delete x.crAt; delete x.whu; delete x.shu; delete x.sntu; return x; };
-const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.msgs; delete x.rs; delete x.cm; delete x.whu; delete x.shu; delete x.sntu; return x; };
+const publicOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.tg; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.vd; delete x.cr; delete x.crAt; delete x.whu; delete x.shu; delete x.sntu; return x; };
+const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.whu; delete x.shu; delete x.sntu; return x; };
 /* Заказ для кладовщика: состав и данные покупателя, чтобы сверить привезённое; без внутренних полей. */
 const whOrder = o => ({ id: o.id, createdAt: o.createdAt, status: o.status, mode: o.mode, name: o.name, org: o.org || '', phone: o.phone, items: o.items || [], total: o.total, comment: o.comment || '', wh: o.wh || null, ship: !!o.ship, sent: !!o.sent, sat: o.sent ? o.sent.at : '' });
 /* Отправка разрешена и записана в долг: заказ уже нельзя отменить (долг в журнале расчётов закрывается оплатой, а не отменой заказа). */
@@ -1434,9 +1434,9 @@ function cashSince(rows, cash) {
   let need = cash, last = '';
   for (let i = rows.length - 1; i >= 0 && need > 0; i--) {
     const r = rows[i];
-    if (r.k === 'rv' && r.du) { vs.push(r); continue; }
+    if (r.k === 'rv' && r.du || r.k === 'vs' && r.o) { vs.push(r); continue; }
     if (r.k !== 'in') continue;
-    const vi = r.du ? vs.findIndex(v => v.du === r.du && v.a === r.a) : -1;
+    const vi = r.du ? vs.findIndex(v => v.du === r.du && v.a === r.a) : r.o ? vs.findIndex(v => v.o === r.o) : -1;
     if (vi >= 0) { vs.splice(vi, 1); continue; }
     need -= Number(r.a) || 0; last = r.t;
   }
@@ -1743,29 +1743,36 @@ function statRange(period) {
   if (period === 'prev') { const last = addDays(first, -1); return { period, from: last.slice(0, 7) + '-01', to: last }; }
   return { period: 'month', from: first, to: today };
 }
-function rpAdd(rp, o, pct, catOf) {
+function rpAdd(rp, o, pct, catOf, sg, cmFix) {
+  sg = sg === -1 ? -1 : 1;   // −1: откат продажи (записывается как минус в записи дня)
   const total = Number(o.total) || 0;
   if (!rp.n) rp.v = 2;   // день начат с подсчётом заказов по товарам и категориям (у записей до этого счёта поля v нет)
   if (rp.cb === undefined) rp.cb = Math.max(0, (Number(rp.sum) || 0) - (Number(rp.fee) || 0));   // запись дня, начатая до комиссии
   const base = Math.max(0, total - (Number(o.fee) || 0));
-  rp.cb += base; rp.cm = (Number(rp.cm) || 0) + Math.round(base * (Number(pct) || 0) / 100);
-  rp.n += 1; rp.sum += total; rp.disc += Number(o.disc) || 0; rp.fee += Number(o.fee) || 0;
+  rp.cb += sg * base; rp.cm = (Number(rp.cm) || 0) + sg * (cmFix !== undefined ? cmFix : Math.round(base * (Number(pct) || 0) / 100));
+  rp.n += sg; rp.sum += sg * total; rp.disc += sg * (Number(o.disc) || 0); rp.fee += sg * (Number(o.fee) || 0);
   const seen = new Set(), cats = new Set();
   for (const it of o.items || []) {
     const qty = Number(it.qty) || 0;
     let x = rp.items.find(y => y.id === it.id);
     if (!x) { x = { id: String(it.id), name: cleanStr(it.name, 60), qty: 0, sum: 0 }; if (catOf) x.c = catOf(String(it.id)); rp.items.push(x); }
-    x.qty += qty; x.sum += qty * (Number(it.price) || 0);
-    if (rp.v === 2 && !seen.has(x.id)) { seen.add(x.id); x.n = (Number(x.n) || 0) + 1; }
+    x.qty += sg * qty; x.sum += sg * qty * (Number(it.price) || 0);
+    if (rp.v === 2 && !seen.has(x.id)) { seen.add(x.id); x.n = (Number(x.n) || 0) + sg; }
     if (catOf) cats.add(x.c !== undefined ? x.c : catOf(x.id));
   }
-  if (rp.v === 2 && cats.size) { rp.cn = rp.cn || {}; cats.forEach(c => { rp.cn[c] = (Number(rp.cn[c]) || 0) + 1; }); }
+  if (rp.v === 2 && cats.size) { rp.cn = rp.cn || {}; cats.forEach(c => { rp.cn[c] = (Number(rp.cn[c]) || 0) + sg; }); }
   if (o.uid) {
     let c = rp.cl.find(y => y.uid === o.uid);
     if (!c) { if (rp.cl.length >= 400) return; c = { uid: o.uid, name: '', org: '', n: 0, sum: 0 }; rp.cl.push(c); }
     c.name = cleanStr(o.name, 60) || c.name; c.org = cleanStr(o.org || '', 80) || c.org;
-    c.n += 1; c.sum += total;
+    c.n += sg; c.sum += sg * total;
   }
+}
+/* После полного стирания продажи убирает из записи дня пустые строки (товар, покупатель, категория, у которых всё стало нулём). */
+function rpPrune(rp) {
+  rp.items = rp.items.filter(x => x.qty !== 0 || x.sum !== 0 || (Number(x.n) || 0) !== 0);
+  rp.cl = rp.cl.filter(c => c.n !== 0 || c.sum !== 0);
+  if (rp.cn) for (const k of Object.keys(rp.cn)) if (!rp.cn[k]) delete rp.cn[k];
 }
 /* Вес / объём товара сразу на двух языках: w — по-русски, wu — по-узбекски (для Excel на языке интерфейса). */
 function weightBoth(it) { setLang('uz'); const wu = weightLabel(it); setLang('ru'); return { w: weightLabel(it), wu }; }
@@ -2853,6 +2860,11 @@ export class Shop {
         const crs = (await this.crActive()).map(c => ({ id: c.id, name: c.name, phone: c.phone || '' }));
         return json({ orders, stats, crs });
       }
+      if (path === '/api/admin/sale-void' && method === 'POST') {
+        const r = await this.readBody(request, 1000);
+        if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+        return await this.voidSaleApi(u, null, r.body);
+      }
       if (path === '/api/admin/status' && method === 'POST') {
         const r = await this.readBody(request, 2000);
         if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
@@ -3889,6 +3901,7 @@ export class Shop {
         rpAdd(rp, o, await this.getPct(), await this.catOf());
         upd['rp:' + day] = rp;
         upd.ctot = tot0 + (Number(rp.cm) || 0) - cm0;
+        o.cmx = (Number(rp.cm) || 0) - cm0;   // комиссия, начисленная с этого заказа: нужна, если продажу отменят или сотрут
         const idx = (await this.st.get('rpx')) || [];
         if (!idx.includes(day)) {
           idx.push(day); idx.sort();
@@ -4017,7 +4030,7 @@ export class Shop {
     const act = (await this.st.get('act')) || [], hist = ((await this.st.get('hist')) || []).slice(0, 60);
     const del = (await this.getOrders(act)).filter(o => o.mode === 'delivery' && !o.far);
     const today = dayOf(new Date().toISOString());
-    const done = (await this.getOrders(hist)).filter(o => o.status === 'done' && o.mode === 'delivery' && o.cr === cour.id && dayOf(o.statusAt) === today);
+    const done = (await this.getOrders(hist)).filter(o => (o.status === 'done' || o.status === 'cancelled' && o.fs && o.vd) && o.mode === 'delivery' && o.cr === cour.id && dayOf(o.statusAt) === today);
     const list = await this.withBs(del.filter(o => o.status === 'ready').concat(done));
     const heads = await this.getMany([...new Set(list.map(o => o.uid).filter(Boolean))].map(u => 'lh:' + u));
     const orders = list.map(o => {
@@ -4158,6 +4171,211 @@ export class Shop {
   /* Продажа на месте. Доставщик, который одновременно агент (или владелец площадки), продаёт товар покупателю лично: заказ создаётся сразу «Выдан»,
      а оплата, наличные в кассе доставщика, долг, склад и отчёты проходят теми же шагами, что и при обычной выдаче (changeStatus).
      Покупатель — запись из общей базы; пока он не заходил в приложение, заказ записывается на его «аккаунт-заготовку» и после входа переходит к нему. */
+  /* --- отмена и стирание «Продажи на месте» --- */
+  /* Кто и как: доставщик (cour) отменяет свою продажу за сегодня; продавец отменяет любую; «стереть совсем» только владелец площадки. */
+  async voidSaleApi(u, cour, b) {
+    const id = String(b.id || ''), mode = b.mode === 'erase' ? 'erase' : 'cancel';
+    if (!validId(id)) return json({ error: 'bad_request' }, 400);
+    const admin = await this.isAdmin(u.id), owner = admin && await this.isOwnerUid(u.id);
+    let role;
+    if (mode === 'erase') { if (!owner) return json({ error: 'forbidden' }, 403); role = 'owner'; }
+    else role = cour ? 'courier' : owner ? 'owner' : 'admin';
+    const res = await this.voidSale(id, mode, { id: u.id, name: whoName(u) }, role, cour, { why: cleanStr(b.why || '', WHY_MAX), ack: b.ack === true });
+    if (res.err) {
+      const st = { not_found: 404, forbidden: 403, not_yours: 403, bad_request: 400, not_field: 400 }[res.err] || 409;
+      return json({ error: res.err, warn: res.warn, order: res.order ? adminOrder(await this.bs1(res.order)) : undefined }, st);
+    }
+    const c = res.cid ? await this.crGet(res.cid) : null;
+    return json({ ok: true, erased: !!res.erased, same: !!res.same, order: res.order && !res.erased ? adminOrder(await this.bs1(res.order)) : undefined, cash: c ? Number(c.cash) || 0 : undefined });
+  }
+  /* mode: cancel (заказ остаётся серым «Отменён», откат пишется сегодняшним числом) или erase (заказ и все его следы исчезают).
+     Откатываются: долг покупателя, касса доставщика, остаток на складе, комиссия, отчёт, счётчики. Если деньги уже ушли дальше (сдача, оплата долга, сверка безнала),
+     без ack: true вернётся need_ack с цифрами. Все записи кладутся одним put, сообщения уходят после. */
+  async voidSale(id, mode, by, role, cour, opts) {
+    opts = opts || {};
+    await this.ensureClients();
+    await this.ensureReports();
+    const o = await this.st.get('o:' + id);
+    if (!o || typeof o !== 'object') return { err: 'not_found' };
+    if (!o.fs) return { err: 'not_field', order: o };
+    const erase = mode === 'erase';
+    if (erase && role !== 'owner') return { err: 'forbidden' };
+    const nowIso = new Date().toISOString(), today = dayOf(nowIso);
+    if (role === 'courier' && (!cour || o.cr !== cour.id)) return { err: 'not_yours', order: o };
+    const done = o.status === 'done', voided = o.status === 'cancelled' && !!o.vd;
+    if (!erase && voided) return { order: o, same: true, cid: o.cr };
+    if (!done && !voided) return { err: 'bad_state', order: o };
+    if (role === 'courier' && dayOf(o.statusAt) !== today) return { err: 'not_today', order: o };
+
+    const total = Number(o.total) || 0, pay = o.pay || {}, uid = o.uid;
+    const upd = {}, del = [];
+    const whyTxt = erase ? '' : cleanStr(opts.why || '', WHY_MAX);
+    const c = o.cr ? await this.crGet(o.cr) : null;
+
+    // --- журнал расчётов покупателя: записи этого заказа (выдача в долг и оплаченная сразу часть) и их отмены
+    const ord = uid ? await this.lgLoad(uid) : null;
+    const mine = ord ? ord.lg.rows.filter(r => r.ref === o.id && (r.k === 'ch' || r.k === 'pay')) : [];
+    const gone = ord ? new Set(ord.lg.rows.filter(r => r.k === 'rv').map(r => r.of)) : new Set();
+    const mineNs = new Set(mine.map(r => r.n));
+    if (done && pay.m === 'credit' && uid && total > 0 && !mine.some(r => r.k === 'ch')) return { err: 'archived', order: o };   // запись о долге уже свёрнута в архив журнала
+    const payRow = mine.find(r => r.k === 'pay'), paidVoided = !!(payRow && gone.has(payRow.n));
+    const paid = pay.m === 'credit' ? Number(pay.paid) || 0 : 0;
+    // сколько этот заказ дал в кассу доставщика (наличными) и в список сверки (карта, перечисление); отменённая оплата части уже убрана своей отменой
+    const cashIn = done ? (pay.m === 'cash' ? total : pay.m === 'credit' && pay.pm === 'cash' && !paidVoided ? paid : 0) : 0;
+    const nvIn = done ? (pay.m === 'card' || pay.m === 'bank' ? total : pay.m === 'credit' && paid && pay.pm !== 'cash' && !paidVoided ? paid : 0) : 0;
+    const nvE = c ? (c.nv || []).find(x => x.o === o.id) : null;
+
+    // --- предупреждения: деньги ушли дальше, и откат уводит кассу или баланс покупателя в минус
+    const warn = {};
+    let rowsAfter = null;
+    if (ord) {
+      rowsAfter = ord.lg.rows.filter(r => !mineNs.has(r.n) && !(r.k === 'rv' || r.k === 'rs') || (r.k === 'rv' || r.k === 'rs') && !mineNs.has(r.of));
+      if (done) {
+        const before = lgState(ord.lg.rows, ord.lg.base, ord.lg.rows).bal, after = lgState(rowsAfter, ord.lg.base, rowsAfter).bal;
+        if (after < 0 && after < before) warn.bal = { before, after };
+      }
+    }
+    if (done && c && cashIn > 0 && (Number(c.cash) || 0) - cashIn < 0) warn.cash = { have: Number(c.cash) || 0, a: cashIn, after: (Number(c.cash) || 0) - cashIn };
+    if (done && c && nvIn > 0 && !nvE) warn.bank = { a: nvIn };
+    if (Object.keys(warn).length && !opts.ack) return { err: 'need_ack', warn, order: o };
+
+    // --- итоги площадки: выданное и отчёт, комиссия
+    const pct = await this.getPct(), catOf = await this.catOf();
+    const idxAdd = async day => {
+      const idx = upd.rpx || (await this.st.get('rpx')) || [];
+      if (idx.includes(day)) return;
+      idx.push(day); idx.sort();
+      const drop = idx.splice(0, Math.max(0, idx.length - RP_KEEP));
+      if (drop.length) await this.st.delete(drop.map(d => 'rp:' + d));
+      upd.rpx = idx;
+    };
+    const base = Math.max(0, total - (Number(o.fee) || 0));
+    let cmv = null;   // комиссия этого заказа
+    if (done) {
+      cmv = Number.isFinite(o.cmx) ? o.cmx : Math.round(base * (Number(pct) || 0) / 100);
+      const stats = (await this.st.get('stats')) || { doneSum: 0, doneCount: 0 };
+      stats.doneSum = Math.max(0, stats.doneSum - total); stats.doneCount = Math.max(0, stats.doneCount - 1);
+      upd.stats = stats;
+      const tot0 = await this.commAccrued();
+      upd.ctot = tot0 - cmv;
+      if (erase) {
+        const day = dayOf(o.statusAt), rp = await this.st.get('rp:' + day);
+        if (rp) { rpAdd(rp, o, pct, catOf, -1, cmv); rpPrune(rp); upd['rp:' + day] = rp; }
+      } else {
+        const rp = (await this.st.get('rp:' + today)) || newRp();
+        rpAdd(rp, o, pct, catOf, -1, cmv);
+        upd['rp:' + today] = rp;
+        await idxAdd(today);
+      }
+    } else if (erase && o.vd) {
+      // уже отменённая продажа: стираем и саму продажу в её дне, и откат в его дне (итог комиссии и выданного не меняется)
+      const cm = Number(o.vd.cm) || 0;
+      const d1 = dayOf(o.vd.da || o.createdAt), d2 = String(o.vd.day || '');
+      const rp1 = await this.st.get('rp:' + d1);
+      if (rp1) { rpAdd(rp1, o, pct, catOf, -1, cm); rpPrune(rp1); upd['rp:' + d1] = rp1; }
+      const rp2 = d2 ? (d2 === d1 && rp1 ? rp1 : await this.st.get('rp:' + d2)) : null;
+      if (rp2) { rpAdd(rp2, o, pct, catOf, 1, cm); rpPrune(rp2); upd['rp:' + d2] = rp2; }
+    }
+
+    // --- счётчики покупателя
+    if (done && uid) {
+      const cl = await this.getClient(uid);
+      if (cl) { cl.ds = Math.max(0, cl.ds - 1); cl.sum = Math.max(0, cl.sum - total); cl.n = Math.max(0, cl.n - 1); upd['c:' + uid] = cl; }
+    }
+
+    // --- склад: проданное возвращается; при стирании записи журнала этого заказа убираются
+    {
+      const stk = await this.getStk(), rows = [];
+      let touched = false;
+      if (done) for (const it of o.items || []) {
+        const s = stk[it.id], qty = Number(it.qty) || 0;
+        if (!s || !(qty > 0)) continue;
+        s.q += qty; touched = true;
+        if (!erase) rows.push({ t: nowIso, id: it.id, name: ruTitle(it), kind: 'ret', d: qty, q: s.q, ref: o.id });
+      }
+      if (touched) upd.stk = stk;
+      if (erase) { const jr = (await this.st.get('jr')) || [], jr2 = jr.filter(r => r.ref !== o.id); if (jr2.length !== jr.length) upd.jr = jr2; }
+      else if (rows.length) upd.jr = await this.jrWith(rows);
+    }
+
+    // --- журнал расчётов с покупателем
+    if (ord && mine.length) {
+      if (erase) {
+        ord.lg.rows = ord.lg.rows.filter(r => !mineNs.has(r.n) && !((r.k === 'rv' || r.k === 'rs') && mineNs.has(r.of)));
+        Object.assign(upd, (await this.lgSave(uid, ord.lg, ord.lh)).put);
+      } else {
+        const adds = mine.filter(r => !gone.has(r.n)).map(r => ({ k: 'rv', of: r.n, d: -r.d, a: r.a, by: by.id, bn: by.name, why: whyTxt }));
+        if (adds.length) Object.assign(upd, (await this.lgAdd(uid, adds)).put);
+      }
+    }
+
+    // --- касса доставщика и список сверки безнала
+    if (c) {
+      if (erase) {
+        const lg = (await this.st.get('cc:' + c.id)) || { rows: [], seq: 0 };
+        let rows = lg.rows.filter(r => r.o !== o.id);
+        if (paidVoided && pay.pm === 'cash') { const i = rows.findIndex(r => r.k === 'rv' && r.du === uid && r.a === paid); if (i >= 0) rows.splice(i, 1); }
+        lg.rows = rows;
+        c.cash = (Number(c.cash) || 0) - cashIn;
+        c.nv = (c.nv || []).filter(x => x.o !== o.id);
+        Object.assign(upd, crSave(c, lg));
+      } else if (done) {
+        const adds = [];
+        if (cashIn > 0) adds.push({ k: 'vs', d: -cashIn, a: cashIn, o: o.id, nm: o.name || '' });
+        if (nvE) { c.nv = c.nv.filter(x => x.o !== o.id); adds.push({ k: 'nx', d: 0, a: Number(nvE.a) || nvIn, m: nvE.m, o: o.id, nm: o.name || '' }); }
+        if (adds.length) Object.assign(upd, await this.crAdd(c, adds));
+      }
+    }
+
+    // --- сам заказ
+    const extra = (o.msgs || []).concat(o.cm || []);
+    if (erase) {
+      del.push('o:' + o.id);
+      if (uid) upd['m:' + uid] = ((await this.st.get('m:' + uid)) || []).filter(x => x !== o.id);
+      upd.hist = ((await this.st.get('hist')) || []).filter(x => x !== o.id);
+      upd.act = ((await this.st.get('act')) || []).filter(x => x !== o.id);
+    } else {
+      o.vd = { at: nowIso, by: by.id, bn: by.name, role, why: whyTxt, day: today, da: o.statusAt, cm: cmv };
+      o.status = 'cancelled'; o.statusAt = nowIso;
+      upd['o:' + o.id] = o;
+    }
+    await this.st.put(upd);
+    if (del.length) await this.st.delete(del);
+
+    // --- сообщения: после записи, ошибки Telegram откат не трогают
+    try {
+      if (erase) {
+        for (const m of extra.slice(0, 20)) { try { await this.tg('deleteMessage', { chat_id: m.chat_id, message_id: m.message_id }); } catch (e) { /* сообщение уже могло исчезнуть */ } }
+      } else {
+        await this.afterChange(o, null);
+        await this.voidTell(o, by, role, c);
+      }
+    } catch (e) { console.error('sale void notify failed', e && e.message || e); }
+    return { order: erase ? null : o, erased: erase, cid: o.cr };
+  }
+  /* Сообщения об отмене продажи: покупателю; продавцам, если отменил доставщик; доставщику, если отменил продавец или владелец. */
+  async voidTell(o, by, role, c) {
+    if (!this.env.BOT_TOKEN) return;
+    const total = Number(o.total) || 0, why = o.vd && o.vd.why || '';
+    if (o.uid && !o.vu) {   // покупателю-заготовке (ещё без Telegram) писать некуда
+      try {
+        setLang(o.lang === 'uz' ? 'uz' : 'ru');
+        const credit = o.pay && o.pay.m === 'credit';
+        await this.tg('sendMessage', { chat_id: o.uid, text: L('❌ Продажа ' + o.id + ' (' + money(total) + ') отменена.' + (why ? '\nПричина: ' + why : '') + (credit ? '\nДолг по этой продаже убран.' : ''),
+          '❌ ' + o.id + ' sotuvi (' + money(total) + ') bekor qilindi.' + (why ? '\nSabab: ' + why : '') + (credit ? '\nBu sotuv boʻyicha qarz olib tashlandi.' : '')), reply_markup: openBtn(this.origin, o.lang === 'uz' ? 'Buyurtmalarim' : 'Мои заказы', this.origin + '/?v=mine') });
+      } catch (e) { console.error('void buyer notify failed', e && e.message || e); }
+    }
+    if (role === 'courier') {
+      await this.notifyAdmins(biL(() => L('❌ Доставщик ' + (o.crn || by.name) + ' отменил продажу ' + o.id + ' (' + (o.name || '') + ', ' + money(total) + ').' + (why ? '\nПричина: ' + why : ''),
+        '❌ Yetkazuvchi ' + (o.crn || by.name) + ' ' + o.id + ' sotuvini bekor qildi (' + (o.name || '') + ', ' + money(total) + ').' + (why ? '\nSabab: ' + why : ''))), btn2('Buyurtmalar', 'Заказы'));
+    } else if (c && c.uid && c.uid !== by.id) {
+      try {
+        await this.tg('sendMessage', { chat_id: c.uid, text: biL(() => L('❌ Продавец отменил вашу продажу ' + o.id + ' (' + (o.name || '') + ', ' + money(total) + ').' + (why ? '\nПричина: ' + why : '') + '\nНаличные на руках: ' + money(Number(c.cash) || 0) + '.',
+          '❌ Sotuvchi ' + o.id + ' sotuvingizni bekor qildi (' + (o.name || '') + ', ' + money(total) + ').' + (why ? '\nSabab: ' + why : '') + '\nQoʻlingizdagi naqd: ' + money(Number(c.cash) || 0) + '.')),
+        reply_markup: openBtn(this.origin, btn2('Mening kassam', 'Моя касса'), courierUrl(this.origin, this.did)) });
+      } catch (e) { console.error('void courier notify failed', e && e.message || e); }
+    }
+  }
   async courierSale(u, cour, body) {
     if (await this.isOff()) return json({ error: 'shop_off' }, 403);
     if (!this.env.HUB) return json({ error: 'no_hub' }, 403);
@@ -4256,6 +4474,12 @@ export class Shop {
       const r = await this.readBody(request, 6000);
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
       return await this.courierSale(u, cour, r.body);
+    }
+    // отмена продажи на месте: доставщик отменяет свою продажу за сегодня (владелец ещё и стирает)
+    if (path === '/api/courier/sale-void' && method === 'POST') {
+      const r = await this.readBody(request, 1000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      return await this.voidSaleApi(u, cour, r.body);
     }
     if (path === '/api/courier/debts' && method === 'GET') return json(await this.debtList());
     const dm = path.match(/^\/api\/courier\/debts\/(\d{1,15})(?:\/(pay|remind))?$/);
@@ -4504,6 +4728,7 @@ export class Shop {
     const rows = lg.rows.filter(r => r.k !== 'rv' && r.k !== 'rs').slice(-LG_SHOW).reverse().map(r => {
       const x = { n: r.n, g: r.g || r.n, t: r.t, k: r.k, a: r.a };
       if (r.k === 'pay') { x.m = r.m; if (voided.has(r.n)) { x.void = true; x.vwhy = voided.get(r.n).why || ''; } }
+      else if (r.k === 'ch' && voided.has(r.n)) { x.void = true; x.vwhy = voided.get(r.n).why || ''; x.ref = r.ref || ''; x.due = r.due || ''; }
       else if (r.k === 'ac') { x.f = r.f || ''; x.e = r.e || ''; x.cb = Number(r.cb) || 0; }
       else { x.ref = r.ref || ''; x.due = r.due || ''; }
       if (r.cf) { x.cf = r.cf; x.bn = r.bn || ''; }

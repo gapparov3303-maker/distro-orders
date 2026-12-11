@@ -13430,6 +13430,467 @@ await t('скидка доставщика: расчёт на экране (пр
   assert.ok(/\.pyrow\[hidden\]\{display:none\}/.test(html) && /\.ons-pe\{/.test(html));
 });
 
+/* ---------- отмена и стирание продажи на месте ---------- */
+const svVoid = (sid, body, init) => callS(sid, 'POST', '/api/courier/sale-void', { init: init || iR(), body });
+const svAdm = (sid, body, init) => callS(sid, 'POST', '/api/admin/sale-void', { init: init || iD(), body });
+const svDay = () => new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10);
+/* состояние компании, по которому видно, что откат вернул всё как было (только числа, без времени записей) */
+async function svState(sid, rec, cid) {
+  const st = shopSt(sid), vu = fsUid(rec.id);
+  const rp = await st.get('rp:' + svDay()), cl = await st.get('c:' + vu), c = await st.get('cr:' + cid), lg = await st.get('lg:' + vu);
+  const stk = await st.get('stk');
+  return JSON.stringify({
+    stk: Object.fromEntries(Object.entries(stk || {}).map(([k, v]) => [k, [v.q, v.r]])),
+    stats: (await st.get('stats')) || { doneSum: 0, doneCount: 0 }, ctot: (await st.get('ctot')) || 0,
+    rp: rp ? { n: rp.n, sum: rp.sum, cm: rp.cm || 0, cb: rp.cb || 0, items: rp.items.map(i => [i.id, i.qty, i.sum, i.n]).sort(), cl: rp.cl.map(x => [x.n, x.sum]), cn: rp.cn || {} } : { n: 0, sum: 0, cm: 0, cb: 0, items: [], cl: [], cn: {} },
+    cl: cl ? [cl.n, cl.ds, cl.sum] : [0, 0, 0], cash: c ? [c.cash, (c.nv || []).length] : null, lg: lg ? [lg.rows.length, (await st.get('lh:' + vu)).bal] : [0, 0]
+  });
+}
+async function svWorld(over) {
+  const w = await fieldWorld();
+  const cid = await shopSt(w.sid).get('cru:' + DRV.id);
+  return Object.assign(w, { cid, vu: fsUid(w.rec.id) }, over || {});
+}
+/* владелец площадки как продавец этой компании: именно он может стирать совсем */
+const svOwner = async sid => { await shopSt(sid).put('admins', ((await shopSt(sid).get('admins')) || []).concat([SELLER.id])); };
+
+await t('отмена продажи: доставщик отменяет свою продажу за сегодня — касса, склад, отчёт, комиссия, счётчики как до продажи; заказ остаётся серым', async () => {
+  const { sid, rec, cid } = await svWorld();
+  const base = await svState(sid, rec, cid);
+  tgLog = [];
+  const sale = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  const id = sale.order.id;
+  assert.notEqual(await svState(sid, rec, cid), base);
+  const ctot1 = await shopSt(sid).get('ctot');
+  assert.ok(Number.isFinite((await shopSt(sid).get('o:' + id)).cmx), 'комиссия заказа записана');
+  // чужой доставщик и чужой заказ: нельзя
+  assert.equal((await svVoid(sid, { id: 'Z-NOPE1' })).status, 404);
+  const r = await svVoid(sid, { id, why: 'Ошибся в количестве' });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.deepEqual([d.ok, d.order.status, d.cash], [true, 'cancelled', 0]);
+  assert.deepEqual([d.order.vd.bn, d.order.vd.role, d.order.vd.why], ['Рустам', 'courier', 'Ошибся в количестве']);
+  const o = await shopSt(sid).get('o:' + id);
+  assert.deepEqual([o.status, o.fs, o.total], ['cancelled', 1, 1394000], 'заказ остался в истории');
+  // деньги и склад вернулись; отчёт и комиссия записаны сегодняшним минусом: итог как до продажи
+  const st = await svState(sid, rec, cid), b0 = JSON.parse(base), s1 = JSON.parse(st);
+  assert.deepEqual(s1.stk, b0.stk, 'товар вернулся на склад');
+  assert.deepEqual(s1.stats, { doneSum: 0, doneCount: 0 }, 'выдано как до продажи');
+  assert.deepEqual([s1.cash, s1.cl], [[0, 0], [0, 0, 0]], 'касса и счётчики покупателя');
+  assert.equal(await shopSt(sid).get('ctot'), ctot1 - (await shopSt(sid).get('o:' + id)).vd.cm, 'начислено на сумму комиссии меньше');
+  assert.equal(await shopSt(sid).get('ctot') || 0, 0, 'комиссия за отменённую продажу не начисляется');
+  assert.deepEqual([s1.rp.n, s1.rp.sum, s1.rp.cm], [0, 0, 0], 'в отчёте дня продажа и отмена дают ноль');
+  assert.deepEqual(s1.rp.items.map(i => [i[1], i[2]]), [[0, 0], [0, 0]]);
+  const cc = (await drvCash(iR(), sid)).rows.map(x => [x.k, x.o, x.a]);
+  assert.deepEqual(cc.slice().sort(), [['in', id, 1394000], ['vs', id, 1394000]], 'в кассе видно и поступление, и отмену');
+  const jr = (await shopSt(sid).get('jr')).filter(x => x.ref === id).map(x => [x.id, x.kind, x.d]);
+  assert.deepEqual(jr.sort(), [['p1', 'out', -2], ['p1', 'ret', 2], ['p2', 'out', -3], ['p2', 'ret', 3]].sort(), 'в журнале склада: списано и возвращено');
+  // продавец видит серый заказ с пометкой, доставщик — в списке «сегодня»
+  const so = (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.id === id);
+  assert.deepEqual([so.status, so.vd.bn], ['cancelled', 'Рустам']);
+  const co = (await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.find(x => x.id === id);
+  assert.deepEqual([co.status, co.vd.role], ['cancelled', 'courier']);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).cash, 0);
+  // покупатель-заготовка без Telegram: сообщений нет, продавцы узнают, что отменил доставщик
+  assert.ok(!tgAll('sendMessage', p => Number(p.chat_id) >= 1e13).length);
+  assert.ok(lastTg('sendMessage', p => p.chat_id === DIL.id && p.text.includes('Рустам') && p.text.includes(id) && p.text.includes('Ошибся')), 'продавец получил сообщение: кто, какой заказ, причина');
+  // повторная отмена ничего не меняет
+  const again = await jsonOf(await svVoid(sid, { id }));
+  assert.equal(again.same, true);
+  assert.equal(await svState(sid, rec, cid), st);
+  // отменить нельзя: стереть доставщик не может, не-продажу на месте тоже
+  assert.equal((await svVoid(sid, { id, mode: 'erase' })).status, 403);
+  const U = newUser();
+  const reg = await jsonOf(await callS(sid, 'POST', '/api/order', { init: U.init(), body: { cart: [{ id: 'p1', qty: 1 }], form: formFor(S.DEFAULT, 'pickup', {}), lang: 'ru' } }));
+  assert.equal((await svAdm(sid, { id: reg.order.id })).status, 400);
+  assert.equal((await (await svAdm(sid, { id: reg.order.id })).json()).error, 'not_field');
+});
+
+await t('отмена продажи: часть в долг — запись о долге помечается отменённой, наличные уходят из кассы; сообщение покупателю с Telegram', async () => {
+  const { sid, rec, cid, vu, terr } = await svWorld();
+  const B = newUser();
+  await ordBase(sid, B, { name: 'Лилия', phone: '+998 90 444 55 66' });
+  const bb = (await baseGet('?q=Лилия', iS())).items[0];
+  assert.equal((await baseSend('PUT', '/' + bb.id, { terr: terr('Навои') }, iS())).status, 200);
+  const base = await svState(sid, rec, cid);
+  const s1 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7, paid: 400000, pm: 'cash' } }));
+  const lg0 = await shopSt(sid).get('lg:' + vu);
+  assert.deepEqual(lg0.rows.map(x => x.k), ['ch', 'pay']);
+  assert.equal((await debtOf2(sid, vu)).bal, 994000);
+  // продавец отменяет любую продажу
+  tgLog = [];
+  const r = await svAdm(sid, { id: s1.order.id, why: 'Покупатель отказался' });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal((await jsonOf(r)).order.vd.role, 'admin');
+  const lg = await shopSt(sid).get('lg:' + vu);
+  assert.deepEqual(lg.rows.map(x => [x.k, x.of || 0]), [['ch', 0], ['pay', 0], ['rv', lg.rows[0].n], ['rv', lg.rows[1].n]], 'обе записи заказа отменены, ничего не удалено');
+  assert.ok(lg.rows.slice(2).every(x => x.why === 'Покупатель отказался'));
+  const dbt = await debtOf2(sid, vu);
+  assert.equal(dbt.bal, 0, 'долга больше нет');
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }))).debtors.length, 0, 'из списка должников ушёл');
+  const dh = await jsonOf(await callS(sid, 'GET', '/api/admin/debts/' + vu, { init: iD() }));
+  assert.ok(dh.debt.rows.filter(x => x.k === 'ch' || x.k === 'pay').every(x => x.void), 'в журнале обе записи помечены отменёнными');
+  const sv = JSON.parse(await svState(sid, rec, cid)), b0 = JSON.parse(base);
+  assert.deepEqual([sv.cash, sv.stk, sv.stats], [[0, 0], b0.stk, { doneSum: 0, doneCount: 0 }]);
+  // доставщика предупреждает продавец (отменил не он), а у покупателя с аккаунтом был бы текст про долг
+  assert.ok(lastTg('sendMessage', p => p.chat_id === DRV.id && p.text.includes('Продавец отменил вашу продажу') && p.text.includes('Покупатель отказался')), 'доставщик получил сообщение');
+  // продажа покупателю с аккаунтом: ему пишут об отмене и долге
+  const s2 = await jsonOf(await fsSale(sid, { bid: bb.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'credit', days: 3 } }));
+  tgLog = [];
+  assert.equal((await svAdm(sid, { id: s2.order.id })).status, 200);
+  assert.ok(lastTg('sendMessage', p => p.chat_id === B.u.id && p.text.includes('отменена') && p.text.includes('Долг по этой продаже убран')), 'покупатель получил сообщение');
+  const mine = (await jsonOf(await callS(sid, 'GET', '/api/my-orders', { init: B.init() }))).orders.find(x => x.id === s2.order.id);
+  assert.equal(mine.status, 'cancelled');
+  assert.equal(mine.vd, undefined, 'покупателю сведения об отмене не отдаются');
+  const myd = await callS(sid, 'GET', '/api/my-debt', { init: B.init() });
+  assert.notEqual(myd.status, 500);
+});
+
+await t('отмена продажи: доставщик отменяет только свои продажи за сегодня; продавец — любые, в том числе вчерашние', async () => {
+  const { sid, rec, cid } = await svWorld();
+  const s1 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));
+  const id = s1.order.id;
+  // заказ «вчерашний»
+  const o = await shopSt(sid).get('o:' + id);
+  o.statusAt = new Date(Date.now() - 36 * 3600000).toISOString();
+  await shopSt(sid).put('o:' + id, o);
+  const r = await svVoid(sid, { id });
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).error, 'not_today');
+  assert.equal((await shopSt(sid).get('o:' + id)).status, 'done', 'отказ ничего не изменил');
+  // другой доставщик не может отменить чужую продажу
+  const c2 = await hire(DRV2, 'Азиз', sid);
+  const x = await svVoid(sid, { id }, iR2());
+  assert.equal(x.status, 403);
+  assert.equal((await x.json()).error, 'not_yours');
+  // продавец отменяет вчерашнюю
+  assert.equal((await svAdm(sid, { id })).status, 200);
+  assert.equal((await shopSt(sid).get('o:' + id)).status, 'cancelled');
+  // посторонний без прав продавца
+  const s2 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 1 }], pay: { m: 'cash' } }));
+  assert.equal((await svAdm(sid, { id: s2.order.id }, iR())).status, 403, 'доставщик не продавец');
+  assert.equal((await svAdm(sid, { id: s2.order.id }, newUser().init())).status, 403);
+});
+
+await t('отмена продажи: деньги ушли дальше — без подтверждения отказ с цифрами, ничего не записано; с подтверждением откат проходит', async () => {
+  const w = await svWorld();
+  const { sid, rec, cid, vu } = w;
+  const snapAll = async () => JSON.stringify([...shopSt(sid).m.entries()].filter(([k]) => /^(o:|m:|stk|act|hist|lg:|lh:|cc:|c:|cx|cr:|rp:|stats|ctot|jr|dbi)/.test(k)));
+  // 1) наличные уже сданы продавцу
+  const s1 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/handover', { init: iD(), body: { amount: 30000 } })).status, 200);
+  const before = await snapAll();
+  let r = await svVoid(sid, { id: s1.order.id });
+  assert.equal(r.status, 409);
+  let j = await r.json();
+  assert.equal(j.error, 'need_ack');
+  assert.deepEqual(j.warn, { cash: { have: 0, a: 30000, after: -30000 } });
+  assert.equal(await snapAll(), before, 'без подтверждения ничего не записано');
+  r = await svVoid(sid, { id: s1.order.id, ack: true });
+  assert.equal(r.status, 200);
+  assert.equal((await jsonOf(r)).cash, -30000, 'касса доставщика честно показывает минус: деньги надо вернуть покупателю');
+  // 2) долг уже оплачен целиком отдельной оплатой
+  const s2 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'credit', days: 5 } }));   // 15 000 в долг
+  assert.equal((await callS(sid, 'POST', '/api/courier/debts/' + vu + '/pay', { init: iR(), body: { amount: 15000, m: 'cash' } })).status, 200);
+  assert.equal((await debtOf2(sid, vu)).bal, 0);
+  r = await svAdm(sid, { id: s2.order.id });
+  assert.equal(r.status, 409);
+  j = await r.json();
+  assert.deepEqual(j.warn, { bal: { before: 0, after: -15000 } });
+  assert.equal((await svAdm(sid, { id: s2.order.id, ack: true })).status, 200);
+  assert.equal((await debtOf2(sid, vu)).bal, -15000, 'у покупателя переплата: оплата осталась, долг отменён');
+  // 3) оплата картой уже сверена продавцом
+  const s3 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 1 }], pay: { m: 'card' } }));
+  const nv = (await drvCash(iR(), sid)).nv;
+  assert.equal(nv.length, 1);
+  // пока не сверено — предупреждения нет, запись из списка сверки уходит
+  const s4 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 1 }], pay: { m: 'bank' } }));
+  assert.equal((await svVoid(sid, { id: s4.order.id })).status, 200);
+  assert.deepEqual((await drvCash(iR(), sid)).nv.map(x => x.o), [s3.order.id], 'в списке сверки осталась только карта');
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/verify', { init: iD(), body: { id: nv[0].id } })).status, 200);
+  r = await svVoid(sid, { id: s3.order.id });
+  assert.equal(r.status, 409);
+  assert.deepEqual((await r.json()).warn, { bank: { a: 7500 } });
+  assert.equal((await svVoid(sid, { id: s3.order.id, ack: true })).status, 200);
+});
+
+await t('стереть совсем: только владелец; заказ и все его следы исчезают, как будто продажи не было (наличные, долг, безнал)', async () => {
+  const { sid, rec, cid, vu } = await svWorld();
+  await svOwner(sid);
+  const base = await svState(sid, rec, cid);
+  const snapKeys = async () => JSON.stringify([...shopSt(sid).m.keys()].filter(k => /^(o:)/.test(k)).sort());
+  const k0 = await snapKeys();
+  // три продажи: наличные, часть в долг (наличными), карта
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'credit', days: 5, paid: 10000, pm: 'cash' } }));
+  const c = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'card' } }));
+  // обычный продавец и доставщик стереть не могут
+  for (const init of [iD(), iR()]) {
+    const f = await svAdm(sid, { id: a.order.id, mode: 'erase' }, init);
+    assert.equal(f.status, 403, 'стереть может только владелец');
+  }
+  assert.equal((await svVoid(sid, { id: a.order.id, mode: 'erase' })).status, 403);
+  assert.ok(await shopSt(sid).get('o:' + a.order.id), 'отказ ничего не стёр');
+  // владелец стирает все три
+  for (const x of [a, b, c]) {
+    const r = await svAdm(sid, { id: x.order.id, mode: 'erase' }, iS());
+    assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+    const j = await jsonOf(r);
+    assert.deepEqual([j.ok, j.erased, j.order], [true, true, undefined]);
+  }
+  assert.equal(await snapKeys(), k0, 'заказов не осталось');
+  assert.equal(await svState(sid, rec, cid), base, 'касса, склад, отчёт, комиссия, долг и счётчики как до продаж');
+  const st = shopSt(sid);
+  assert.deepEqual([(await st.get('hist')) || [], (await st.get('act')) || [], (await st.get('m:' + vu)) || []].map(x => x.length), [0, 0, 0], 'нет в списках и у покупателя');
+  assert.equal(((await st.get('lg:' + vu)) || { rows: [] }).rows.length, 0, 'в журнале долга нет записей');
+  assert.deepEqual(((await st.get('dbi')) || []), [], 'из должников ушёл');
+  assert.equal(((await st.get('cc:' + cid)) || { rows: [] }).rows.length, 0, 'в кассе доставщика нет строк');
+  assert.equal(((await st.get('jr')) || []).filter(x => x.ref).length, 0, 'в журнале склада нет строк по заказам');
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }))).debtors.length, 0);
+  assert.equal(((await st.get('cr:' + cid)).nv || []).length, 0);
+  // повторно: заказа нет
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase' }, iS())).status, 404);
+});
+
+await t('стереть совсем: уже отменённую продажу тоже; стирание в чужой день пересчитывает отчёт того дня; с вопросом про уход денег', async () => {
+  const { sid, rec, cid, vu } = await svWorld();
+  await svOwner(sid);
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  const base0 = JSON.parse(await svState(sid, rec, cid));
+  assert.equal((await svVoid(sid, { id: a.order.id })).status, 200);
+  // отменённая: стереть можно, итог по-прежнему нулевой, лишних следов нет
+  const r = await svAdm(sid, { id: a.order.id, mode: 'erase' }, iS());
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal(await shopSt(sid).get('o:' + a.order.id), undefined);
+  const s1 = JSON.parse(await svState(sid, rec, cid));
+  assert.deepEqual([s1.stats, s1.cash, s1.cl], [{ doneSum: 0, doneCount: 0 }, [0, 0], [0, 0, 0]]);
+  assert.deepEqual([s1.rp.n, s1.rp.sum, s1.rp.cm, s1.rp.items, s1.rp.cl], [0, 0, 0, [], []], 'отчёт дня без пустых строк');
+  assert.equal(((await shopSt(sid).get('cc:' + cid)) || { rows: [] }).rows.length, 0);
+  // продажа прошлого дня: стирание правит запись ТОГО дня, а не сегодняшней
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));
+  const st = shopSt(sid), today = svDay(), yday = new Date(Date.now() + 5 * 3600000 - 86400000).toISOString().slice(0, 10);
+  const rpT = await st.get('rp:' + today);
+  await st.put({ ['rp:' + yday]: JSON.parse(JSON.stringify(rpT)), ['rp:' + today]: Object.assign(JSON.parse(JSON.stringify(rpT)), { n: 0, sum: 0, cm: 0, cb: 0, disc: 0, fee: 0, items: [], cl: [], cn: {} }) });
+  const ob = await st.get('o:' + b.order.id);
+  ob.statusAt = new Date(Date.now() - 24 * 3600000).toISOString();
+  await st.put('o:' + b.order.id, ob);
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase' }, iS())).status, 200);
+  const y = await st.get('rp:' + yday), tt = await st.get('rp:' + today);
+  assert.deepEqual([y.n, y.sum], [0, 0], 'вчерашний день пересчитан');
+  assert.deepEqual([tt.n, tt.sum], [0, 0], 'сегодняшний не тронут');
+  // деньги ушли дальше: без подтверждения стирание не идёт
+  const c = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/handover', { init: iD(), body: { amount: 15000 } })).status, 200);
+  const f = await svAdm(sid, { id: c.order.id, mode: 'erase' }, iS());
+  assert.equal(f.status, 409);
+  assert.equal((await f.json()).error, 'need_ack');
+  assert.ok(await shopSt(sid).get('o:' + c.order.id), 'без подтверждения заказ на месте');
+  assert.equal((await svAdm(sid, { id: c.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal(((await shopSt(sid).get('cr:' + cid)).cash), -15000);
+});
+
+await t('отмена продажи: комиссия в «начислено» уходит ровно на сумму заказа даже если процент потом изменили; запись журнала долга не стирается при отмене', async () => {
+  const { sid, rec, cid, vu } = await svWorld();
+  const st = shopSt(sid);
+  const comm0 = (await st.get('ctot')) || 0;
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  const oa = await st.get('o:' + a.order.id);
+  const ctot1 = await st.get('ctot');
+  assert.equal(ctot1 - comm0, oa.cmx, 'начислено ровно комиссия заказа');
+  // продали ещё, потом отменили первую: «начислено» уменьшилось на комиссию первой, не на пересчитанную
+  await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));
+  const ctot2 = await st.get('ctot');
+  assert.equal((await svVoid(sid, { id: a.order.id })).status, 200);
+  assert.equal(await st.get('ctot'), ctot2 - oa.cmx);
+  const rp = await st.get('rp:' + svDay());
+  assert.equal(rp.n, 1, 'в отчёте дня осталась одна продажа');
+  assert.equal(rp.sum, 15000);
+  assert.equal(rp.cm, ctot2 - oa.cmx - comm0);
+});
+
+await t('отмена продажи: срок сдачи считается без отменённой продажи (деньги на руках с даты прежней, не отменённой)', async () => {
+  const { sid, rec, cid } = await svWorld();
+  const st = shopSt(sid);
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000, давно
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));   // 1 394 000, только что
+  const lg = await st.get('cc:' + cid);
+  const ra = lg.rows.find(r => r.o === a.order.id);
+  ra.t = new Date(Date.now() - 3 * 86400000).toISOString();
+  await st.put('cc:' + cid, lg);
+  assert.equal((await svVoid(sid, { id: b.order.id })).status, 200);
+  const c = await st.get('cr:' + cid);
+  assert.equal(c.cash, 30000);
+  assert.equal(c.cs, ra.t, 'самые старые деньги на руках — от прежней продажи, а не от отменённой');
+});
+
+await t('отмена продажи: заказ не «Выдан» и запись о долге в архиве — отказ без единой записи (отмена и стирание)', async () => {
+  const { sid, rec, cid } = await svWorld();
+  const st = shopSt(sid);
+  await svOwner(sid);
+  const base = await svState(sid, rec, cid);
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  const afterSale = await svState(sid, rec, cid);
+  const o0 = await st.get('o:' + a.order.id);
+  // заказ в другом состоянии (не выдан, отменён обычным путём без записи об отмене): ни отмена, ни стирание
+  for (const [status, label] of [['taken', 'в работе'], ['ready', 'готов'], ['cancelled', 'обычная отмена']]) {
+    await st.put('o:' + a.order.id, Object.assign({}, o0, { status }));
+    for (const [who, call] of [['доставщик', () => svVoid(sid, { id: a.order.id })], ['продавец', () => svAdm(sid, { id: a.order.id })], ['владелец стирает', () => svAdm(sid, { id: a.order.id, mode: 'erase' }, iS())]]) {
+      const r = await call();
+      assert.equal(r.status, 409, label + ' / ' + who);
+      assert.equal((await jsonOf(r)).error, 'bad_state', label + ' / ' + who);
+    }
+    assert.equal(await svState(sid, rec, cid), afterSale, label + ': ничего не изменилось');
+    assert.equal((await st.get('o:' + a.order.id)).status, status);
+  }
+  await st.put('o:' + a.order.id, o0);
+  // продажа в долг, запись о долге «свёрнута в архив» журнала: отказ archived, всё на месте
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'credit', days: 5 } }));
+  const vu = fsUid(rec.id);
+  const lg = await st.get('lg:' + vu);
+  lg.rows = lg.rows.filter(x => !(x.k === 'ch' && x.ref === b.order.id));
+  await st.put('lg:' + vu, lg);
+  const before = await svState(sid, rec, cid), jr0 = JSON.stringify(await st.get('jr'));
+  for (const [who, call] of [['продавец', () => svAdm(sid, { id: b.order.id })], ['владелец стирает', () => svAdm(sid, { id: b.order.id, mode: 'erase' }, iS())]]) {
+    const r = await call();
+    assert.equal(r.status, 409, who);
+    assert.equal((await jsonOf(r)).error, 'archived', who);
+  }
+  assert.equal(await svState(sid, rec, cid), before, 'при отказе ничего не записано');
+  assert.equal(JSON.stringify(await st.get('jr')), jr0);
+  assert.equal((await st.get('o:' + b.order.id)).status, 'done');
+  assert.notEqual(base, before);
+});
+
+await t('отмена и стирание: комиссия уходит ровно та, что была записана при проведении, даже если процент потом изменили', async () => {
+  const { sid, rec, cid } = await svWorld();
+  const st = shopSt(sid);
+  await svOwner(sid);
+  await st.put('cpct', 5);
+  const comm0 = (await st.get('ctot')) || 0;
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));
+  const oa = await st.get('o:' + a.order.id), ob = await st.get('o:' + b.order.id);
+  assert.equal(oa.cmx, Math.round(1394000 * 5 / 100));
+  assert.equal(await st.get('ctot'), comm0 + oa.cmx + ob.cmx);
+  await st.put('cpct', 20);   // процент вырос уже после продаж
+  assert.equal((await svVoid(sid, { id: a.order.id })).status, 200);
+  assert.equal(await st.get('ctot'), comm0 + ob.cmx, 'отмена убрала ровно записанную комиссию, а не пересчитанную');
+  assert.equal((await st.get('rp:' + svDay())).cm, ob.cmx);
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase' }, iS())).status, 200);
+  assert.equal(await st.get('ctot'), comm0, 'стирание тоже');
+  assert.equal((await st.get('rp:' + svDay())).cm || 0, 0);
+});
+
+await t('отмена продажи: оплата части, которую продавец уже отменил отдельно, второй раз из кассы не вычитается', async () => {
+  const { sid, rec, cid, vu } = await svWorld();
+  const st = shopSt(sid);
+  const s1 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7, paid: 400000, pm: 'cash' } }));
+  assert.equal((await st.get('cr:' + cid)).cash, 400000);
+  const payRow = (await st.get('lg:' + vu)).rows.find(x => x.k === 'pay');
+  const v = await callS(sid, 'POST', '/api/admin/debts/' + vu + '/void', { init: iD(), body: { n: payRow.n, reason: 'ошибся суммой' } });
+  assert.equal(v.status, 200, JSON.stringify(await v.clone().json()));
+  const c1 = await st.get('cr:' + cid);
+  assert.equal(c1.cash, 0, 'отмена оплаты уже убрала эти деньги из кассы');
+  const r = await svAdm(sid, { id: s1.order.id });
+  assert.equal(r.status, 200, 'без вопроса про кассу: деньги второй раз не вычитаются ' + JSON.stringify(await r.clone().json()));
+  const c2 = await st.get('cr:' + cid), cc = await st.get('cc:' + cid);
+  assert.equal(c2.cash, 0);
+  assert.ok(!cc.rows.some(x => x.k === 'vs'), 'строки «Продажа отменена» нет: денег по ней в кассе уже не было');
+  assert.equal((await debtOf2(sid, vu)).bal, 0);
+});
+
+await t('отмена продажи: экран в приложении подключён — кнопки по ролям, шторка, предупреждение с цифрами, запросы, оба языка', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const i0 = html.indexOf('const svCanErase='), i1 = html.indexOf('async function crTake', i0);
+  assert.ok(i0 > 0 && i1 > i0, 'блок отмены продажи найден');
+  const src = html.slice(i0, i1);
+  const mk = (lang, owner, admin) => {
+    const S = { admin: !!admin, hub: { me: { owner: !!owner } }, sv: null };
+    const el = { id: 'svsheet', innerHTML: '', remove() {} };
+    const doc = { getElementById: () => el, createElement: () => el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } };
+    const L = (ru, uz) => (lang === 'uz' ? uz : ru);
+    const f = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller',
+      src + '; return { svBtn, svOpen, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, () => {}, async () => ({ ok: false, data: {} }), () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    return Object.assign(f, { S, el });
+  };
+  const fsDone = { id: 'Z-1', fs: 1, status: 'done', mine: true, total: 650000, org: 'Рынок' };
+  // кнопки: доставщику — только свой завершённый заказ «Продажи на месте»; обычная доставка и чужой заказ — без кнопки
+  let f = mk('ru', false, false);
+  assert.match(f.svBtn(fsDone, 'courier'), /data-act="svopen"[^>]*data-id="Z-1"[^>]*data-via="courier"[^>]*>Удалить продажу</);
+  assert.equal(f.svBtn({ ...fsDone, fs: 0 }, 'courier'), '', 'обычная доставка не трогается');
+  assert.equal(f.svBtn({ ...fsDone, mine: false }, 'courier'), '', 'чужая продажа');
+  assert.equal(f.svBtn({ ...fsDone, status: 'taken' }, 'courier'), '', 'не завершённая');
+  assert.equal(f.svBtn({ ...fsDone, status: 'cancelled', vd: { at: 'x' } }, 'courier'), '', 'доставщик отменённую не стирает');
+  // продавец видит кнопку на любом завершённом; «Стереть совсем» у отменённой — только владелец
+  assert.match(f.svBtn({ ...fsDone, mine: false }, 'admin'), /Удалить продажу/);
+  assert.equal(f.svBtn({ ...fsDone, status: 'cancelled', vd: { at: 'x' } }, 'admin'), '', 'продавец не владелец: стирать нельзя');
+  f = mk('ru', true, true);
+  assert.match(f.svBtn({ ...fsDone, status: 'cancelled', vd: { at: 'x' } }, 'admin'), /Стереть совсем/);
+  assert.equal(f.svBtn({ ...fsDone, status: 'cancelled' }, 'admin'), '', 'отменённая без записи об отмене не считается');
+  // шторка: у доставщика один вариант, у владельца два; причина только у отмены
+  f = mk('ru', false, false); f.S.cr = { orders: [fsDone] }; f.svOpen('Z-1', 'courier');
+  assert.deepEqual([f.S.sv.via, f.S.sv.mode, f.S.sv.only], ['courier', 'cancel', false]);
+  assert.equal((f.el.innerHTML.match(/data-act="svmode"/g) || []).length, 1);
+  assert.ok(/id="sv-why"/.test(f.el.innerHTML) && /data-act="svgo"/.test(f.el.innerHTML) && /data-act="svx"/.test(f.el.innerHTML));
+  assert.ok(!/Стереть совсем/.test(f.el.innerHTML), 'доставщик не видит стирание');
+  f = mk('ru', true, true); f.S.allOrders = [fsDone]; f.svOpen('Z-1', 'admin');
+  assert.equal((f.el.innerHTML.match(/data-act="svmode"/g) || []).length, 2);
+  f.S.sv.mode = 'erase'; f.paintSv();
+  assert.ok(!/id="sv-why"/.test(f.el.innerHTML), 'у стирания причины нет');
+  assert.match(f.el.innerHTML, /class="btn sv-go"[^>]*>Стереть совсем</);
+  // уже отменённая: сразу только стирание
+  f.S.allOrders = [{ ...fsDone, status: 'cancelled', vd: { at: 'x' } }]; f.svOpen('Z-1', 'admin');
+  assert.deepEqual([f.S.sv.only, f.S.sv.mode], [true, 'erase']);
+  assert.ok(!/data-act="svmode"/.test(f.el.innerHTML) && /уже отменена/.test(f.el.innerHTML));
+  // предупреждение: все три вида с цифрами, минус в кассе
+  const w = f.svWarnHTML({ cash: { have: 0, a: 50000, after: -50000 }, bal: { before: 146000, after: -146000 }, bank: { a: 70000 } });
+  assert.ok(w.includes('−50 000'.replace(' ', '')) || /−50000 сум/.test(w), 'минус в кассе');
+  assert.ok(/146000 сум/.test(w) && /70000 сум/.test(w) && (w.match(/<li>/g) || []).length === 3);
+  f.S.sv.warn = { cash: { have: 0, a: 50000, after: -50000 } }; f.S.sv.only = false; f.S.sv.mode = 'cancel'; f.paintSv();
+  assert.ok(/Всё равно отменить/.test(f.el.innerHTML) && /data-act="svback"/.test(f.el.innerHTML) && !/data-act="svmode"/.test(f.el.innerHTML));
+  // запрос: тело, адрес, повтор с ack; ответы need_ack и ошибки
+  const calls = [];
+  const run = async (via, mode, why, replies, warn) => {
+    const g = mk('ru', true, true); g.S.allOrders = [{ id: 'Z-1' }]; g.S.view = 'x'; g.S.sv = { id: 'Z-1', via, name: '', total: 1, mode, only: false, why, warn: warn || null, busy: false, err: '' };
+    const g2 = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller',
+      src + '; return { svGo };')(g.S, (ru) => ru, v => String(v), n => n, () => true, { getElementById: () => g.el, createElement: () => g.el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } }, () => {}, () => {},
+      async (m, u, b) => { calls.push([m, u, JSON.parse(JSON.stringify(b))]); return replies.shift(); }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    await g2.svGo(); return g.S.sv;
+  };
+  calls.length = 0;
+  let sv = await run('courier', 'cancel', '  ошибся  ', [{ ok: false, data: { error: 'need_ack', warn: { cash: { have: 0, a: 5, after: -5 } } } }]);
+  assert.deepEqual(calls[0], ['POST', '/api/courier/sale-void', { id: 'Z-1', mode: 'cancel', why: 'ошибся' }]);
+  assert.ok(sv && sv.warn && sv.warn.cash && !sv.busy, 'шторка осталась и показывает предупреждение');
+  sv = await run('courier', 'cancel', 'ошибся', [{ ok: true, data: { ok: true } }], sv.warn);
+  assert.deepEqual(calls[1], ['POST', '/api/courier/sale-void', { id: 'Z-1', mode: 'cancel', why: 'ошибся', ack: true }]);
+  assert.equal(sv, null, 'после успеха шторка закрыта');
+  await run('admin', 'erase', 'не уйдёт', [{ ok: true, data: { ok: true, erased: true } }]);
+  assert.deepEqual(calls[2], ['POST', '/api/admin/sale-void', { id: 'Z-1', mode: 'erase' }], 'у стирания причины в запросе нет');
+  sv = await run('courier', 'cancel', '', [{ ok: false, data: { error: 'not_today' } }]);
+  assert.ok(sv && /только сегодняшнюю/.test(sv.err), 'ошибка показана в шторке');
+  assert.deepEqual(calls[3], ['POST', '/api/courier/sale-void', { id: 'Z-1', mode: 'cancel' }], 'пустая причина не отправляется');
+  sv = await run('courier', 'cancel', '', [{ ok: false, data: { error: 'bad_state' } }]);
+  assert.equal(sv, null, 'устаревшее состояние закрывает шторку');
+  sv = await run('courier', 'cancel', '', [{ ok: false, data: {} }]);
+  assert.ok(sv && /Проверьте соединение/.test(sv.err), 'обрыв связи — понятный текст, шторка не закрылась');
+  // оба языка: тексты есть и не одинаковые; запретные слова не используются
+  const ru = mk('ru', true, true), uz = mk('uz', true, true);
+  for (const g of [ru, uz]) { g.S.allOrders = [fsDone]; g.svOpen('Z-1', 'admin'); }
+  assert.notEqual(ru.el.innerHTML, uz.el.innerHTML);
+  assert.ok(/Sotuvni bekor qilish/.test(uz.el.innerHTML) && /Butunlay oʻchirish/.test(uz.el.innerHTML));
+  const all = src.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!/магазин|клиент|дистрибьютор/i.test(all), 'в тексте шторки нет запретных слов');
+  // проводка: обработчики, поле причины, кнопки у карточек, подписи журнала
+  for (const a of ['svopen', 'svx', 'svmode', 'svback', 'svgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
+  assert.ok(/t\.dataset\.svwhy!==undefined\)\{if\(S\.sv\)S\.sv\.why=t\.value\}/.test(html), 'поле причины сохраняется');
+  assert.ok(/if\(o\.fs&&\(o\.status==='done'\|\|o\.status==='cancelled'&&o\.vd\)\)return pk\+svBtn\(o,'admin'\)/.test(html), 'кнопка в карточке продавца');
+  assert.ok(/if\(o\.fs&&o\.mine&&\(o\.status==='done'\|\|o\.status==='cancelled'\)\)return svBtn\(o,'courier'\)/.test(html), 'кнопка в карточке доставщика');
+  assert.ok(/sv:null/.test(html.match(/function resetShopState[\s\S]*?\n\}/)[0]) || (html.match(/sv:null/g) || []).length >= 2, 'состояние шторки сбрасывается вместе с магазином');
+  assert.ok(/r\.k==='vs'/.test(html) && /ret:L\(|ret:\s*L\(|'ret'/.test(html), 'строки «отмена» видны в кассе и журнале склада');
+  assert.ok(/o\.vd\?'<div class="note">❌ /.test(html) && /Отменено сегодня/.test(html), 'в карточке видно, кто и когда отменил');
+  assert.ok(/\.sv-opt\{/.test(html) && /\.sv-go\{/.test(html));
+});
+
 /* ---------- итог ---------- */
 let bad = 0;
 for (const r of results) {
