@@ -421,11 +421,16 @@ function validateFieldForm(f) {
 }
 
 /* Заказ: цены и названия берём только из каталога на сервере. */
+/* Предел ручной скидки доставщика, %: 0 — скидку давать нельзя (так у всех, пока продавец не включит). */
+const DM_MAX = 50;
+const crDm = c => { const v = c && c.dm; return Number.isInteger(v) && v >= 1 && v <= DM_MAX ? v : 0; };
 function validateOrder(b, cfg, prod, stk, field) {
+  // field: продажа на месте; {dm} — сколько процентов скидки доставщику разрешено (0 — нисколько)
+  const fdm = field && typeof field === 'object' ? crDm({ dm: field.dm }) : 0;
   if (!b || typeof b !== 'object' || !Array.isArray(b.cart) || !b.form || typeof b.form !== 'object') return { err: 'bad_request' };
   if (b.cart.length < 1 || b.cart.length > MAX_CART_LINES) return { err: 'bad_request' };
   const items = [], seen = new Set();
-  let total = 0, missing = false, packBad = null, minBad = null;
+  let total = 0, md = 0, missing = false, packBad = null, minBad = null;
   for (const c of b.cart) {
     if (!c || typeof c !== 'object') return { err: 'bad_request' };
     const qty = c.qty;
@@ -433,8 +438,21 @@ function validateOrder(b, cfg, prod, stk, field) {
     seen.add(c.id);
     const it = prod.items.find(x => x.id === c.id);
     if (!it || it.on === false || it.ms || it.hid) { missing = true; continue; }   // на проверке и скрытое заказать нельзя
-    const price = unitPrice(it, qty);    // цена за штуку с учётом ступеней: считает только сервер
+    const base = unitPrice(it, qty);    // цена за штуку с учётом ступеней: считает только сервер
+    let price = base;
+    // продажа на месте: доставщик, которому продавец разрешил скидку, называет свою цену за единицу, но не выше обычной и не ниже предела
+    if (c.price !== undefined) {
+      if (!field || !fdm) return { err: 'no_discount' };
+      if (typeof c.price !== 'number' || !Number.isInteger(c.price) || c.price < 1 || c.price > base) return { err: 'bad_discount', id: it.id };
+      if (c.price < base) {
+        const floor = Math.ceil(base * (100 - fdm) / 100);
+        if (c.price < floor) return { err: 'discount_limit', id: it.id, minp: floor };
+        price = c.price;
+        md += (base - price) * qty;
+      }
+    }
     const line = { id: it.id, name: it.name, uz: it.uz || '', amount: it.amount, unit: it.unit, price, qty };
+    if (price < base) line.bp = base;
     if (hasDims(it)) { line.dl = cleanDim(it.dl); line.dw = cleanDim(it.dw); line.dh = cleanDim(it.dh); }
     if (packSize(it, 'box')) line.box = packSize(it, 'box');
     if (packSize(it, 'blk')) line.blk = packSize(it, 'blk');
@@ -462,7 +480,8 @@ function validateOrder(b, cfg, prod, stk, field) {
   // у доставки в отмеченный регион могут быть свои минимум, цена и порог; самовывоз и доставка без региона по общим
   const min = field ? 0 : ratesFor(cfg.shop, fm.mode, fm.region).min;
   if (min > 0 && total < min) return { err: 'min_order', min };
-  const dc = orderDiscount(cfg, total);
+  // своя цена доставщика итоговая: скидка компании по сумме заказа на неё не накладывается
+  const dc = md > 0 ? { pct: 0, amount: 0 } : orderDiscount(cfg, total);
   // дальняя доставка: цену перевозки считает сервер по весу, габаритам или договорённости; в итог она входит, только если оплата «в цене заказа»
   let far = null, fee;
   if (fm.far) {
@@ -472,7 +491,7 @@ function validateOrder(b, cfg, prod, stk, field) {
     far = { m: calc.m, w: calc.w, v: calc.v, fee: calc.fee, fp, dy: fc.days, rq: fc.req };
     fee = fp === 'in' && calc.fee > 0 ? calc.fee : 0;
   } else fee = field ? 0 : deliveryFee(cfg, fm.mode, total, fm.region);
-  return { items, sub: total, disc: dc.amount, dpct: dc.pct, fee, total: total - dc.amount + fee, name: fm.name, phone: fm.phone, comment: fm.comment, mode: fm.mode, address: fm.address, region: fm.region, pickupAt: fm.pickupAt, loc: fm.loc, far };
+  return { items, sub: total, md, disc: dc.amount, dpct: dc.pct, fee, total: total - dc.amount + fee, name: fm.name, phone: fm.phone, comment: fm.comment, mode: fm.mode, address: fm.address, region: fm.region, pickupAt: fm.pickupAt, loc: fm.loc, far };
 }
 
 /* Настройки для покупателей: реквизиты оплаты дальней доставки видит только продавец, покупателю они приходят в сообщении о заказе */
@@ -1433,7 +1452,7 @@ function crSave(c, lg) {
   c.hna = lg.rows.filter(r => hOpen(r) && r.cf === 'na').length;
   return { ['cc:' + c.id]: lg, ['cr:' + c.id]: c };
 }
-const crPub = c => ({ id: c.id, name: c.name, phone: c.phone || '', joined: !!c.uid, on: c.on !== false, credit: c.credit !== false, cash: Number(c.cash) || 0, lim: Number(c.lim) || 0, nvn: (c.nv || []).length, nva: (c.nv || []).reduce((t, x) => t + (Number(x.a) || 0), 0), dl: crDl(c), cs: c.cs || '', late: crLate(c, Date.now()), hf: crHf(c, Date.now()), hw: (c.hwt || []).length, since: c.since });
+const crPub = c => ({ id: c.id, name: c.name, phone: c.phone || '', joined: !!c.uid, on: c.on !== false, credit: c.credit !== false, dm: crDm(c), cash: Number(c.cash) || 0, lim: Number(c.lim) || 0, nvn: (c.nv || []).length, nva: (c.nv || []).reduce((t, x) => t + (Number(x.a) || 0), 0), dl: crDl(c), cs: c.cs || '', late: crLate(c, Date.now()), hf: crHf(c, Date.now()), hw: (c.hwt || []).length, since: c.since });
 /* Текст сообщения доставщику: продавец записал сдачу денег или отменил её. */
 function handText(r) {
   return biL(() => {
@@ -3954,7 +3973,7 @@ export class Shop {
     }
     return this.botun;
   }
-  async courierMe(uid) { const c = await this.courierOf(uid); return c ? { id: c.id, name: c.name, credit: c.credit !== false } : null; }
+  async courierMe(uid) { const c = await this.courierOf(uid); return c ? { id: c.id, name: c.name, credit: c.credit !== false, dm: crDm(c) } : null; }
   async crOut(c) {
     const o = crPub(c);
     const fresh = c.tok && Date.now() - (Number(c.tokAt) || 0) < CINV_MS;
@@ -4007,7 +4026,7 @@ export class Shop {
       if (h && h.bal > 0) { const d = lgDue(h.open, today); x.debt = { bal: h.bal, over: d.over, days: d.days, due: d.due, uid: o.uid }; }
       return x;
     });
-    return { orders, soon: del.filter(o => o.status === 'accepted').length, cash: Number(cour.cash) || 0, lim: Number(cour.lim) || 0, nvn: (cour.nv || []).length, dl: crDl(cour), late: crLate(cour, Date.now()), hf: crHf(cour, Date.now()), ask: crAsk(cour) };
+    return { orders, soon: del.filter(o => o.status === 'accepted').length, cash: Number(cour.cash) || 0, lim: Number(cour.lim) || 0, nvn: (cour.nv || []).length, dl: crDl(cour), late: crLate(cour, Date.now()), hf: crHf(cour, Date.now()), ask: crAsk(cour), dm: crDm(cour) };
   }
   cview(o, cour) { const x = adminOrder(o); x.mine = o.cr === cour.id; return x; }
   async courierTake(cour, id) {
@@ -4161,10 +4180,10 @@ export class Shop {
     const cl0 = await this.getClient(suid);
     if (cl0 && cl0.blocked) return json({ error: 'blocked' }, 403);
     const cfg = await this.getCfg(), prod = await this.getProd(), stk = await this.getStk();
-    const v = validateOrder({ cart: body.cart, form: { name: buyer.name, phone: buyer.phone, address: buyer.addr } }, cfg, prod, stk, true);
+    const v = validateOrder({ cart: body.cart, form: { name: buyer.name, phone: buyer.phone, address: buyer.addr } }, cfg, prod, stk, { dm: crDm(cour) });
     if (v.err) {
       const fresh = v.err === 'unavailable' || v.err === 'stock' || v.err === 'pack' || v.err === 'min_qty';
-      return json({ error: v.err, short: v.short, id: v.id, step: v.step, minq: v.minq, cfg: fresh ? cfg : undefined, prod: fresh ? publicProd(prod, stk) : undefined }, fresh ? 409 : 400);
+      return json({ error: v.err, short: v.short, id: v.id, step: v.step, minq: v.minq, minp: v.minp, cfg: fresh ? cfg : undefined, prod: fresh ? publicProd(prod, stk) : undefined }, fresh ? 409 : v.err === 'no_discount' ? 403 : 400);
     }
     if (body.expectTotal !== undefined && Number(body.expectTotal) !== v.total) return json({ error: 'price_changed', cfg, prod: publicProd(prod, stk) }, 409);
     const nowIso = new Date().toISOString();
@@ -4183,6 +4202,7 @@ export class Shop {
     if (isVu(suid)) order.vu = 1;
     if (cl0 && cl0.org) order.org = cl0.org;
     if (v.disc > 0) { order.sub = v.sub; order.disc = v.disc; order.dpct = v.dpct; }
+    if (v.md > 0) order.md = v.md;     // сколько сум скинул доставщик (кто — в crn); цены в строках уже со скидкой, обычная цена в bp
     const ids = (await this.st.get('m:' + suid)) || [];
     ids.unshift(id); act.unshift(id);
     const upd = { ['o:' + id]: order, ['m:' + suid]: ids.slice(0, 40), act };
@@ -4317,6 +4337,10 @@ export class Shop {
       if (b.dl !== undefined) {
         if (typeof b.dl !== 'number' || !Number.isInteger(b.dl) || b.dl < -1 || b.dl > DL_MAX) return json({ error: 'bad_dl' }, 400);
         c.dl = b.dl;
+      }
+      if (b.dm !== undefined) {
+        if (typeof b.dm !== 'number' || !Number.isInteger(b.dm) || b.dm < 0 || b.dm > DM_MAX) return json({ error: 'bad_dm' }, 400);
+        c.dm = b.dm;
       }
       await this.st.put('cr:' + c.id, c);
       return json(await this.crDetail(c));
