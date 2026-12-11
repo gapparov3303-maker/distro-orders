@@ -13264,6 +13264,172 @@ await t('продажа на месте: экран в приложении по
   for (const w of [/магазин/i, /клиент/i, /дистрибьютор/i]) assert.ok(!w.test(src), 'в мастере нет слова ' + w);
 });
 
+/* ---------- скидка доставщика на товар в продаже на месте ---------- */
+const dsnap = sid => async () => JSON.stringify([...shopSt(sid).m.entries()].filter(([k]) => /^(o:|m:|stk|act|lg:|cc:|c:|cx|cr:)/.test(k)));
+/* первая же попытка продажи в компании один раз заводит пустой список покупателей: прогреваем отказом, чтобы сравнивать только данные */
+const dwarm = async (sid, rec) => { assert.equal((await fsSale(sid, { bid: rec.id, cart: [{ id: 'p3', qty: 1 }], pay: { m: 'cash' } })).status, 409); };
+const dmPut = async (sid, body) => callS(sid, 'PUT', '/api/admin/couriers/' + (await shopSt(sid).get('cru:' + DRV.id)), { init: iD(), body });
+
+await t('скидка доставщика: по умолчанию выключена, предел задаёт продавец (0–50, целое), доставщик видит свой предел', async () => {
+  const { sid, rec } = await fieldWorld();
+  await dwarm(sid, rec);
+  const snap = dsnap(sid), before = await snap();
+  const cart = [{ id: 'p2', qty: 1, price: 400000 }];
+  let r = await fsSale(sid, { bid: rec.id, cart, pay: { m: 'cash' } });
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).error, 'no_discount');
+  assert.equal(await snap(), before, 'отказ ничего не записал');
+  const me0 = (await jsonOf(await callS(sid, 'GET', '/api/bootstrap', { init: iR() }))).me.courier;
+  assert.equal(me0.dm, 0);
+  for (const b of [-1, 51, 5.5, '5', true, null]) assert.equal((await dmPut(sid, { dm: b })).status, 400, JSON.stringify(b));
+  assert.equal((await (await dmPut(sid, { dm: 51 })).json()).error, 'bad_dm');
+  assert.equal(await snap(), before);
+  const ok = await jsonOf(await dmPut(sid, { dm: 10 }));
+  assert.equal(ok.courier.dm, 10);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/bootstrap', { init: iR() }))).me.courier.dm, 10);
+  const lst = await jsonOf(await callS(sid, 'GET', '/api/admin/couriers', { init: iD() }));
+  assert.equal(lst.couriers.find(c => c.name === 'Рустам').dm, 10, 'продавец видит предел в списке');
+  assert.equal((await jsonOf(await dmPut(sid, { dm: 0 }))).courier.dm, 0, 'можно выключить');
+  // обычный покупатель цену прислать не может
+  const U = newUser();
+  const reg = await callS(sid, 'POST', '/api/order', { init: U.init(), body: { cart: [{ id: 'p1', qty: 1, price: 1 }], form: formFor(S.DEFAULT, 'pickup', {}), lang: 'ru' } });
+  assert.equal(reg.status, 400);
+  assert.equal((await reg.json()).error, 'no_discount');
+  const okReg = await callS(sid, 'POST', '/api/order', { init: U.init(), body: { cart: [{ id: 'p1', qty: 1 }], form: formFor(S.DEFAULT, 'pickup', {}), lang: 'ru' } });
+  assert.equal(okReg.status, 200, 'тот же заказ без цены проходит');
+});
+
+await t('скидка доставщика: своя цена за единицу не выше обычной и не ниже предела; итог, склад, касса и заказ считаются от неё', async () => {
+  const { sid, rec } = await fieldWorld();
+  assert.equal((await dmPut(sid, { dm: 10 })).status, 200);
+  await dwarm(sid, rec);
+  const snap = dsnap(sid), before = await snap();
+  const bad = async (cart, status, err, minp) => {
+    const r = await fsSale(sid, { bid: rec.id, cart, pay: { m: 'cash' } });
+    assert.equal(r.status, status, JSON.stringify(cart));
+    const j = await r.json();
+    assert.equal(j.error, err);
+    if (minp !== undefined) assert.equal(j.minp, minp);
+  };
+  // p1 стоит 82 000: предел 10% — не ниже 73 800
+  await bad([{ id: 'p1', qty: 1, price: 73799 }], 400, 'discount_limit', 73800);
+  await bad([{ id: 'p1', qty: 1, price: 82001 }], 400, 'bad_discount');
+  await bad([{ id: 'p1', qty: 1, price: 0 }], 400, 'bad_discount');
+  await bad([{ id: 'p1', qty: 1, price: -5 }], 400, 'bad_discount');
+  await bad([{ id: 'p1', qty: 1, price: 80000.5 }], 400, 'bad_discount');
+  await bad([{ id: 'p1', qty: 1, price: '75000' }], 400, 'bad_discount');
+  await bad([{ id: 'p1', qty: 1, price: null }], 400, 'bad_discount');
+  assert.equal(await snap(), before, 'отказы ничего не записали');
+  // ровно на пределе — можно; вторая строка без своей цены остаётся по обычной
+  const r = await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 2, price: 73800 }, { id: 'p2', qty: 3 }], pay: { m: 'cash' }, expectTotal: 2 * 73800 + 1230000 });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.equal(d.order.total, 1377600);
+  assert.deepEqual(d.order.items.map(i => [i.id, i.price, i.qty, i.bp]), [['p1', 73800, 2, 82000], ['p2', 410000, 3, undefined]]);
+  assert.equal(d.order.md, 16400, 'сколько сум скинул доставщик');
+  assert.equal(d.order.sub, undefined, 'скидки компании в заказе нет');
+  assert.equal(d.cash, 1377600, 'в кассе доставщика — сумма со скидкой');
+  const o = await shopSt(sid).get('o:' + d.order.id);
+  assert.deepEqual([o.total, o.md, o.crn, o.fs], [1377600, 16400, 'Рустам', 1]);
+  assert.deepEqual([(await stOf(sid, 'p1')).q, (await stOf(sid, 'p2')).q], [18, 17], 'товар списан по количеству');
+  const so = (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.id === d.order.id);
+  assert.deepEqual([so.md, so.items[0].bp, so.total], [16400, 82000, 1377600], 'продавец видит скидку и обычную цену');
+  // цена равна обычной — это не скидка: строка без пометки
+  const r2 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 1, price: 82000 }], pay: { m: 'cash' } }));
+  assert.deepEqual([r2.order.items[0].price, r2.order.items[0].bp, r2.order.md], [82000, undefined, undefined]);
+  // доли суммы в пределе округляются вверх, чтобы не выйти за предел: 333 − 10% = 299,7, значит не ниже 300
+  const prod = await shopSt(sid).get('prod');
+  prod.items.find(p => p.id === 'p4').price = 333;
+  await shopSt(sid).put('prod', prod);
+  await bad([{ id: 'p4', qty: 1, price: 299 }], 400, 'discount_limit', 300);
+  assert.equal((await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 1, price: 300 }], pay: { m: 'cash' } })).status, 200);
+});
+
+await t('скидка доставщика: цена ступени считается от количества; скидка компании по сумме заказа с ней не складывается; долг и безнал от цены со скидкой', async () => {
+  const { sid, rec } = await fieldWorld();
+  assert.equal((await dmPut(sid, { dm: 20 })).status, 200);
+  // у p1 цена от 3 штук 70 000: обычная цена для предела берётся по ступени
+  const prod = await shopSt(sid).get('prod');
+  prod.items.find(p => p.id === 'p1').tiers = [{ n: 3, price: 70000 }];
+  await shopSt(sid).put('prod', prod);
+  const cfg = (await shopSt(sid).get('cfg')) || {};
+  cfg.shop = Object.assign({}, cfg.shop, { discounts: [{ from: 100000, pct: 5 }] });
+  await shopSt(sid).put('cfg', cfg);
+  await dwarm(sid, rec);
+  const snap = dsnap(sid), before = await snap();
+  // 3 шт по ступени 70 000: предел 20% = не ниже 56 000
+  const lo = await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 3, price: 55999 }], pay: { m: 'cash' } });
+  assert.equal(lo.status, 400);
+  assert.equal((await lo.json()).minp, 56000);
+  assert.equal(await snap(), before);
+  // без своей цены скидка компании работает как раньше
+  const plain = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 3 }], pay: { m: 'card' } }));
+  assert.deepEqual([plain.order.total, plain.order.disc, plain.order.dpct, plain.order.md], [199500, 10500, 5, undefined]);
+  // со своей ценой на одну строку — скидки компании в заказе нет совсем, итог ровно по ценам доставщика
+  const mine = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 3, price: 60000 }, { id: 'p4', qty: 4 }], pay: { m: 'credit', days: 7, paid: 50000, pm: 'cash' }, expectTotal: 3 * 60000 + 4 * 7500 }));
+  assert.equal(mine.order.total, 210000);
+  assert.deepEqual([mine.order.disc, mine.order.dpct, mine.order.sub, mine.order.md], [undefined, undefined, undefined, 30000]);
+  const debt = await debtOf2(sid, fsUid(rec.id));
+  assert.equal(debt.bal, 160000, 'долг: сумма со скидкой минус принятые 50 000');
+  assert.equal(mine.cash, 50000);
+  // ожидаемая сумма с обычными ценами не подходит: цена изменилась
+  const stale = await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 3, price: 60000 }], pay: { m: 'cash' }, expectTotal: 210000 });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).error, 'price_changed');
+});
+
+await t('скидка доставщика: расчёт на экране (предел, итог, скидка компании не складывается) и проводка кнопок', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  // настоящие функции расчёта из app.html в песочнице
+  const i0 = html.indexOf('const onsLines='), i1 = html.indexOf('const onsPrBad=', i0), i2 = html.indexOf('\n', i1);
+  assert.ok(i0 > 0 && i1 > i0, 'функции расчёта найдены');
+  const mk = (dm, pr, cart) => {
+    const st = {
+      courier: { dm }, ons: { cart: cart || { p1: 2, p2: 3 }, pr: pr || {} },
+      prod: { items: [{ id: 'p1', price: 82000, tiers: [{ n: 5, price: 70000 }] }, { id: 'p2', price: 410000 }] },
+      cfg: { shop: { discounts: [{ from: 100000, pct: 5 }] } }
+    };
+    return new Function('S', 'unitPrice', 'orderDiscount', html.slice(i0, i2) + '; return { onsDm, onsFloor, onsPrChk, onsPrice, onsSub, onsMd, onsTotal, onsPrBad, onsPct };')(st, S.unitPrice, S.orderDiscount);
+  };
+  const p1 = { id: 'p1', price: 82000, tiers: [{ n: 5, price: 70000 }] };
+  // без своих цен: скидка компании работает, ничего не изменилось
+  let f = mk(10);
+  assert.deepEqual([f.onsSub(), f.onsMd(), f.onsTotal()], [1394000, 0, 1394000 - 69700]);
+  // ровно на пределе — применяется; выше и ниже — нет; пусто и равная обычной — не скидка
+  const chk = (dm, v, q) => mk(dm, { p1: v }).onsPrChk(p1, q || 2);
+  assert.deepEqual(chk(10, '73800'), { st: 'ok', price: 73800 });
+  assert.deepEqual([chk(10, '73799').st, chk(10, '73799').why, chk(10, '73799').floor], ['bad', 'low', 73800]);
+  assert.deepEqual([chk(10, '82001').st, chk(10, '82001').why], ['bad', 'high']);
+  assert.deepEqual([chk(10, '').st, chk(10, undefined).st, chk(10, '82000').st], ['none', 'none', 'same']);
+  for (const v of ['abc', '0', '-5', '80000.5', '8e']) assert.deepEqual([chk(10, v).st, chk(10, v).why], ['bad', 'int'], v);
+  assert.deepEqual([chk(0, '75000').st, chk(0, '75000').why], ['bad', 'off'], 'скидка выключена продавцом');
+  // ступень цены: от 5 штук обычная цена 70 000, предел считается от неё
+  assert.equal(chk(10, '62999', 5).st, 'bad');
+  assert.equal(chk(10, '63000', 5).st, 'ok');
+  assert.equal(chk(10, '73800', 5).st, 'bad', 'цена выше обычной для этой партии');
+  // итог: цена доставщика итоговая, скидка компании не добавляется
+  f = mk(10, { p1: '73800' });
+  assert.deepEqual([f.onsSub(), f.onsMd(), f.onsTotal()], [147600 + 1230000, 16400, 147600 + 1230000]);
+  // неверная цена не применяется в итоге, но «Далее» не пускает
+  f = mk(10, { p1: '50000' });
+  assert.deepEqual([f.onsMd(), f.onsPrBad().p.id], [0, 'p1']);
+  assert.equal(mk(10, { p1: '' }).onsPrBad(), undefined);
+  assert.equal(mk(10, { p1: '82000' }).onsPrBad(), undefined, 'равная обычной не ошибка');
+  assert.equal(mk(10).onsPct(82000, 73800), '10%');
+  assert.equal(mk(10).onsPct(98000, 90000), '8,2%');
+  // кнопки и запросы подключены
+  for (const a of ['onspe', 'onspreset', 'dvdm', 'dvdmgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
+  assert.ok(/data-act="onspe"/.test(html) && /data-act="onspreset"/.test(html) && /data-act="dvdmgo"/.test(html), 'кнопки рисуются');
+  assert.ok(/c\.st==='ok'\?\{id:l\.p\.id,qty:l\.qty,price:c\.price\}:\{id:l\.p\.id,qty:l\.qty\}/.test(html), 'цена уходит на сервер только у строк со скидкой');
+  assert.ok(/'\/api\/admin\/couriers\/'\+c\.id,\{dm:v\}/.test(html), 'продавец сохраняет предел');
+  assert.ok(/bad_dm:L\(/.test(html), 'текст ошибки предела');
+  for (const e of ['no_discount', 'bad_discount', 'discount_limit']) assert.ok(html.includes("e==='" + e + "'"), 'ответ сервера ' + e + ' разобран');
+  assert.ok(/const bl=onsPrBad\(\);if\(bl\)/.test(html), '«Далее» не пускает с неверной ценой');
+  assert.ok(/S\.courier\.dm=r\.data\.dm\|\|0/.test(html), 'предел обновляется вместе с данными доставщика');
+  assert.ok(/it\.bp>it\.price\?'<s class="olds">'/.test(html) && /o\.md>0\?'<div class="note">🏷/.test(html), 'в заказе видны старая цена и скидка доставщика');
+  assert.ok(/\.pyrow\[hidden\]\{display:none\}/.test(html) && /\.ons-pe\{/.test(html));
+});
+
 /* ---------- итог ---------- */
 let bad = 0;
 for (const r of results) {
