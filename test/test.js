@@ -8239,7 +8239,7 @@ await t('«О нас»: пункт меню последний и виден в�
     }
   }
   assert.equal(imgs, 24, 'двадцать четыре экрана со снимками');
-  assert.equal(text, 9, 'девять текстовых разделов: «Доставка из другого региона» и «Стать продавцом» у покупателя, «Дальняя доставка после оплаты», «Заказы Базара» и «Отчёты, база и настройки» у продавца, «Отправка в Навои» у склада, «Склад и Базары», «Деньги, аналитика и площадка» и «Заявки продавцов» у владельца');
+  assert.equal(text, 10, 'десять текстовых разделов: «Доставка из другого региона» и «Стать продавцом» у покупателя, «Продажа на месте» у доставщика, «Дальняя доставка после оплаты», «Заказы Базара» и «Отчёты, база и настройки» у продавца, «Отправка в Навои» у склада, «Склад и Базары», «Деньги, аналитика и площадка» и «Заявки продавцов» у владельца');
   // комиссия в блоке продавца описана без процента
   assert.ok(!/\d\s*%/.test(JSON.stringify(ROLES.find(x => x.k === 'seller'))), 'в блоке продавца нет числа процентов');
   // каждый снимок используется: лишних файлов нет
@@ -12933,6 +12933,335 @@ await t('«О нас»: пути в подсказках совпадают с �
   assert.ok(txt('shop', 'Заказ у продавца Базара').includes('«Мои заказы»') && txt('shop', 'Заказ у продавца Базара').includes('«Mening buyurtmalarim»'), 'покупатель: «Мои заказы»');
   // «＋ …» из подсказок существует в приложении слово в слово
   for (const x of ['＋ Добавить продавца', '＋ Sotuvchi qoʻshish', '＋ Добавить агента', '＋ Agent qoʻshish']) assert.ok(html.slice(0, i0).includes(x) || html.slice(i1).includes(x), 'кнопка есть в приложении: ' + x);
+});
+
+/* ---------- продажа на месте: доставщик-агент продаёт покупателю лично ---------- */
+const shopSt = sid => W.getShop(sid).storage;
+const hubStorageGet = k => W.hubStorage.get(k);
+const debtOf2 = async (sid, uid) => (await jsonOf(await callS(sid, 'GET', '/api/admin/debts/' + uid, { init: iD() }))).debt;
+const fsSale = (sid, body, init) => callS(sid, 'POST', '/api/courier/sale', { init: init || iR(), body });
+const fsStock = (sid, id, n, init) => callS(sid, 'POST', '/api/admin/stock', { init: init || iD(), body: { id, op: 'set', n } });
+const fsUid = bid => 1e13 + (parseInt(bid.slice(1), 36) % 9e12);
+/* два продавца; Рустам — доставщик у первого и агент площадки; в базе у него один покупатель «Ромашка» */
+async function fieldWorld() {
+  const { sid, sid2 } = await twoShopWorld();
+  await fsStock(sid, 'p1', 20); await fsStock(sid, 'p2', 20);
+  const t1 = await jsonOf(await adm('POST', '/terr', { names: ['Навои', 'Кармана'] }));
+  const terr = n => t1.terr.find(x => x.name === n).id;
+  const made = await jsonOf(await adm('POST', '/agents', { name: 'Рустам', terr: [terr('Навои')] }));
+  await hire(DRV, 'Рустам', sid);
+  await send(agentMsg(DRV, made.code, 31));
+  const mk = async (over, init) => jsonOf(await baseSend('POST', '', Object.assign({ name: 'Ромашка', phone: '+998 90 111 22 33', addr: 'Навои, ул. Галаба 5', terr: terr('Навои') }, over || {}), init || iR()));
+  const rec = (await mk()).item;
+  return { sid, sid2, terr, rec, mk };
+}
+const stOf = async (sid, id) => (await jsonOf(await callS(sid, 'GET', '/api/admin/stock', { init: iD() }))).stk[id];
+
+await t('продажа на месте: наличные — заказ сразу «Выдан», деньги в кассе доставщика, товар списан, покупатель из базы без Telegram', async () => {
+  const { sid, rec } = await fieldWorld();
+  tgLog = [];
+  const r = await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' }, expectTotal: 1394000, lang: 'ru' });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.deepEqual([d.order.status, d.order.pay.m, d.order.total, d.order.fs, d.order.cr, d.cash], ['done', 'cash', 1394000, 1, d.order.cr, 1394000]);
+  assert.deepEqual([d.order.name, d.order.phone, d.order.mode], ['Ромашка', '+998 90 111 22 33', 'delivery']);
+  assert.deepEqual([d.buyer.id, d.buyer.app], [rec.id, false]);
+  assert.equal(d.order.uid, undefined, 'номер аккаунта наружу не идёт');
+  const o = await shopSt(sid).get('o:' + d.order.id);
+  assert.equal(o.uid, fsUid(rec.id), 'заказ записан на «аккаунт-заготовку» покупателя');
+  assert.equal(o.vu, 1);
+  assert.equal(o.fee || 0, 0, 'доставки нет');
+  assert.equal(o.rs, undefined, 'резерв снят');
+  // склад: 20 − 2 и 20 − 3, резерва нет
+  assert.deepEqual([(await stOf(sid, 'p1')).q, (await stOf(sid, 'p1')).r, (await stOf(sid, 'p2')).q], [18, 0, 17]);
+  // касса доставщика, продавец видит, кто записал
+  const cash = await drvCash(iR(), sid);
+  assert.deepEqual(cash.rows.map(x => [x.k, x.o, x.a]), [['in', d.order.id, 1394000]]);
+  const so = (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.id === d.order.id);
+  assert.deepEqual([so.status, so.fs, so.crn], ['done', 1, 'Рустам']);
+  // в отчётах и в списке покупателей продавца
+  const rp = await shopSt(sid).get('rp:' + new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10));
+  assert.ok(rp && rp.n >= 1, 'выданный заказ попал в отчёт дня');
+  assert.ok((await shopSt(sid).get('cx')).includes(fsUid(rec.id)), 'покупатель появился в списке покупателей продавца');
+  // Telegram: сообщений покупателю-заготовке нет
+  assert.ok(!tgAll('sendMessage', p => Number(p.chat_id) >= 1e13).length, 'заготовке ничего не отправляется');
+  // повтор не дублирует запись о покупателе в «Hub», а лишь добавляет заказ
+  const r2 = await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'card' }, expectTotal: 30000, lang: 'uz' });
+  assert.equal(r2.status, 200);
+  assert.equal((await jsonOf(r2)).cash, 1394000, 'карта в кассу наличных не идёт');
+  assert.deepEqual((await drvCash(iR(), sid)).nv.map(x => [x.k, x.m]), [['o', 'card']], 'ждёт сверки продавцом');
+  const hub = await hubStorageGet('b:' + rec.id);
+  assert.deepEqual(hub.vs, [{ d: sid, u: fsUid(rec.id) }], 'склад записан один раз');
+});
+
+await t('продажа на месте: часть в долг — долг на покупателе, записал доставщик, сообщение «не дошло», наличные в кассу', async () => {
+  const { sid, rec } = await fieldWorld();
+  const r = await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7, paid: 400000, pm: 'cash' }, expectTotal: 1394000 });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.equal(d.cash, 400000);
+  const vu = fsUid(rec.id);
+  const lg = await shopSt(sid).get('lg:' + vu);
+  assert.deepEqual(lg.rows.map(x => [x.k, x.d, x.by, x.bn, x.cid ? 1 : 0]), [['ch', 1394000, DRV.id, 'Рустам', 1], ['pay', -400000, DRV.id, 'Рустам', 1]]);
+  assert.ok(lg.rows.every(x => x.cf === 'na'), 'у заготовки нет Telegram: сообщение не дошло, ждёт ответа в приложении');
+  const dl = await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }));
+  assert.deepEqual(dl.debtors.map(x => [x.name, x.bal]), [['Ромашка', 994000]]);
+  const dh = await jsonOf(await callS(sid, 'GET', '/api/admin/debts/' + vu, { init: iD() }));
+  assert.equal(dh.debt.bal, 994000);
+  // доставщик тоже видит должника
+  const cd = await jsonOf(await callS(sid, 'GET', '/api/courier/debts', { init: iR() }));
+  assert.equal(cd.debtors[0].bal, 994000);
+  // доставщику запретили выдавать в долг
+  assert.equal((await callS(sid, 'PUT', '/api/admin/couriers/' + (await shopSt(sid).get('cru:' + DRV.id)), { init: iD(), body: { credit: false } })).status, 200);
+  assert.equal((await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7 } })).status, 403);
+  assert.equal((await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } })).status, 200, 'наличные по-прежнему можно');
+});
+
+await t('продажа на месте: проверки — права, товар, остаток, цена, оплата, лимиты кассы; ничего не пишется при отказе', async () => {
+  const { sid, rec } = await fieldWorld();
+  const snap = async () => JSON.stringify([...shopSt(sid).m.entries()].filter(([k]) => /^(o:|m:|stk|act|lg:|cc:|cr:|c:)/.test(k)));
+  // доставщик, который не агент: площадка отказывает
+  const DRV3 = { id: 7003, first_name: 'Игорь', language_code: 'ru' };
+  await hire(DRV3, 'Игорь', sid);
+  const before = await snap();
+  const bad = async (body, status, err, init, s) => {
+    const r = await fsSale(s || sid, body, init);
+    assert.equal(r.status, status, JSON.stringify(body) + ' → ' + JSON.stringify(await r.clone().json()));
+    if (err) assert.equal((await r.json()).error, err);
+  };
+  const ok = { bid: rec.id, cart: CART, pay: { m: 'cash' } };
+  await bad({}, 400, 'bad_pay');
+  await bad({ bid: 'xx', cart: CART, pay: { m: 'cash' } }, 400, 'bad_request');
+  await bad(Object.assign({}, ok, { pay: { m: 'gold' } }), 400, 'bad_pay');
+  await bad(Object.assign({}, ok, { pay: { m: 'credit', days: 0 } }), 400, 'bad_pay');
+  await bad(Object.assign({}, ok, { cart: [] }), 400, 'bad_request');
+  await bad(Object.assign({}, ok, { cart: [{ id: 'p1', qty: 0 }] }), 400, 'bad_request');
+  await bad(Object.assign({}, ok, { cart: [{ id: 'p3', qty: 1 }] }), 409, 'unavailable');
+  await bad(Object.assign({}, ok, { cart: [{ id: 'nope', qty: 1 }] }), 409, 'unavailable');
+  await bad(Object.assign({}, ok, { cart: [{ id: 'p1', qty: 21 }] }), 409, 'stock');
+  await bad(Object.assign({}, ok, { expectTotal: 1 }), 409, 'price_changed');
+  await bad(Object.assign({}, ok, { bid: 'bzzzzzzz' }), 404, 'no_buyer');
+  // чужая зона: агент не продаёт покупателю района, который ему не выдан
+  // человек без роли доставщика: доступа к разделу нет
+  assert.equal((await fsSale(sid, ok, newUser().init())).status, 403);
+  await bad(ok, 403, 'not_agent', initDataFor(DRV3));
+  assert.equal(await snap(), before, 'отказы ничего не записали');
+  // лимит наличных на руках: сначала сдать деньги
+  const cid = await shopSt(sid).get('cru:' + DRV.id);
+  assert.equal((await callS(sid, 'PUT', '/api/admin/couriers/' + cid, { init: iD(), body: { lim: 1000000 } })).status, 200);
+  assert.equal((await fsSale(sid, Object.assign({}, ok, { cart: [{ id: 'p1', qty: 1 }] }))).status, 200);
+  assert.equal((await fsSale(sid, Object.assign({}, ok, { cart: [{ id: 'p2', qty: 3 }] }))).status, 200);
+  await bad(ok, 409, 'cash_limit');
+  assert.deepEqual(await shopSt(sid).get('act'), [], 'все заказы закрыты, ничего не висит');
+});
+
+await t('продажа на месте: агент не продаёт чужой зоне, владелец-доставщик — любому; покупатель с аккаунтом получает заказ как обычно', async () => {
+  const { sid, rec, mk, terr } = await fieldWorld();
+  // запись другой зоны: агент видит только свою зону и «без района»
+  const other = await jsonOf(await baseSend('POST', '', { name: 'Кармана Опт', phone: '+998 91 222 33 44', addr: 'Кармана', terr: terr('Кармана') }, iS()));
+  assert.equal(other.item.terr, terr('Кармана'));
+  const r = await fsSale(sid, { bid: other.item.id, cart: CART, pay: { m: 'cash' } });
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).error, 'not_agent');
+  // покупатель уже в приложении: заказ записывается на его настоящий аккаунт, он получает сообщение и видит заказ
+  const B = newUser();
+  await ordBase(sid, B, { name: 'Лилия', phone: '+998 90 444 55 66' });
+  const bb = (await baseGet('?q=Лилия', iS())).items[0];
+  assert.equal(bb.app, true);
+  assert.equal((await baseSend('PUT', '/' + bb.id, { terr: terr('Навои') }, iS())).status, 200);
+  tgLog = [];
+  const d = await jsonOf(await fsSale(sid, { bid: bb.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));
+  assert.equal((await shopSt(sid).get('o:' + d.order.id)).uid, B.u.id);
+  assert.equal((await shopSt(sid).get('o:' + d.order.id)).vu, undefined);
+  assert.ok(lastTg('sendMessage', p => p.chat_id === B.u.id && p.text.includes('доставлен')), 'покупатель получил сообщение о выдаче');
+  const mine = (await jsonOf(await callS(sid, 'GET', '/api/my-orders', { init: B.init() }))).orders;
+  assert.ok(mine.some(x => x.id === d.order.id && x.status === 'done'));
+});
+
+await t('продажа на месте: покупатель потом заходит — заказы и долг переходят к нему (тот же склад, другой склад, повторные продажи)', async () => {
+  const { sid, sid2, rec } = await fieldWorld();
+  const vu = fsUid(rec.id);
+  // доставщик-агент в обоих складах
+  const inv = await jsonOf(await callS(sid2, 'POST', '/api/admin/couriers', { init: iJ2(), body: { name: 'Рустам', phone: PH } }));
+  await startMsg(DRV, 'c_' + sid2 + '_' + inv.courier.link.match(/_([a-z0-9]+)$/)[1]);
+  await fsStock(sid2, 'p1', 20, iJ2()); await fsStock(sid2, 'p2', 20, iJ2());
+  const s1 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7, paid: 400000, pm: 'cash' } }));
+  const s2 = await jsonOf(await fsSale(sid2, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }, iR()));
+  const s3 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'credit', days: 3 } }));
+  const hubRec = await hubStorageGet('b:' + rec.id);
+  assert.equal(hubRec.vs.length, 2);
+  assert.equal(await hubStorageGet('bu:' + vu), rec.id);
+  // покупатель открывает приложение и заполняет профиль у ВТОРОГО склада: площадка переносит первый склад сама
+  const B = newUser();
+  assert.equal((await prof(sid2, B, { name: 'Ромашка', phone: '+998 90 111 22 33', addrs: ['Навои, ул. Галаба 5'] })).status, 200);
+  const after = await hubStorageGet('b:' + rec.id);
+  assert.equal(after.uid, B.u.id);
+  assert.equal(after.vs, undefined, 'все продажи перенесены');
+  assert.equal(await hubStorageGet('bu:' + vu), undefined, 'заготовка снята');
+  // первый склад: заказы и долг у настоящего аккаунта
+  const m1 = (await jsonOf(await callS(sid, 'GET', '/api/my-orders', { init: B.init() }))).orders.map(x => x.id).sort();
+  assert.deepEqual(m1, [s1.order.id, s3.order.id].sort());
+  const dbt = await debtOf2(sid, B.u.id);
+  assert.equal(dbt.bal, 994000 + 15000);
+  assert.equal(await shopSt(sid).get('lg:' + vu), undefined, 'журнал заготовки переехал');
+  assert.equal(await shopSt(sid2).get('m:' + vu), undefined);
+  // второй склад: заказ (наличные) у настоящего аккаунта
+  const m2 = (await jsonOf(await callS(sid2, 'GET', '/api/my-orders', { init: B.init() }))).orders.map(x => x.id);
+  assert.deepEqual(m2, [s2.order.id]);
+  // «Мои заказы» через площадку собирает оба склада
+  const hubOrders = await jsonOf(await call('GET', '/api/hub/orders', { init: B.init() }));
+  assert.equal(JSON.stringify(hubOrders).includes(s2.order.id) && JSON.stringify(hubOrders).includes(s1.order.id), true);
+  // долг подтверждает сам покупатель — записи, которые «не дошли», теперь в его приложении
+  const my = await jsonOf(await call('GET', '/api/hub/debts', { init: B.init() }));
+  assert.deepEqual(my.debts.map(x => [x.did, x.bal]), [[sid, 1009000]]);
+  assert.equal(my.debts[0].ask, 2, 'две записи (выдача в долг и оплата) ждут ответа покупателя в приложении');
+});
+
+await t('продажа на месте: покупатель оформляет свой заказ (с тем же телефоном) — продажи сливаются с ним: заказы, счётчики, долг', async () => {
+  const { sid, rec } = await fieldWorld();
+  const vu = fsUid(rec.id);
+  const s1 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7 } }));
+  const B = newUser();
+  const o = (await ordBase(sid, B, { name: 'Ромашка', phone: '+998 90 111 22 33' })).order;
+  const ids = (await shopSt(sid).get('m:' + B.u.id));
+  assert.deepEqual([...ids].sort(), [o.id, s1.order.id].sort(), 'оба заказа у настоящего аккаунта');
+  assert.equal(await shopSt(sid).get('m:' + vu), undefined);
+  assert.equal((await shopSt(sid).get('o:' + s1.order.id)).uid, B.u.id);
+  const cl = await shopSt(sid).get('c:' + B.u.id);
+  assert.deepEqual([cl.n, cl.ds, cl.sum], [2, 1, 1394000]);
+  assert.equal(await shopSt(sid).get('c:' + vu), undefined);
+  assert.ok(!(await shopSt(sid).get('cx')).includes(vu));
+  assert.equal((await debtOf2(sid, B.u.id)).bal, 1394000);
+  assert.equal((await shopSt(sid).get('dbi')).includes(vu), false);
+  // повторный заказ ничего не ломает
+  await ordBase(sid, B, { name: 'Ромашка', phone: '+998 90 111 22 33' });
+  assert.equal((await shopSt(sid).get('m:' + B.u.id)).length, 3);
+});
+
+await t('продажа на месте: у настоящего аккаунта уже был свой долг — журнал заготовки остаётся отдельной записью, заказы переходят', async () => {
+  const { sid, rec, terr } = await fieldWorld();
+  const vu = fsUid(rec.id);
+  const s1 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7 } }));
+  // у покупателя уже есть своя запись в базе и свой долг у этого продавца
+  const B = newUser();
+  const o = (await ordBase(sid, B, { name: 'Лилия', phone: '+998 90 444 55 66' }, 'delivery')).order;
+  for (const to of ['accepted', 'ready']) assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id: o.id, to } })).status, 200);
+  assert.equal((await callS(sid, 'POST', '/api/courier/take', { init: iR(), body: { id: o.id } })).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'credit', days: 7 }, iR(), sid)).status, 200);
+  assert.equal((await debtOf2(sid, B.u.id)).bal, 1394000);
+  // агент объединяет две записи: теперь это один покупатель
+  const bb = (await baseGet('?q=Лилия', iS())).items[0];
+  assert.equal((await baseSend('POST', '/' + bb.id + '/merge', { from: rec.id }, iS())).status, 200);
+  const keep = await hubStorageGet('b:' + bb.id);
+  assert.equal(keep.uid, B.u.id);
+  assert.equal(keep.vs, undefined);
+  assert.equal((await shopSt(sid).get('o:' + s1.order.id)).uid, B.u.id, 'заказ перешёл');
+  // долг заготовки слить нельзя: он остаётся под прежним номером и виден продавцу
+  assert.ok(await shopSt(sid).get('lg:' + vu), 'журнал заготовки на месте');
+  assert.equal((await debtOf2(sid, B.u.id)).bal, 1394000, 'у настоящего аккаунта свой журнал не тронут');
+  assert.equal((await debtOf2(sid, vu)).bal, 1394000);
+});
+
+await t('продажа на месте: запись с продажами не удаляется; объединение дублей не принимает заготовку за аккаунт', async () => {
+  const { sid, rec, mk } = await fieldWorld();
+  await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } });
+  const del = await baseSend('DELETE', '/' + rec.id, undefined, iS());
+  assert.equal(del.status, 409);
+  assert.equal((await del.json()).error, 'has_sales');
+  // дубль без продаж вливается в запись с продажами: заготовка остаётся привязанной, настоящим аккаунтом не становится
+  const dup = (await mk({ name: 'Ромашка опт', phone: '+998 93 555 66 77', addr: 'Навои, другая' })).item;
+  assert.equal((await baseSend('POST', '/' + rec.id + '/merge', { from: dup.id }, iS())).status, 200);
+  const h = await hubStorageGet('b:' + rec.id);
+  assert.ok(!h.uid, 'настоящего аккаунта нет');
+  assert.equal(h.vs.length, 1);
+  // и в обратную сторону: запись с продажами вливается в другую — продажи следуют за ней
+  const dest = (await mk({ name: 'Новая точка', phone: '+998 94 777 88 99', addr: 'Навои, новая' })).item;
+  assert.equal((await baseSend('POST', '/' + dest.id + '/merge', { from: rec.id }, iS())).status, 200);
+  const h2 = await hubStorageGet('b:' + dest.id);
+  assert.equal(h2.vs.length, 1);
+  assert.equal(await hubStorageGet('bu:' + fsUid(rec.id)), dest.id);
+});
+
+await t('продажа на месте: просрочена сдача денег, полон список неподтверждённых оплат, у покупателя слишком много продавцов — отказ без записи', async () => {
+  const { sid, rec } = await fieldWorld();
+  const cid = await shopSt(sid).get('cru:' + DRV.id);
+  const snap = async () => JSON.stringify([...shopSt(sid).m.entries()].filter(([k]) => /^(o:|m:|stk|act|lg:|cc:|c:|cx)/.test(k)));
+  const ok = { bid: rec.id, cart: [{ id: 'p1', qty: 1 }], pay: { m: 'cash' } };
+  const before = await snap();
+  const withCour = async (fn, run) => {
+    const c = await shopSt(sid).get('cr:' + cid), keep = JSON.stringify(c);
+    fn(c); await shopSt(sid).put('cr:' + cid, c);
+    try { await run(); } finally { await shopSt(sid).put('cr:' + cid, JSON.parse(keep)); }
+  };
+  // деньги на руках с давней даты: срок сдачи прошёл
+  await withCour(c => { c.cash = 50000; c.cs = '2020-01-01T00:00:00.000Z'; }, async () => {
+    const r = await fsSale(sid, ok);
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).error, 'cash_late');
+    assert.equal(await snap(), before, 'отказ ничего не записал');
+  });
+  // слишком много оплат, ждущих сверки продавцом
+  await withCour(c => { c.nv = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, t: '2026-01-01T00:00:00.000Z', k: 'o', m: 'card', o: 'Z-OLD' + i, a: 1000 })); }, async () => {
+    const r = await fsSale(sid, Object.assign({}, ok, { pay: { m: 'card' } }));
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).error, 'nv_full');
+    assert.equal(await snap(), before, 'отказ ничего не записал');
+  });
+  // всё вернулось: продажа проходит
+  assert.equal((await fsSale(sid, ok)).status, 200);
+  // у покупателя без аккаунта уже 30 «заготовок» у других продавцов: площадка отказывает, заказ не создаётся
+  const hb = await hubStorageGet('b:' + rec.id);
+  const keepHb = JSON.parse(JSON.stringify(hb));
+  hb.vs = Array.from({ length: 30 }, (_, i) => ({ d: 'dx' + i, u: fsUid(rec.id) }));
+  await W.hubStorage.put('b:' + rec.id, hb);
+  const s2 = await snap();
+  const r = await fsSale(sid, Object.assign({}, ok, { cart: [{ id: 'p2', qty: 1 }] }));
+  assert.equal(r.status, 502);
+  assert.equal(await snap(), s2, 'отказ площадки ничего не записал');
+  await W.hubStorage.put('b:' + rec.id, keepHb);
+});
+
+await t('продажа на месте: перенос заказов принимает только «заготовку» → настоящий аккаунт, наоборот отказ', async () => {
+  const { sid, rec } = await fieldWorld();
+  assert.equal((await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 1 }], pay: { m: 'cash' } })).status, 200);
+  const vu = fsUid(rec.id), real = 555000111;
+  const rk = async (from, to) => (await jsonOf(await W.env.SHOP.get(sid).fetch(new Request('https://internal/__/rekey', { method: 'POST', headers: { 'content-type': 'application/json', 'x-did': sid }, body: JSON.stringify({ from, to }) }))));
+  const keep = JSON.stringify([...shopSt(sid).m.entries()].filter(([k]) => /^(o:|m:)/.test(k)));
+  for (const [f, t2] of [[vu, vu + 1], [real, vu], [real, real + 1], [vu, 0], [vu, -5], [vu, 1.5]]) {
+    assert.equal((await rk(f, t2)).ok, false, f + ' → ' + t2);
+  }
+  assert.equal(JSON.stringify([...shopSt(sid).m.entries()].filter(([k]) => /^(o:|m:)/.test(k))), keep, 'отказы ничего не изменили');
+  assert.equal((await rk(vu, real)).ok, true);
+  assert.equal((await shopSt(sid).get('m:' + real)).length, 1, 'заказ у настоящего аккаунта');
+});
+
+await t('продажа на месте: экран в приложении подключён — кнопки, запрос, отправка покупателю, оба языка', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 4000); };
+  // каждая кнопка мастера имеет обработчик, и кнопка где-то рисуется
+  for (const a of ['onsopen', 'onsback', 'onsclose', 'onsagain', 'onspick', 'onsnew', 'onssave', 'onsplus', 'onsminus', 'onsnext', 'onspm', 'onspaypm', 'onsdays', 'onsgo']) {
+    assert.ok(new RegExp("a==='" + a + "'").test(html), 'у кнопки ' + a + ' есть обработчик');
+    assert.ok(html.split(a).length > 2, 'кнопка ' + a + ' где-то рисуется');
+  }
+  // запрос продажи: бэкенд, сумма для сверки, язык
+  const sub = fn('onsSubmit');
+  assert.ok(/\/api\/courier\/sale/.test(sub) && /expectTotal/.test(sub) && /bid/.test(sub) && /cart/.test(sub), 'продажа уходит на /api/courier/sale с суммой для сверки');
+  // кнопка видна только агенту или владельцу, который ещё и доставщик
+  assert.ok(/const onsCan=\(\)=>!!\(S\.courier&&S\.did&&S\.auth&&S\.hub\.me&&\(S\.hub\.me\.agent\|\|S\.hub\.me\.owner\)\)/.test(html), 'карточка только для доставщика-агента (или владельца)');
+  assert.ok(/if\(onsCan\(\)\)h\+='<div class="ons-card">/.test(html), 'карточка стоит на вкладке «Сегодня»');
+  // отправка покупателю: окно «Поделиться» в Telegram через уже существующую ссылку contact, личная ссылка агента, текст на двух языках
+  const done = fn('onsDoneHTML');
+  assert.ok(/data-act="contact"/.test(done) && /const onsShareUrl=d=>'https:\/\/t\.me\/share\/url\?url='\+encodeURIComponent\(onsLink\(\)\)/.test(html), 'кнопка «Отправить покупателю» открывает окно выбора контакта');
+  const msg = fn('onsMsg');
+  assert.ok(/Здравствуйте/.test(msg) && /Assalomu alaykum/.test(msg), 'сообщение покупателю на русском и узбекском');
+  // оплата: лишние поля скрываются настоящим display:none (иначе hidden перебивается flex)
+  assert.ok(/\.pyrow\[hidden\]\{display:none\}/.test(html), 'строки оплаты с hidden действительно прячутся');
+  // мастер закрывается при выходе и не перерисовывается поверх себя
+  assert.ok(/S\.ons\.open/.test(fn('paintCourier')), 'экран доставки показывает мастер, пока он открыт');
+  // нет запрещённых слов во всех строках мастера
+  const src = html.slice(html.indexOf('function newOns'), html.indexOf('/* ---------- продавец: доставщики'));
+  assert.ok(src.length > 3000, 'блок мастера найден');
+  for (const w of [/магазин/i, /клиент/i, /дистрибьютор/i]) assert.ok(!w.test(src), 'в мастере нет слова ' + w);
 });
 
 /* ---------- итог ---------- */
