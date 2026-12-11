@@ -3452,6 +3452,8 @@ async function crDone(id,pay){
 /* ---------- продажа на месте: доставщик, который ещё и агент, продаёт товар покупателю лично ----------
    Шаги: покупатель (поиск в базе или новый) → товары → оплата → «Продажа оформлена» с кнопкой «Отправить покупателю».
    Заказ сразу «Выдан»: оплата, наличные в кассе, долг и склад записываются сервером теми же шагами, что и при обычной выдаче. */
+/* тип точки в накладной покупателю, сразу на двух языках (стоит вне мастера продажи) */
+const INV_TY={shop:['Магазин','Doʻkon'],super:['Супермаркет','Supermarket'],whole:['Оптом','Ulgurji'],horeca:['HoReCa','HoReCa']};
 function newOns(){return {open:false,step:'buyer',q:'',found:[],more:false,loading:false,loaded:false,seq:0,qt:null,terrs:[],mine:[],sel:null,form:{name:'',phone:'',addr:'',terr:''},ferr:'',saving:false,cat:'',cart:{},pr:{},pe:'',pay:{m:'cash',got:'',days:'7',pm:'cash'},busy:false,done:null}}
 const onsCan=()=>!!(S.courier&&S.did&&S.auth&&S.hub.me&&(S.hub.me.agent||S.hub.me.owner));
 const onsTerrName=id=>{const t=S.ons.terrs.find(x=>x.id===id);return t?t.name:''};
@@ -3785,13 +3787,41 @@ function onsPayWord(o,lg){
 }
 /* ссылка, по которой покупатель попадёт к этому агенту: ему не придётся ничего искать */
 const onsLink=()=>{const m=S.hub.me||{};return (m.agent&&m.agent.link)||((m.sells||[]).find(x=>x.id===S.did)||{}).link||''};
-function onsMsg(d){
-  const o=d.order,co=S.cfg.shop.name||DEFAULT.shop.name,sum=(lg,a)=>num(a===undefined?o.total:a)+(lg==='uz'?' soʻm':' сум'),ln=!!onsLink();
-  const items=lg=>(o.items||[]).map(it=>onsTitle(it,lg)+' ×'+it.qty).join(', ');
-  return 'Здравствуйте! Вы купили у «'+co+'»: '+items('ru')+'. Сумма '+sum('ru')+(o.md>0?' (скидка '+sum('ru',o.md)+')':'')+', оплата: '+onsPayWord(o,'ru')+'.'+(ln?'\nДальше можно заказывать самому, без звонков: откройте ссылку выше.':'')+'\n\n'
-    +'Assalomu alaykum! Siz «'+co+'»dan xarid qildingiz: '+items('uz')+'. Summa '+sum('uz')+(o.md>0?' (chegirma '+sum('uz',o.md)+')':'')+', toʻlov: '+onsPayWord(o,'uz')+'.'+(ln?'\nKeyingi buyurtmalarni oʻzingiz berishingiz mumkin, qoʻngʻiroqsiz: yuqoridagi havolani oching.':'');
+/* Накладная покупателю. Текст на одном языке: строки только из того, что известно (нет телефона, адреса, района — строки нет). Скидка = цены по обычной цене минус итог. */
+function onsInv(o,lg){
+  const uz=lg==='uz',T=(ru,u)=>uz?u:ru,sum=n=>num(n)+(uz?' soʻm':' сум'),co=S.cfg.shop.name||DEFAULT.shop.name,b=o.bs||{},p=o.pay||{},total=Number(o.total)||0;
+  const pad2=n=>String(n).padStart(2,'0'),w=new Date(o.createdAt||o.statusAt);
+  const when=isNaN(w)?'':pad2(w.getDate())+'.'+pad2(w.getMonth()+1)+'.'+w.getFullYear()+', '+pad2(w.getHours())+':'+pad2(w.getMinutes());
+  const seen=new Set(),phones=[o.phone,b.phone].concat(b.ph||[]).filter(x=>{const d=String(x||'').replace(/\D/g,'');if(!d||seen.has(d))return false;seen.add(d);return true});
+  const terr=b.terr?T('Район: ','Hudud: ')+b.terr:'',ty=INV_TY[b.ty]?T('Тип: ','Turi: ')+INV_TY[b.ty][uz?1:0]:'';
+  let base=0;
+  const rows=(o.items||[]).map((it,i)=>{
+    const bp=Number(it.bp)>0?Number(it.bp):Number(it.price)||0,q=Number(it.qty)||0,k=qtyKind(it);
+    base+=bp*q;
+    return (i+1)+'. '+(k==='pc'?onsTitle(it,lg):uz?it.uz||it.name:it.name)+'\n    '+q+' '+(k==='pc'?T('шт','dona'):UNITS[k][lg])+' × '+num(bp)+' = '+sum(bp*q);
+  });
+  const nmM=m=>(PAYN[m]?PAYN[m][uz?1:0]:m).toLowerCase(),rest=Math.max(0,total-(Number(p.paid)||0));
+  const pay=p.m==='credit'
+    ?[Number(p.paid)>0?T('Оплачено: ','Toʻlangan: ')+nmM(p.pm)+' '+sum(p.paid):'',rest>0?T('В долг: ','Qarzga: ')+sum(rest)+(p.due?uz?', '+fDay(p.due)+' gacha':', срок до '+fDay(p.due):''):''].filter(Boolean)
+    :p.m?[T('Оплата: ','Toʻlov: ')+nmM(p.m)+T(', оплачено полностью',', toʻliq toʻlangan')]:[];
+  const disc=Math.max(0,base-total);
+  const seller=[T('Продавец: ','Sotuvchi: ')+co,o.crn?T('Отпустил: ','Topshirdi: ')+o.crn+(o.crp?', '+o.crp:''):''];
+  const buyer=[T('Покупатель: ','Xaridor: ')+(o.name||b.name||''),phones.length?T('Телефон: ','Telefon: ')+phones.join(', '):'',o.address||b.addr?T('Адрес: ','Manzil: ')+(o.address||b.addr):'',[terr,ty].filter(Boolean).join(' · ')];
+  return ['🧾 '+T('НАКЛАДНАЯ № ','NAKLADNOY № ')+o.id+(when?'\n'+when:''),
+    seller.filter(Boolean).join('\n'),
+    buyer.filter(Boolean).join('\n'),
+    rows.join('\n')+(disc>0?'\n'+T('Скидка: ','Chegirma: ')+'−'+sum(disc):'')+'\n'+T('ИТОГО: ','JAMI: ')+sum(total)+(pay.length?'\n'+pay.join('\n'):'')].join('\n\n');
 }
-const onsShareUrl=d=>'https://t.me/share/url?url='+encodeURIComponent(onsLink())+'&text='+encodeURIComponent(onsMsg(d));
+const INV_LINE='────────────';
+/* Сообщение покупателю: накладная на русском, на узбекском, спокойное пояснение и в самом низу ссылка на заказы (если у агента или компании она есть). */
+function onsMsg(d){
+  const o=d.order,co=S.cfg.shop.name||DEFAULT.shop.name,ln=onsLink();
+  const ru='Спасибо за покупку! Накладную можно сохранить как чек.'+(ln?'\nЗаказывать у нас удобно: каталог и цены всегда под рукой, заказ в пару нажатий, без звонков. Ниже ссылка на бот компании '+co+' в Telegram.':'');
+  const uz='Xaridingiz uchun rahmat! Nakladnoyni chek sifatida saqlab qoʻyishingiz mumkin.'+(ln?'\nBizdan buyurtma berish qulay: katalog va narxlar doim qoʻl ostida, buyurtma bir necha bosishda, qoʻngʻiroqsiz. Quyida «'+co+'» kompaniyasining Telegramdagi botiga havola.':'');
+  return onsInv(o,'ru')+'\n'+INV_LINE+'\n'+onsInv(o,'uz')+'\n'+INV_LINE+'\n'+ru+'\n\n'+uz+(ln?'\n\n'+ln:'');
+}
+/* Окно выбора контакта в Telegram: ссылка лежит в самом тексте (в конце), поэтому url пустой, иначе Telegram поставил бы её первой строкой */
+const onsShareUrl=d=>'https://t.me/share/url?url=&text='+encodeURIComponent(onsMsg(d));
 /* что произошло с деньгами: наличные в кассе, ожидающая сверки карта или перевод, долг */
 function onsAfterTxt(o){
   const p=o.pay||{},total=Number(o.total)||0,paid=p.m==='credit'?(p.paid||0):total,m=p.m==='credit'?p.pm:p.m,out=[];
@@ -3801,7 +3831,7 @@ function onsAfterTxt(o){
   return out.join(' · ');
 }
 function onsDoneHTML(){
-  const d=S.ons.done,o=d.order,link=onsLink();
+  const d=S.ons.done,o=d.order;
   return '<div class="ons-ok"><div class="ck">✓</div><h2 style="margin:0">'+L('Продажа оформлена','Sotuv rasmiylashtirildi')+'</h2>'
     +'<div class="pmute">'+esc(o.id)+' · '+L('Выдан','Topshirildi')+' · '+money(o.total)+' · '+esc(payText(o))+'</div>'
     +'<div class="note">'+onsAfterTxt(o)+'</div>'
@@ -3809,7 +3839,7 @@ function onsDoneHTML(){
     +'<button type="button" class="btn ghost" data-act="onsagain">'+L('Новая продажа','Yangi sotuv')+'</button>'
     +'<button type="button" class="btn ghost" data-act="onsclose">'+L('Закрыть','Yopish')+'</button>'
     +'<div class="rnote" style="text-align:left">'+L('Сообщение, которое откроется в Telegram. Вы выбираете контакт покупателя и отправляете: оно уйдёт от вашего имени, поэтому покупатель, который ещё не заходил в Sarbon, тоже его получит.','Telegramda ochiladigan xabar. Siz xaridor kontaktini tanlab yuborasiz: xabar sizning nomingizdan ketadi, shuning uchun Sarbonga hali kirmagan xaridor ham uni oladi.')+'</div>'
-    +'<div class="ons-msg">'+(link?esc(link)+'\n':'')+esc(onsMsg(d))+'</div></div>';
+    +'<div class="ons-msg">'+esc(onsMsg(d))+'</div></div>';
 }
 function onsHTML(){
   const o=S.ons;
@@ -6134,7 +6164,7 @@ const ABOUT_ROLES=[
   ['Это для тех, кто и возит заказы, и сам ходит по точкам (вы доставщик и агент). На вкладке «Сегодня» есть карточка «Продажа на месте». Каталог берётся у той компании, где вы доставщик; если компаний несколько, меняйте её кнопкой «Сменить».','Bu ham buyurtma yetkazadigan, ham nuqtalarni oʻzi aylanadiganlar uchun (siz yetkazuvchi ham, agent ham). «Bugun» sahifasida «Joyida sotuv» kartochkasi bor. Katalog siz yetkazuvchi boʻlgan kompaniyadan olinadi; kompaniya bir nechta boʻlsa, uni «Almashtirish» tugmasi bilan almashtiring.'],
   ['Шаг 1: найдите покупателя в базе по названию или телефону. Нет в списке? Нажмите «Новый покупатель»: приложение не даст добавить его дважды. Шаг 2: выберите товары. Шаг 3: отметьте, как заплатил покупатель: наличные, карта, перечисление или в долг. Если приняли меньше суммы, остаток запишется в долг.','1-qadam: xaridorni bazadan nomi yoki telefoni boʻyicha toping. Roʻyxatda yoʻqmi? «Yangi xaridor»ni bosing: ilova uni ikki marta qoʻshishga yoʻl qoʻymaydi. 2-qadam: mahsulotlarni tanlang. 3-qadam: xaridor qanday toʻlaganini belgilang: naqd, karta, pul oʻtkazish yoki qarzga. Summadan kam olsangiz, qolgani qarzga yoziladi.'],
   ['Заказ сразу получает статус «Выдан». Наличные идут в вашу кассу, их нужно сдать продавцу; карта и перечисление в кассу не попадают, их проверяет продавец. Если вы превысили лимит наличных или просрочили сдачу денег, продажа не оформится: сначала сдайте деньги.','Buyurtma darhol «Topshirildi» holatini oladi. Naqd pul kassangizga tushadi, uni sotuvchiga topshirish kerak; karta va pul oʻtkazish kassaga tushmaydi, ularni sotuvchi tekshiradi. Naqd pul chegarasidan oshgan yoki pulni topshirish muddatini oʻtkazgan boʻlsangiz, sotuv rasmiylashmaydi: avval pulni topshiring.'],
-  ['Потом нажмите «Отправить покупателю»: в Telegram откроется выбор контакта с готовым сообщением (товары, сумма, оплата) и вашей личной ссылкой. Сообщение уходит от вас, поэтому его получит и тот, кто ещё не заходил в Sarbon. Когда он откроет приложение и укажет телефон, продажа появится в его заказах и долгах.','Soʻng «Xaridorga yuborish»ni bosing: Telegramda kontakt tanlash oynasi tayyor xabar (mahsulotlar, summa, toʻlov) va shaxsiy havolangiz bilan ochiladi. Xabar sizning nomingizdan ketadi, shuning uchun Sarbonga hali kirmagan xaridor ham uni oladi. U ilovani ochib telefon raqamini kiritgach, sotuv uning buyurtmalari va qarzlarida koʻrinadi.'],
+  ['Потом нажмите «Отправить покупателю»: в Telegram откроется выбор контакта с готовой накладной на русском и узбекском (покупатель, товары, цены, итог, оплата) и вашей личной ссылкой в самом низу. Сообщение уходит от вас, поэтому его получит и тот, кто ещё не заходил в Sarbon. Когда он откроет приложение и укажет телефон, продажа появится в его заказах и долгах.','Soʻng «Xaridorga yuborish»ni bosing: Telegramda kontakt tanlash oynasi tayyor nakladnoy (rus va oʻzbek tilida: xaridor, mahsulotlar, narxlar, jami, toʻlov) va eng pastda shaxsiy havolangiz bilan ochiladi. Xabar sizning nomingizdan ketadi, shuning uchun Sarbonga hali kirmagan xaridor ham uni oladi. U ilovani ochib telefon raqamini kiritgach, sotuv uning buyurtmalari va qarzlarida koʻrinadi.'],
   ['Скидка на товар. Если продавец включил вам скидку (в «Доставщики» у вас стоит «Скидка: до N%»), на шаге «Товары» под выбранным товаром есть кнопка «Своя цена». Впишите цену за единицу, о которой договорились: приложение покажет скидку в сумах и процентах. Выше обычной цены и ниже предела нельзя. Если кнопки нет, скидка вам не разрешена.','Tovarga chegirma. Sotuvchi sizga chegirmani yoqqan boʻlsa («Yetkazuvchilar»da sizda «Chegirma: N% gacha» turadi), «Mahsulotlar» qadamida tanlangan mahsulot ostida «Oʻz narxim» tugmasi bor. Kelishilgan birlik narxini yozing: ilova chegirmani soʻm va foizda koʻrsatadi. Odatiy narxdan yuqori va chegaradan past boʻlmaydi. Tugma boʻlmasa, chegirma sizga ruxsat etilmagan.'],
   ['Продажа учитывается как обычный заказ: продавец видит её в заказах с пометкой «Продажа на месте», она входит в отчёты и комиссию. Итог, долг и касса считаются от цены со скидкой; скидка компании по сумме заказа на такой заказ не накладывается.','Sotuv oddiy buyurtma sifatida hisobga olinadi: sotuvchi uni buyurtmalarda «Joyida sotuv» belgisi bilan koʻradi, u hisobotlar va komissiyaga kiradi. Summa, qarz va kassa chegirmali narxdan hisoblanadi; buyurtma summasiga qarab beriladigan kompaniya chegirmasi bunday buyurtmaga qoʻshilmaydi.'],
   ['Ошиблись в продаже? В «Доставлено сегодня» у неё есть кнопка «Удалить продажу». «Отменить» возвращает долг, кассу и товар на склад, заказ остаётся серым. Свою продажу можно отменить только в тот же день, старые отменяет продавец. Если наличные уже сданы, приложение покажет цифры и спросит ещё раз.','Sotuvda adashdingizmi? «Bugun yetkazilgan»da uning «Sotuvni oʻchirish» tugmasi bor. «Bekor qilish» qarz, kassa va tovarni omborga qaytaradi, buyurtma kulrang qoladi. Oʻz sotuvingizni faqat shu kuni bekor qilish mumkin, eskilarini sotuvchi bekor qiladi. Naqd pul allaqachon topshirilgan boʻlsa, ilova raqamlarni koʻrsatadi va yana bir bor soʻraydi.']]}

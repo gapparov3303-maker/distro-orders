@@ -5681,13 +5681,16 @@ export class Hub {
       const uids = (Array.isArray(b.uids) ? b.uids : []).slice(0, 200).map(Number).filter(Number.isSafeInteger);
       const bu = await this.getMany(uids.map(u => 'bu:' + u));
       const recs = await this.getMany([...new Set([...bu.values()])].map(id => 'b:' + id));
-      const info = {};
+      const info = {}, terrs = await this.terrs();
       uids.forEach(u => {
         const r = recs.get('b:' + bu.get('bu:' + u));
         if (!r) return;
         const x = { name: r.name, phone: r.phone };
         if (r.ph && r.ph.length) x.ph = r.ph.slice();
         if (r.addr) x.addr = r.addr;
+        const tn = r.terr && (terrs.find(t => t.id === r.terr) || {}).name;
+        if (tn) x.terr = tn;   // район или город из базы (для накладной); заметки, статус и агент наружу не уходят
+        if (r.ty) x.ty = r.ty;
         if (r.loc) x.loc = { lat: r.loc.lat, lng: r.loc.lng };
         info[u] = x;
       });
