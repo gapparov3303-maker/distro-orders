@@ -29,6 +29,11 @@ const MAX_SHOPS = 50;         // продавцов на площадке
 const MIN_CODE = 12;          // короткий код продавца не принимаем
 const HUB_TITLE = 'Sarbon';
 const validDid = d => typeof d === 'string' && /^[a-z0-9]{2,12}$/.test(d);
+/* Продажа на месте: покупатель из базы, который ещё не заходил в приложение, получает «аккаунт-заготовку».
+   Настоящие номера Telegram намного меньше 1e13, поэтому заготовка с ними не пересекается; номер выводится из номера записи в базе. */
+const VU_BASE = 1e13;
+const vuOf = bid => VU_BASE + (parseInt(String(bid).slice(1), 36) % 9e12);
+const isVu = uid => Number.isSafeInteger(uid) && uid >= VU_BASE;
 const NEXT ={ new: ['accepted', 'cancelled'], accepted: ['ready', 'cancelled'], ready: ['done', 'cancelled'] };
 
 /* ---------- утилиты ---------- */
@@ -406,8 +411,17 @@ function validateForm(f, cfg) {
   return { name, phone, comment, mode, address, region, pickupAt: date + 'T' + time, loc: cleanLoc(f.loc) };
 }
 
+/* Продажа на месте: покупатель берётся из базы, поэтому проверяем только имя и телефон. Выдано «сейчас» (время по часам магазина), доставки нет. */
+function validateFieldForm(f) {
+  const name = cleanStr(f.name, 60), phone = cleanStr(f.phone, 25);
+  const digits = phone.replace(/\D/g, '').length;
+  if (!name || digits < 9 || digits > 15) return { err: 'bad_request' };
+  const nw = shopNow();
+  return { name, phone, comment: '', mode: 'delivery', address: cleanStr(f.address || '', 200), region: '', pickupAt: ymd(nw) + 'T' + String(nw.getHours()).padStart(2, '0') + ':' + String(nw.getMinutes()).padStart(2, '0'), loc: null };
+}
+
 /* Заказ: цены и названия берём только из каталога на сервере. */
-function validateOrder(b, cfg, prod, stk) {
+function validateOrder(b, cfg, prod, stk, field) {
   if (!b || typeof b !== 'object' || !Array.isArray(b.cart) || !b.form || typeof b.form !== 'object') return { err: 'bad_request' };
   if (b.cart.length < 1 || b.cart.length > MAX_CART_LINES) return { err: 'bad_request' };
   const items = [], seen = new Set();
@@ -441,11 +455,12 @@ function validateOrder(b, cfg, prod, stk) {
     if (s && it.qty > stkAvail(s)) short.push({ id: it.id, avail: stkAvail(s) });
   });
   if (short.length) return { err: 'stock', short };
-  const fm = validateForm(b.form, cfg);
+  // продажа на месте: товар отдаётся сразу, поэтому ни даты и времени, ни региона, ни минимальной суммы, ни доставки нет
+  const fm = field ? validateFieldForm(b.form) : validateForm(b.form, cfg);
   if (fm.err) return fm;
   // минимальная сумма и порог бесплатной доставки считаются по товарам до скидки, доставка к ним не прибавляется
   // у доставки в отмеченный регион могут быть свои минимум, цена и порог; самовывоз и доставка без региона по общим
-  const min = ratesFor(cfg.shop, fm.mode, fm.region).min;
+  const min = field ? 0 : ratesFor(cfg.shop, fm.mode, fm.region).min;
   if (min > 0 && total < min) return { err: 'min_order', min };
   const dc = orderDiscount(cfg, total);
   // дальняя доставка: цену перевозки считает сервер по весу, габаритам или договорённости; в итог она входит, только если оплата «в цене заказа»
@@ -456,7 +471,7 @@ function validateOrder(b, cfg, prod, stk) {
     if (!fp) return { err: 'bad_request' };
     far = { m: calc.m, w: calc.w, v: calc.v, fee: calc.fee, fp, dy: fc.days, rq: fc.req };
     fee = fp === 'in' && calc.fee > 0 ? calc.fee : 0;
-  } else fee = deliveryFee(cfg, fm.mode, total, fm.region);
+  } else fee = field ? 0 : deliveryFee(cfg, fm.mode, total, fm.region);
   return { items, sub: total, disc: dc.amount, dpct: dc.pct, fee, total: total - dc.amount + fee, name: fm.name, phone: fm.phone, comment: fm.comment, mode: fm.mode, address: fm.address, region: fm.region, pickupAt: fm.pickupAt, loc: fm.loc, far };
 }
 
@@ -2231,7 +2246,8 @@ export class Shop {
   }
 
   /* --- Telegram --- */
-  tg(method, payload) { return tgApi(this.env.BOT_TOKEN, method, payload); }
+  /* Telegram у «аккаунта-заготовки» (продажа на месте, покупатель ещё не заходил) нет: сообщение не отправляется, как у покупателя, остановившего бота */
+  tg(method, payload) { return payload && isVu(Number(payload.chat_id)) ? Promise.resolve({ ok: false, description: 'virtual account' }) : tgApi(this.env.BOT_TOKEN, method, payload); }
   editCard(m, card) {
     return this.tg('editMessageText', { chat_id: m.chat_id, message_id: m.message_id, text: card.text, reply_markup: card.reply_markup });
   }
@@ -2502,8 +2518,72 @@ export class Shop {
   }
   async hubOrdered(uid, prof) {
     if (!this.env.HUB) return;
-    try { await hubCall(this.env, '/__/ordered', { did: this.did, uid, prof }); }
+    try { await this.hubClaimed(uid, await hubCall(this.env, '/__/ordered', { did: this.did, uid, prof })); }
     catch (e) { console.error('hub ordered failed', e && e.message || e); }
+  }
+  /* Площадка узнала в человеке покупателя, которому доставщик продал товар на месте: его прежние заказы и долг здесь переходят к настоящему аккаунту.
+     Свой склад площадка не трогает сама (она вызвана из него же), поэтому перенос делает тот, кто её вызвал. */
+  async hubClaimed(uid, r) {
+    if (!r || !Array.isArray(r.rk)) return;
+    for (const from of r.rk) {
+      try { await this.rekey(Number(from), uid); } catch (e) { console.error('rekey failed', e && e.message || e); }
+    }
+  }
+  /* Перенос записей «аккаунта-заготовки» (from) на настоящий аккаунт (to): заказы, карточка покупателя, журнал расчётов (долг).
+     Если у настоящего аккаунта здесь уже есть свой журнал расчётов, журнал заготовки остаётся отдельной записью: слить два журнала без путаницы нельзя. */
+  async rekey(from, to) {
+    if (!isVu(from) || !Number.isSafeInteger(to) || isVu(to) || to <= 0) return { ok: false, err: 'bad_request' };
+    const ids = (await this.st.get('m:' + from)) || [];
+    const upd = {}, del = [];
+    const mine = await this.getOrders(ids);
+    mine.forEach(o => { o.uid = to; delete o.vu; upd['o:' + o.id] = o; });
+    const have = await this.getOrders((await this.st.get('m:' + to)) || []);
+    const all = have.concat(mine).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    if (ids.length) { upd['m:' + to] = [...new Set(all.map(o => o.id))].slice(0, 40); del.push('m:' + from); }
+    const cf = await this.getClient(from);
+    if (cf) {
+      const ct = await this.getClient(to);
+      if (ct) {
+        ct.n += cf.n; ct.ds += cf.ds; ct.sum += cf.sum;
+        if (!ct.name) ct.name = cf.name;
+        if (!ct.phone) ct.phone = cf.phone;
+        cf.addrs.forEach(a => { if (ct.addrs.length < MAX_ADDRS && !ct.addrs.some(x => sameAddr(x, a))) ct.addrs.push(a); });
+        if (String(cf.last) > String(ct.last)) ct.last = cf.last;
+        if (cf.note && !ct.note) ct.note = cf.note;
+        if (cf.grp && !ct.grp) ct.grp = cf.grp;
+        upd['c:' + to] = ct;
+      } else { cf.uid = to; upd['c:' + to] = cf; }
+      del.push('c:' + from);
+      const cx = (await this.clientsIdx()).filter(x => x !== from);
+      if (!cx.includes(to)) cx.push(to);
+      upd.cx = cx;
+    }
+    const lf = await this.st.get('lg:' + from);
+    let ledger = '';
+    if (lf) {
+      if (await this.st.get('lg:' + to)) ledger = 'kept';
+      else {
+        const hf = await this.st.get('lh:' + from);
+        upd['lg:' + to] = lf;
+        if (hf) { hf.uid = to; upd['lh:' + to] = hf; }
+        del.push('lg:' + from, 'lh:' + from);
+        const dbi = (await this.st.get('dbi')) || [];
+        if (dbi.includes(from)) upd.dbi = dbi.filter(x => x !== from).concat(dbi.includes(to) ? [] : [to]);
+        // оплата картой или переводом, ещё не сверенная продавцом, привязана к записи долга: тянем за ней
+        for (const c of await this.crList()) {
+          if ((c.nv || []).some(x => x.uid === from)) { c.nv.forEach(x => { if (x.uid === from) x.uid = to; }); upd['cr:' + c.id] = c; }
+        }
+        ledger = 'moved';
+      }
+    }
+    const keys = Object.keys(upd);
+    for (let i = 0; i < keys.length; i += 100) {
+      const part = {};
+      keys.slice(i, i + 100).forEach(k => { part[k] = upd[k]; });
+      await this.st.put(part);
+    }
+    if (del.length) await this.st.delete(del);
+    return { ok: true, orders: mine.length, ledger };
   }
   async internal(request, path) {
     if (request.method !== 'POST') return json({ error: 'not_found' }, 404);
@@ -2678,6 +2758,7 @@ export class Shop {
       if (!Number.isSafeInteger(uid) || !b.by || !Number.isSafeInteger(Number(b.by.id))) return json({ error: 'bad_request' }, 400);
       return await this.debtAct(uid, 'resolve', { n: b.n, note: b.note }, { id: Number(b.by.id), first_name: String(b.by.first_name || ''), last_name: String(b.by.last_name || ''), username: String(b.by.username || '') });
     }
+    if (path === '/__/rekey') return json(await this.rekey(Number(b.from), Number(b.to)));
     if (path === '/__/my-orders') {
       const uid = Number(b.uid);
       if (!Number.isSafeInteger(uid)) return json({ error: 'bad_request' }, 400);
@@ -3038,7 +3119,7 @@ export class Shop {
     if (!this.env.HUB) return;
     const name = cleanStr(c.org, 60) || cleanStr(c.name, 60);
     if (name.length < 2 || !phoneOk(String(c.phone || ''))) return;
-    try { await hubCall(this.env, '/__/profile', { did: this.did, uid, prof: { name: c.name, phone: c.phone, org: c.org, addr: (c.addrs || [])[0] || '' } }); }
+    try { await this.hubClaimed(uid, await hubCall(this.env, '/__/profile', { did: this.did, uid, prof: { name: c.name, phone: c.phone, org: c.org, addr: (c.addrs || [])[0] || '' } })); }
     catch (e) { console.error('hub profile failed', e && e.message || e); }
   }
 
@@ -4055,6 +4136,88 @@ export class Shop {
     return answer(ans2('Вы взяли заказ ' + p.id, 'Siz buyurtmani oldingiz: ' + p.id));
   }
   /* API доставщика: заказы, «Взял», выдача с оплатой, должники, касса. */
+  /* Продажа на месте. Доставщик, который одновременно агент (или владелец площадки), продаёт товар покупателю лично: заказ создаётся сразу «Выдан»,
+     а оплата, наличные в кассе доставщика, долг, склад и отчёты проходят теми же шагами, что и при обычной выдаче (changeStatus).
+     Покупатель — запись из общей базы; пока он не заходил в приложение, заказ записывается на его «аккаунт-заготовку» и после входа переходит к нему. */
+  async courierSale(u, cour, body) {
+    if (await this.isOff()) return json({ error: 'shop_off' }, 403);
+    if (!this.env.HUB) return json({ error: 'no_hub' }, 403);
+    const pay = body.pay;
+    if (!validBid(body.bid) || !Array.isArray(body.cart) || !pay || typeof pay !== 'object') return json({ error: pay ? 'bad_request' : 'bad_pay' }, 400);
+    if (pay.m === 'credit' && cour.credit === false) return json({ error: 'no_credit' }, 403);
+    // деньги на руках и несверенные оплаты: те же правила, что при «Взял»
+    if (cour.lim > 0 && (Number(cour.cash) || 0) >= cour.lim) return json({ error: 'cash_limit', cash: Number(cour.cash) || 0, lim: cour.lim }, 409);
+    if ((cour.nv || []).length >= NV_MAX) return json({ error: 'nv_full' }, 409);
+    const late = crLate(cour, Date.now());
+    if (late > 0) return json({ error: 'cash_late', cash: Number(cour.cash) || 0, late }, 409);
+    // площадка проверяет, что доставщик ещё и агент (или владелец) и что покупатель из его зоны, и называет номер аккаунта покупателя
+    let hb = null;
+    try { hb = await hubCall(this.env, '/__/sale-buyer', { uid: u.id, did: this.did, bid: body.bid }); } catch (e) { console.error('sale buyer failed', e && e.message || e); }
+    if (!hb || !hb.ok || !hb.buyer) return json({ error: hb && hb.error === 'forbidden' ? 'not_agent' : hb && hb.error === 'not_found' ? 'no_buyer' : 'hub_down' }, hb && hb.error === 'forbidden' ? 403 : hb && hb.error === 'not_found' ? 404 : 502);
+    const buyer = hb.buyer, suid = Number(buyer.uid);
+    if (!Number.isSafeInteger(suid) || suid <= 0) return json({ error: 'hub_down' }, 502);
+    await this.ensureClients();
+    await this.ensureReports();
+    const cl0 = await this.getClient(suid);
+    if (cl0 && cl0.blocked) return json({ error: 'blocked' }, 403);
+    const cfg = await this.getCfg(), prod = await this.getProd(), stk = await this.getStk();
+    const v = validateOrder({ cart: body.cart, form: { name: buyer.name, phone: buyer.phone, address: buyer.addr } }, cfg, prod, stk, true);
+    if (v.err) {
+      const fresh = v.err === 'unavailable' || v.err === 'stock' || v.err === 'pack' || v.err === 'min_qty';
+      return json({ error: v.err, short: v.short, id: v.id, step: v.step, minq: v.minq, cfg: fresh ? cfg : undefined, prod: fresh ? publicProd(prod, stk) : undefined }, fresh ? 409 : 400);
+    }
+    if (body.expectTotal !== undefined && Number(body.expectTotal) !== v.total) return json({ error: 'price_changed', cfg, prod: publicProd(prod, stk) }, 409);
+    const nowIso = new Date().toISOString();
+    if (!cleanPay(pay, v.total, dayOf(nowIso))) return json({ error: 'bad_pay' }, 400);
+    const act = (await this.st.get('act')) || [];
+    if (act.length >= MAX_ACTIVE) return json({ error: 'busy' }, 503);
+    let id;
+    do { id = 'Z-' + randId(5); } while (await this.st.get('o:' + id));
+    const order = {
+      id, createdAt: nowIso, status: 'ready', statusAt: nowIso, lang: body.lang === 'uz' ? 'uz' : 'ru',
+      name: v.name, phone: v.phone, mode: 'delivery', address: v.address, pickupAt: v.pickupAt, comment: '',
+      items: v.items, total: v.total, uid: suid, tg: { username: '', name: '' }, msgs: [],
+      fs: 1, cr: cour.id, crn: cour.name, crAt: nowIso
+    };
+    if (cour.phone) order.crp = cour.phone;
+    if (isVu(suid)) order.vu = 1;
+    if (cl0 && cl0.org) order.org = cl0.org;
+    if (v.disc > 0) { order.sub = v.sub; order.disc = v.disc; order.dpct = v.dpct; }
+    const ids = (await this.st.get('m:' + suid)) || [];
+    ids.unshift(id); act.unshift(id);
+    const upd = { ['o:' + id]: order, ['m:' + suid]: ids.slice(0, 40), act };
+    v.items.forEach(it => {
+      const s = stk[it.id];
+      if (!s) return;
+      s.r += it.qty;
+      (order.rs = order.rs || {})[it.id] = it.qty;
+    });
+    if (order.rs) upd.stk = stk;
+    let cl = cl0;
+    if (!cl) {
+      const idx = await this.clientsIdx();
+      if (idx.length < MAX_CLIENTS) { cl = newClient(suid, nowIso); upd.cx = idx.concat([suid]); }
+    }
+    if (cl) {
+      if (!cl.name) cl.name = order.name;
+      if (!cl.phone) cl.phone = order.phone;
+      if (order.address && cl.addrs.length < MAX_ADDRS && !cl.addrs.some(a => sameAddr(a, order.address))) cl.addrs.push(order.address);
+      cl.n += 1;
+      cl.last = nowIso;
+      if (!cl.lang) cl.lang = order.lang;
+      upd['c:' + suid] = cl;
+    }
+    await this.st.put(upd);
+    const res = await this.changeStatus(id, 'done', pay, cour, { id: u.id, name: whoName(u) });
+    if (res.err) {
+      // заказ создан и закреплён за доставщиком, но закрыть его не вышло: он остаётся в «Мои заказы», выдать можно обычной кнопкой
+      console.error('field sale close failed', res.err);
+      return json({ error: 'close_failed', order: this.cview(await this.bs1(res.order || order), cour) }, 500);
+    }
+    if (res.changed) { await this.afterChange(res.order, 'admin'); if (res.ask) await this.askConfirm(res.ask.uid, res.ask.n); }
+    const c = await this.crGet(cour.id);
+    return json({ order: this.cview(await this.bs1(res.order), cour), cash: c ? Number(c.cash) || 0 : 0, buyer: { id: buyer.id, name: buyer.name, app: !!buyer.app } });
+  }
   async courierApi(request, path, method, u, cour) {
     const uid = u.id;
     if (path === '/api/courier/orders' && method === 'GET') return json(await this.courierOrders(cour));
@@ -4067,6 +4230,12 @@ export class Shop {
       if (res.err) return json({ error: res.err }, res.err === 'not_found' ? 404 : 409);
       if (res.changed && !r.body.ok) await this.handDisputeNotify(cour, res.row);
       return json(await this.courierCash(cour));
+    }
+    // продажа на месте: доставщик, который ещё и агент, оформляет заказ «Выдан» покупателю из базы
+    if (path === '/api/courier/sale' && method === 'POST') {
+      const r = await this.readBody(request, 6000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      return await this.courierSale(u, cour, r.body);
     }
     if (path === '/api/courier/debts' && method === 'GET') return json(await this.debtList());
     const dm = path.match(/^\/api\/courier\/debts\/(\d{1,15})(?:\/(pay|remind))?$/);
@@ -5208,14 +5377,16 @@ export class Hub {
       }
       return json({ ok: false });
     }
+    if (path === '/__/sale-buyer') return await this.saleBuyer(b);
     if (path === '/__/ordered') {
       const uid = Number(b.uid);
       if (!validDid(b.did) || !Number.isSafeInteger(uid)) return json({ ok: false });
       const list = await this.userShops(uid, b.did);
       if (!list.includes(b.did)) await this.st.put('u:' + uid, list.concat([b.did]));
       // магазин оформил заказ: если его ещё нет в общей базе, он добавляется с данными из заказа
-      try { await this.baseTouch(uid, b.prof); } catch (e) { console.error('base touch failed', e && e.message || e); }
-      return json({ ok: true });
+      let rk = [];
+      try { rk = (await this.baseTouch(uid, b.prof, undefined, b.did)) || []; } catch (e) { console.error('base touch failed', e && e.message || e); }
+      return json({ ok: true, rk });
     }
     if (path === '/__/types') {
       // типы точек для выгрузки клиентов дистрибьютора: номер аккаунта -> тип (пусто, если не указан или магазина нет в базе)
@@ -5247,8 +5418,9 @@ export class Hub {
       // магазин заполнил профиль у дистрибьютора: заносим в общую базу, если его там ещё нет
       const uid = Number(b.uid);
       if (!validDid(b.did) || !Number.isSafeInteger(uid)) return json({ ok: false });
-      try { await this.baseTouch(uid, b.prof, 'profile'); } catch (e) { console.error('base touch failed', e && e.message || e); }
-      return json({ ok: true });
+      let rk = [];
+      try { rk = (await this.baseTouch(uid, b.prof, 'profile', b.did)) || []; } catch (e) { console.error('base touch failed', e && e.message || e); }
+      return json({ ok: true, rk });
     }
     return json({ error: 'not_found' }, 404);
   }
@@ -5547,7 +5719,7 @@ export class Hub {
   /* Ключи поиска повторов записи: что положить и что убрать при смене телефона, названия или адреса. */
   idxOf(b) { const o = {}, k = nameKey(b.name, b.addr); for (const p of [b.phone].concat(b.ph || [])) o['bp:' + phoneKey(p)] = b.id; if (k) o['bk:' + k] = b.id; return o; }
   /* Магазин оформил заказ. Есть в базе — ничего не меняем (данные могла проверить агент); нет — добавляем из заказа, агент потом проверит. */
-  async baseTouch(uid, p, src) {
+  async baseTouch(uid, p, src, here) {
     if (!p || typeof p !== 'object' || !Number.isSafeInteger(uid)) return;
     // территорию называет сам магазин в заказе; принимаем только из списка владельца
     const tid = cleanStr(p.terr, 12), terr = tid && (await this.terrs()).some(t => t.id === tid) ? tid : '';
@@ -5560,6 +5732,8 @@ export class Hub {
       if (!hv.terr && terr) { hv.terr = terr; hv.upd = now; ch = true; }
       if (setClientLoc(hv, p.loc, now)) ch = true;
       if (ch) await this.st.put('b:' + hv.id, hv);
+      // продажи на месте, которые не удалось перенести в прошлый раз, переносятся при следующем заказе или профиле
+      if (hv.uid === uid && hv.vs && hv.vs.length) return await this.saleClaim(hv, here);
       return;
     }
     const name = cleanStr(p.org, 60) || cleanStr(p.name, 60), phone = cleanStr(p.phone, 25), addr = cleanStr(p.addr, 200);
@@ -5573,6 +5747,8 @@ export class Hub {
       if (!ex.terr && terr) { ex.terr = terr; ex.upd = now; upd['b:' + ex.id] = ex; }
       if (setClientLoc(ex, p.loc, now)) upd['b:' + ex.id] = ex;
       await this.st.put(upd);
+      // покупателю уже продавали на месте (пока он не заходил): его заказы и долг переходят на настоящий аккаунт
+      if (ex.uid === uid && ex.vs && ex.vs.length) return await this.saleClaim(ex, here);
       return;
     }
     const n = (await this.st.get('bn')) || 0;
@@ -5583,6 +5759,57 @@ export class Hub {
     const rec = { id, name, phone, addr, terr, st: 'new', note: '', agent, uid, chk: false, ver: 0, src: src || 'order', created: now, upd: now };
     setClientLoc(rec, p.loc, now);
     await this.st.put(Object.assign({ ['b:' + id]: rec, ['bu:' + uid]: id, bn: n + 1 }, this.idxOf(rec)));
+  }
+  /* Покупатель, которому продавали на месте, стал настоящим пользователем (rec.uid): просим склады перенести заказы и долг с «аккаунта-заготовки».
+     here — склад, из которого пришёл вызов: он переносит у себя сам (его хранилище сейчас занято этим запросом), мы лишь называем ему номера заготовок.
+     Что не удалось перенести, остаётся в rec.vs до следующего раза. */
+  async saleClaim(rec, here) {
+    const left = [], rk = [], moved = [];
+    for (const v of rec.vs || []) {
+      if (v.d === here) { rk.push(v.u); moved.push(v); continue; }
+      let r = null;
+      try { r = await shopCall(this.env, v.d, '/__/rekey', { from: v.u, to: rec.uid }); } catch (e) { console.error('sale rekey failed', e && e.message || e); }
+      if (r && r.ok && r.data && r.data.ok) moved.push(v); else left.push(v);
+    }
+    const upd = {}, del = [];
+    if (left.length) rec.vs = left; else delete rec.vs;
+    upd['b:' + rec.id] = rec;
+    // «Мои заказы» покупателя собираются по списку складов: у каждого, куда перешла продажа, он теперь значится покупателем
+    const have = await this.userShops(rec.uid, '');
+    let list = have;
+    for (const v of moved) if (!list.includes(v.d)) list = list.concat([v.d]);
+    if (list !== have) upd['u:' + rec.uid] = list;
+    moved.forEach(v => { if (!left.some(x => x.u === v.u)) del.push('bu:' + v.u); });
+    await this.st.put(upd);
+    if (del.length) await this.st.delete([...new Set(del)]);
+    return rk;
+  }
+  /* Продажа на месте: можно ли этому человеку продавать этому покупателю и под каким номером аккаунта записывать заказ.
+     Продаёт агент (покупатель из его зоны) или владелец площадки. Покупателю без аккаунта даём «заготовку» и запоминаем, на каких складах она появилась. */
+  async saleBuyer(b) {
+    const uid = Number(b.uid);
+    if (!validDid(b.did) || !Number.isSafeInteger(uid) || !validBid(b.bid)) return json({ error: 'bad_request' }, 400);
+    const role = await this.baseRole(uid);
+    if (!role || role.r === 'dist') return json({ error: 'forbidden' }, 403);
+    const rec = await this.st.get('b:' + b.bid);
+    if (!rec) return json({ error: 'not_found' }, 404);
+    if (role.r === 'agent' && !this.inScope(role.ag, rec)) return json({ error: 'forbidden' }, 403);
+    let suid = Number(rec.uid) || 0;
+    if (suid) {
+      const list = await this.userShops(suid, b.did);
+      if (!list.includes(b.did)) await this.st.put('u:' + suid, list.concat([b.did]));
+    } else {
+      suid = vuOf(rec.id);
+      const vs = Array.isArray(rec.vs) ? rec.vs : [], upd = {};
+      if (!vs.some(x => x.d === b.did && x.u === suid)) {
+        if (vs.length >= 30) return json({ error: 'too_many' }, 409);
+        rec.vs = vs.concat([{ d: b.did, u: suid }]);
+        upd['b:' + rec.id] = rec;
+      }
+      if ((await this.st.get('bu:' + suid)) !== rec.id) upd['bu:' + suid] = rec.id;
+      if (Object.keys(upd).length) await this.st.put(upd);
+    }
+    return json({ ok: true, buyer: { id: rec.id, name: rec.name, phone: rec.phone, addr: rec.addr || '', uid: suid, app: !!rec.uid } });
   }
   /* Поля записи из запроса: проверяет только присланные. role решает, какие территории можно выбрать. */
   async baseFields(b, role) {
@@ -5703,7 +5930,8 @@ export class Hub {
     for (const p of [gone.phone].concat(gone.ph || [])) { const k = phoneKey(p); if (k && !seen.has(k)) { seen.add(k); ph.push(p); moved.push(p); } }
     if (ph.length > MAX_PH) return { err: 'too_many_phones', status: 409, max: MAX_PH };
     const bu = await this.st.list({ prefix: 'bu:' });
-    const uidsOf = id => { const a = []; bu.forEach((bid, k) => { if (bid === id) a.push(Number(k.slice(3))); }); return a; };
+    // «аккаунты-заготовки» продажи на месте — не настоящие аккаунты: в счёт не идут, их перенос ведётся отдельно (vs)
+    const uidsOf = id => { const a = []; bu.forEach((bid, k) => { if (bid === id && !isVu(Number(k.slice(3)))) a.push(Number(k.slice(3))); }); return a; };
     const uk = uidsOf(keep.id), ug = uidsOf(gone.id);
     if (keep.uid && !uk.includes(keep.uid)) uk.push(keep.uid);
     if (gone.uid && !ug.includes(gone.uid)) ug.push(gone.uid);
@@ -5725,6 +5953,9 @@ export class Hub {
     if (gone.note && !next.note) { next.note = gone.note; fill.push('note'); }
     else if (gone.note && gone.note !== next.note && !next.note.includes(gone.note)) { next.note = (next.note + '\n' + gone.note).slice(0, 500); fill.push('note'); }
     if (!next.uid && ug.length) next.uid = ug[0];
+    // продажи на месте обоих записей остаются связаны с общей записью
+    const vsAll = (keep.vs || []).concat(gone.vs || []).filter((x, i, a) => a.findIndex(y => y.d === x.d && y.u === x.u) === i);
+    if (vsAll.length) next.vs = vsAll;
     if (String(gone.created || '') && String(gone.created) < String(keep.created || '9')) next.created = gone.created;
     // у переехавших аккаунтов форма заказа один раз подставит данные магазина, который остаётся
     if (ug.length) next.ver = (Number(keep.ver) || 0) + 1;
@@ -5759,10 +5990,13 @@ export class Hub {
     Object.keys(this.idxOf(gone2)).forEach(k => { if (k.startsWith('bk:')) { delete put[k]; del.push(k); } });
     Object.assign(put, this.idxOf(pl.next));
     pl.ug.forEach(u => { put['bu:' + u] = id; });
+    (gone2.vs || []).forEach(v => { put['bu:' + v.u] = id; });
     if (pl.next.uid && !pl.uk.includes(pl.next.uid)) put['bu:' + pl.next.uid] = id;
     put.bn = Math.max(0, ((await this.st.get('bn')) || 1) - 1);
     await this.st.put(put);
     await this.st.delete(del.filter(k => !(k in put)));
+    // у объединённой записи уже есть настоящий аккаунт, а продажи на месте остались на заготовке: переносим
+    if (pl.next.uid && pl.next.vs && pl.next.vs.length) { try { await this.saleClaim(pl.next, ''); } catch (e) { console.error('sale claim failed', e && e.message || e); } }
     return json({ item: baseOwn(pl.next), moved: pl.moved.length, accounts: pl.all.length });
   }
   async baseDelete(role, id) {
@@ -5770,6 +6004,8 @@ export class Hub {
     if (!rec) return json({ error: 'not_found' }, 404);
     // агент убирает только свои записи без привязки к приложению: магазин, который уже заказывал, остаётся в базе
     if (role.r === 'agent' && (!this.inScope(role.ag, rec) || rec.uid)) return json({ error: 'forbidden' }, 403);
+    // покупателю продавали на месте: за его заказами и долгом стоит эта запись, удалить её нельзя
+    if (rec.vs && rec.vs.length) return json({ error: 'has_sales' }, 409);
     const del = ['b:' + id].concat(Object.keys(this.idxOf(rec)));
     if (rec.uid) del.push('bu:' + rec.uid);
     await this.st.delete(del);
