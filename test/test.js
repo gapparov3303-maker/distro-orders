@@ -13685,8 +13685,10 @@ await t('стереть совсем: уже отменённую продажу
   assert.equal(f.status, 409);
   assert.equal((await f.json()).error, 'need_ack');
   assert.ok(await shopSt(sid).get('o:' + c.order.id), 'без подтверждения заказ на месте');
+  assert.deepEqual((await jsonOf(await svAdm(sid, { id: c.order.id, mode: 'erase' }, iS()).then(x => x.clone()))).warn, { hand: { a: 15000 } });
   assert.equal((await svAdm(sid, { id: c.order.id, mode: 'erase', ack: true }, iS())).status, 200);
-  assert.equal(((await shopSt(sid).get('cr:' + cid)).cash), -15000);
+  assert.equal(((await shopSt(sid).get('cr:' + cid)).cash), 0, 'сдача стёрта вместе с продажей, касса не в минусе');
+  assert.equal(((await shopSt(sid).get('cc:' + cid)) || { rows: [] }).rows.length, 0, 'в истории кассы следов нет');
 });
 
 await t('отмена продажи: комиссия в «начислено» уходит ровно на сумму заказа даже если процент потом изменили; запись журнала долга не стирается при отмене', async () => {
@@ -13799,6 +13801,123 @@ await t('отмена продажи: оплата части, которую п
   assert.equal((await debtOf2(sid, vu)).bal, 0);
 });
 
+const svHand = (sid, cid, amount) => callS(sid, 'POST', '/api/admin/couriers/' + cid + '/handover', { init: iD(), body: { amount } });
+const svCc = async (sid, cid) => ((await shopSt(sid).get('cc:' + cid)) || { rows: [] }).rows;
+
+await t('стереть после сдачи денег: сдача стирается вместе с продажей, в кассе ровно столько, как будто продажи не было', async () => {
+  const w = await svWorld();
+  const { sid, rec, cid } = w;
+  await svOwner(sid);
+  const base = await svState(sid, rec, cid);
+  // как у владельца: продажа наличными, вся сумма сдана продавцу, продажу стирают
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  assert.equal((await svHand(sid, cid, 1394000)).status, 200);
+  assert.deepEqual((await svCc(sid, cid)).map(r => r.k).sort(), ['in', 'out']);
+  const r0 = await svAdm(sid, { id: a.order.id, mode: 'erase' }, iS());
+  assert.equal(r0.status, 409);
+  const j0 = await r0.json();
+  assert.equal(j0.error, 'need_ack');
+  assert.deepEqual(j0.warn, { hand: { a: 1394000 } }, 'предупреждение про сдачу, минуса в кассе не будет');
+  assert.equal((await shopSt(sid).get('cr:' + cid)).cash, 0);
+  assert.equal((await svCc(sid, cid)).length, 2, 'без подтверждения ничего не стёрто');
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal(await svState(sid, rec, cid), base, 'всё как до продажи: касса, склад, отчёты, счётчики');
+  assert.equal((await svCc(sid, cid)).length, 0, 'записи о сдаче нет');
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/couriers/' + cid, { init: iD() }))).courier.cash, 0);
+});
+
+await t('стереть после сдачи денег: сдача больше продажи уменьшается, меньше — стирается целиком; ранние сдачи и отменённые сдачи не трогаются', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const st = shopSt(sid);
+  // сдача больше продажи: на сумму продажи уменьшается, остаток сдачи на месте
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));   // 15 000
+  assert.equal((await svHand(sid, cid, 45000)).status, 200);
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  let rows = await svCc(sid, cid);
+  assert.deepEqual(rows.filter(r => r.k === 'out').map(r => [r.a, r.d]), [[15000, -15000]], 'сдача 45 000 стала 15 000');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal((await svCc(sid, cid)).length, 0, 'и вторая сдача ушла вместе со второй продажей');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  // сдача меньше продажи: уходит вся эта сдача, остальные деньги в кассе на месте
+  const c = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  assert.equal((await svHand(sid, cid, 10000)).status, 200);
+  const rc = await svAdm(sid, { id: c.order.id, mode: 'erase' }, iS());
+  assert.deepEqual((await rc.json()).warn, { hand: { a: 10000 } });
+  assert.equal((await svAdm(sid, { id: c.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  assert.equal((await svCc(sid, cid)).length, 0);
+  // сдача, сделанная ДО продажи, не трогается: уходит только то, что записано после
+  await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } });   // 15 000 (X)
+  assert.equal((await svHand(sid, cid, 15000)).status, 200);                                  // ранняя сдача
+  const d = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  assert.equal((await svHand(sid, cid, 5000)).status, 200);                                   // поздняя сдача
+  assert.equal((await st.get('cr:' + cid)).cash, 25000);
+  assert.deepEqual((await (await svAdm(sid, { id: d.order.id, mode: 'erase' }, iS())).json()).warn, { hand: { a: 5000 } }, 'ранняя сдача в предупреждение не попадает');
+  assert.equal((await svAdm(sid, { id: d.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  rows = await svCc(sid, cid);
+  assert.deepEqual(rows.filter(r => r.k === 'out').map(r => r.a), [15000], 'ранняя сдача осталась');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+});
+
+await t('стереть после сдачи денег: отменённая продавцом сдача не трогается; отмена продажи сдачу не стирает; отменённую продажу тоже можно стереть со сдачей', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const st = shopSt(sid);
+  const base = await svState(sid, rec, cid);
+  // сдача, которую продавец сам отменил: деньги вернулись на руки, стирание её не касается
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  assert.equal((await svHand(sid, cid, 30000)).status, 200);
+  const h1 = (await svCc(sid, cid)).find(r => r.k === 'out');
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/hvoid', { init: iD(), body: { n: h1.n, reason: 'ошибся суммой' } })).status, 200);
+  assert.equal((await st.get('cr:' + cid)).cash, 30000);
+  assert.equal((await svHand(sid, cid, 10000)).status, 200);                      // новая сдача, касса 20 000
+  const w1 = (await (await svAdm(sid, { id: a.order.id, mode: 'erase' }, iS())).json()).warn;
+  assert.deepEqual(w1, { hand: { a: 10000 } }, 'считается только действующая сдача');
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  const k = (await svCc(sid, cid)).map(r => r.k).sort();
+  assert.deepEqual(k, ['out', 'ox'], 'отменённая сдача и её отмена остались, новая сдача ушла вместе с продажей');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  // «Отменить продажу» сдачу не трогает (касса честно в минусе), потом «Стереть совсем» убирает продажу и сдачу
+  const lg = await st.get('cc:' + cid); lg.rows = []; lg.seq = 0; const c0 = await st.get('cr:' + cid); c0.cash = 0; await st.put({ ['cc:' + cid]: lg, ['cr:' + cid]: c0 });
+  const b0 = await svState(sid, rec, cid);
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));
+  assert.equal((await svHand(sid, cid, 30000)).status, 200);
+  assert.equal((await svAdm(sid, { id: b.order.id, ack: true })).status, 200);
+  assert.equal((await st.get('cr:' + cid)).cash, -30000, 'отмена сдачу не трогает');
+  assert.ok((await svCc(sid, cid)).some(r => r.k === 'out'));
+  const wv = (await (await svAdm(sid, { id: b.order.id, mode: 'erase' }, iS())).json()).warn;
+  assert.deepEqual(wv, { hand: { a: 30000 } });
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal(await st.get('o:' + b.order.id), undefined);
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  assert.equal((await svCc(sid, cid)).length, 0);
+  assert.equal(await svState(sid, rec, cid), b0);
+  assert.notEqual(base, undefined);
+});
+
+await t('стереть после сдачи денег: если касса не уходит в минус, сдача не трогается и вопроса про неё нет; закрытый вопрос по сдаче уходит вместе с ней', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const st = shopSt(sid);
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));   // 15 000
+  assert.equal((await svHand(sid, cid, 30000)).status, 200);                                                      // на руках 15 000
+  const r = await svAdm(sid, { id: b.order.id, mode: 'erase' }, iS());
+  assert.equal(r.status, 200, 'минуса нет, вопроса нет: ' + JSON.stringify(await r.clone().json()));
+  assert.deepEqual((await svCc(sid, cid)).filter(x => x.k === 'out').map(x => x.a), [30000], 'сдача на месте');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  // закрытый продавцом вопрос по сдаче (запись «hr») уходит вместе со сдачей
+  const lg = await st.get('cc:' + cid), out = lg.rows.find(x => x.k === 'out');
+  lg.seq += 1; out.hr = lg.seq; lg.rows.push({ n: lg.seq, t: new Date().toISOString(), k: 'hr', d: 0, a: 0, of: out.n, by: 1, bn: 'x', why: 'проверили' });
+  await st.put('cc:' + cid, lg);
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal((await svCc(sid, cid)).length, 0, 'ни сдачи, ни записи о закрытом вопросе');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+});
+
 await t('отмена продажи: экран в приложении подключён — кнопки по ролям, шторка, предупреждение с цифрами, запросы, оба языка', async () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('const svCanErase='), i1 = html.indexOf('async function crTake', i0);
@@ -13846,6 +13965,9 @@ await t('отмена продажи: экран в приложении под�
   const w = f.svWarnHTML({ cash: { have: 0, a: 50000, after: -50000 }, bal: { before: 146000, after: -146000 }, bank: { a: 70000 } });
   assert.ok(w.includes('−50 000'.replace(' ', '')) || /−50000 сум/.test(w), 'минус в кассе');
   assert.ok(/146000 сум/.test(w) && /70000 сум/.test(w) && (w.match(/<li>/g) || []).length === 3);
+  const wh = f.svWarnHTML({ hand: { a: 455000 } });
+  assert.ok(/Сдача продавцу на 455000 сум тоже будет стёрта/.test(wh) && (wh.match(/<li>/g) || []).length === 1, 'про сдачу сказано до стирания');
+  assert.ok(/Sotuvchiga 455000 сум topshirish ham oʻchiriladi/.test(mk('uz', true, true).svWarnHTML({ hand: { a: 455000 } })), 'и по-узбекски');
   f.S.sv.warn = { cash: { have: 0, a: 50000, after: -50000 } }; f.S.sv.only = false; f.S.sv.mode = 'cancel'; f.paintSv();
   assert.ok(/Всё равно отменить/.test(f.el.innerHTML) && /data-act="svback"/.test(f.el.innerHTML) && !/data-act="svmode"/.test(f.el.innerHTML));
   // запрос: тело, адрес, повтор с ack; ответы need_ack и ошибки
