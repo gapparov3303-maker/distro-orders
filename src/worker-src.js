@@ -7124,7 +7124,7 @@ export class Hub {
       out.me = {
         id: au.user.id, owner: (await this.owners()).includes(au.user.id), region: cleanRegion(await this.st.get('reg:' + au.user.id)),
         // ссылка на каталог нужна продавцу, чтобы раздать её клиентам
-        sells: await Promise.all(mine.map(async r => ({ id: r.id, name: r.name, link: await this.link(r.id) })))
+        sells: await Promise.all(mine.map(async r => ({ id: r.id, name: r.name, logo: cleanLogoV(r.logo), link: await this.link(r.id) })))
       };
       // у владельца на вкладке «Проверка» горит число товаров, которые ждут решения
       if (out.me.owner) out.me.modN = all.reduce((n, r) => n + (Number(r.wait) || 0), 0);
