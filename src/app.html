@@ -171,7 +171,10 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crsum b{color:var(--ink)}
 .crtodo{display:grid;gap:6px;margin-bottom:10px}
 .crtodo .btn{justify-self:start}
-.crdn+.crdn{border-top:1px solid var(--line)}
+.crlist{display:grid;gap:8px}
+.crdn{background:var(--surface);border:1.5px solid var(--edge);border-radius:14px;padding:0 12px}
+.crdn .crrow .l b{font-size:16px;font-weight:700;line-height:1.25}
+.crdn .crrow .l small{font-weight:400;margin-top:2px}
 .crrow{appearance:none;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0}
 .crrow.crm{padding:10px 2px;border-top:1px solid var(--line);margin-top:6px}
 .crrow .l{min-width:0;flex:1}
@@ -374,8 +377,8 @@ button.lrow[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .ord.sc{padding:0}
 .odh{appearance:none;display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 10px 8px 12px;border:0;border-radius:inherit;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .odh .odn{flex:1 1 0;min-width:0;display:grid;gap:2px}
-.odh .odn b{font-weight:700;font-size:15px;line-height:1.2;overflow-wrap:anywhere}
-.odh .odn small{font-size:12px;color:var(--ink-2)}
+.odh .odn b{font-weight:700;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
+.odh .odn small{font-size:12px;font-weight:400;color:var(--ink-2)}
 .odh .ods{flex:none;display:grid;gap:3px;justify-items:end;max-width:50%}
 .odh .ods b{font-size:15px;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
 .odh[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
@@ -651,7 +654,7 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .pvidb .row-btns{margin-top:8px}
 .pvidb .err{margin-top:8px}
 
-/* вкладка «Товары»: список категорий (кнопка-строка и ▲ ▼ рядом) и название открытой категории */
+/* вкладка «Каталог»: список категорий (кнопка-строка и ▲ ▼ рядом) и название открытой категории */
 .cgo{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;margin:0 0 10px}
 .cbtn{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:72px;padding:10px 14px;text-align:left;background:var(--bg);color:var(--ink);border:1.5px solid var(--edge);border-radius:14px;font:inherit;cursor:pointer}
 .cbtn .cn{display:grid;gap:2px;min-width:0}
@@ -1710,7 +1713,7 @@ function hsAdd(){hsHide();try{S.tg.addToHomeScreen()}catch(e){}}
 /* разделы компании продавца: полоска вверху экрана; «Комиссия» только когда у компании есть комиссия и это не обзор владельца */
 const sellerSubs=()=>{
   const w=stockWarn(),rn=modRetN();
-  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Товары','Mahsulotlar'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['calls',L('Новые заказы','Yangi buyurtmalar'),S.sca.list.length],['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]]
+  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['calls',L('Новые заказы','Yangi buyurtmalar'),S.sca.list.length],['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]]
     .concat(commOn()&&!commOwn()?[['comm',L('Комиссия','Komissiya'),commBadge(),'bad']]:[])
     .concat(isOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[])
     .concat([['settings',L('Настройки','Sozlamalar')]]);
@@ -2593,7 +2596,7 @@ function orderCard(o,m){
   // hp: в свёрнутой карточке остаётся одна главная кнопка (или окно оплаты/выбора доставщика), остальные кнопки и детали показываются после раскрытия
   const id=esc(o.id),hp=/class="btn\s+sm"|class="payb"/.test(acts);
   return '<article class="ord sc'+(o.status==='new'?' is-new':'')+(fold?' fold'+(open?' open':''):'')+(ex?' ex':'')+(hp?' hp':'')+'" data-st="'+esc(o.status)+'">'
-    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+id+' · '+esc(o.org||o.name)+'</b><small>'+esc(whenText(o))+'</small></span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
+    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small></span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
     +'<div class="ob"><div class="odet" id="od-'+id+'"'+(ex?'':' hidden')+'><div class="otop">'+orderThumbs(o,od)+'</div>'+inner+'</div>'+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
 }
 /* раскрыть или свернуть карточку заказа без перерисовки: список не прыгает, поля оплаты не теряют ввод */
@@ -3297,7 +3300,7 @@ const hmTxt=iso=>{const d=new Date(iso);return isNaN(d)?'':pad(d.getHours())+':'
 function crDoneRow(o){
   const open=!!S.cr.dx[o.id]||!!(S.sv&&S.sv.id===o.id),x=o.status==='cancelled';
   const pill=x?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':o.pay?'<span class="crpill'+(o.pay.m==='credit'?' bad':'')+'">'+esc(payShort(o.pay.m))+'</span>':'';
-  return '<div class="crdn"><button type="button" class="crrow" data-act="crdone" data-id="'+esc(o.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(o.id)+' · '+esc(hmTxt(o.statusAt))+'</b><small>'+esc(o.name||'')+(o.fs?' · '+L('на месте','joyida'):'')+'</small></span><span class="s"><b'+(x?' class="strike"':'')+'>'+money(o.total)+'</b>'+pill+'</span></button>'
+  return '<div class="crdn"><button type="button" class="crrow" data-act="crdone" data-id="'+esc(o.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(o.name||o.org||o.id)+'</b><small>'+esc([o.id,hmTxt(o.statusAt),o.fs?L('на месте','joyida'):''].filter(Boolean).join(' · '))+'</small></span><span class="s"><b'+(x?' class="strike"':'')+'>'+money(o.total)+'</b>'+pill+'</span></button>'
     +(open?'<div class="ordlist">'+orderCard(o,'courier')+'</div>':'')+'</div>';
 }
 function crTodayHTML(){
@@ -3321,7 +3324,7 @@ function crTodayHTML(){
   h+=sec(L('Везти','Yetkazish'),mine)+sec(L('Можно взять','Olish mumkin'),free);
   if(other.length)h+='<button type="button" class="crrow crm" data-act="crother" aria-expanded="'+c.oth+'"><span class="l"><b>'+L('Взяли другие · ','Boshqalar olgan · ')+other.length+'</b></span><span class="s"><small>'+(c.oth?L('Свернуть','Yigʻish'):L('Показать','Koʻrsatish'))+'</small></span></button>'
     +(c.oth?'<div class="ordlist">'+other.map(o=>orderCard(o,'courier')).join('')+'</div>':'');
-  const rows=l=>'<div class="lbox">'+l.map(crDoneRow).join('')+'</div>';
+  const rows=l=>'<div class="crlist">'+l.map(crDoneRow).join('')+'</div>';
   if(done.length)h+='<h3 class="dsub">'+L('Сделано сегодня','Bugun bajarilgan')+' · '+done.length+' <span class="pmute" style="font-weight:500">· '+money(done.reduce((t,o)=>t+(Number(o.total)||0),0))+'</span></h3>'+rows(done);
   if(voided.length)h+='<h3 class="dsub">'+L('Отменено сегодня','Bugun bekor qilingan')+' · '+voided.length+'</h3>'+rows(voided);
   if(!mine.length&&!free.length&&!other.length&&!done.length&&!voided.length)h+='<div class="empty"><b>'+L('Заказов на доставку пока нет','Yetkazish uchun buyurtma hozircha yoʻq')+'</b>'+L('Когда продавец отметит заказ готовым к отправке, он появится здесь и придёт сообщением в Telegram с кнопкой «Взял».','Sotuvchi buyurtmani joʻnatishga tayyor deb belgilasa, u shu yerda paydo boʻladi va Telegramga «Oldim» tugmasi bilan keladi.')+'</div>';
@@ -4247,11 +4250,11 @@ function csChartHTML(r){
 /* строка списка: нажатие раскрывает товары, телефон и адрес из самого заказа */
 function csRowHTML(x,all){
   const open=!!S.cs.open[x.id],cx=!!x.x;
-  const sub=[jrDate(x.t)];
+  const sub=[x.id,jrDate(x.t)];
   if(all)sub.push(x.crn||L('без доставщика','yetkazuvchisiz'));
   if(x.f)sub.push(L('на месте','joyida'));
   const pill=cx?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':'<span class="crpill'+(x.pm==='credit'?' bad':'')+'">'+esc(payShort(x.pm))+'</span>';
-  let h='<div class="crdn"><button type="button" class="crrow" data-act="csrow" data-id="'+esc(x.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(x.id)+' · '+esc(x.nm||'')+'</b><small>'+esc(sub.join(' · '))+'</small></span><span class="s"><b'+(cx?' class="strike"':'')+'>'+money(x.a)+'</b>'+pill+'</span></button>';
+  let h='<div class="crdn"><button type="button" class="crrow" data-act="csrow" data-id="'+esc(x.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(x.nm||x.id)+'</b><small>'+esc(sub.join(' · '))+'</small></span><span class="s"><b'+(cx?' class="strike"':'')+'>'+money(x.a)+'</b>'+pill+'</span></button>';
   if(open){
     h+='<div class="crx">'+(x.it&&x.it.length?'<div class="pls">'+x.it.map(it=>'<div class="pl">'+itemRow(it)+'</div>').join('')+'</div>':'<div class="pmute">'+L('Состав заказа не сохранился','Buyurtma tarkibi saqlanmagan')+'</div>')
       +(x.d>0?'<div class="pmute">'+L('Скидки: ','Chegirmalar: ')+money(x.d)+'</div>':'')
@@ -4284,7 +4287,7 @@ function crStatsHTML(){
   }
   h+='<h3 class="dsub">'+L('Все заказы · ','Barcha buyurtmalar · ')+r.found+'</h3>';
   if(S.admin&&S.did)h+='<div class="xtools">'+xbtn('dlv')+'</div>';
-  h+='<div class="lbox">'+r.list.map(x=>csRowHTML(x,all)).join('')+'</div>';
+  h+='<div class="crlist">'+r.list.map(x=>csRowHTML(x,all)).join('')+'</div>';
   if(r.more)h+='<button type="button" class="btn ghost sm" style="margin-top:8px" data-act="csmore">'+L('Показать ещё','Yana koʻrsatish')+'</button>';
   return h;
 }
@@ -5061,7 +5064,7 @@ function impWhy(w){return {
 }[w]||L('Не удалось прочитать файл.','Faylni oʻqib boʻlmadi.')}
 function impCardHTML(){
   const im=S.imp;
-  let h='<div class="card"><h3>'+L('Прайс из Excel','Excel prays-listi')+'</h3><div class="unit">'+L('Выгрузите каталог в Excel, поправьте цены и загрузите файл обратно. Перед применением вы увидите, что изменится. Ничего не удаляется, фото и остатки не меняются.','Katalogni Excelga yuklab oling, narxlarni tuzating va faylni qaytarib yuklang. Qoʻllashdan oldin nima oʻzgarishini koʻrasiz. Hech narsa oʻchirilmaydi, rasm va qoldiqlar oʻzgarmaydi.')+'</div>'
+  let h='<div class="unit">'+L('Выгрузите каталог в Excel, поправьте цены и загрузите файл обратно. Перед применением вы увидите, что изменится. Ничего не удаляется, фото и остатки не меняются.','Katalogni Excelga yuklab oling, narxlarni tuzating va faylni qaytarib yuklang. Qoʻllashdan oldin nima oʻzgarishini koʻrasiz. Hech narsa oʻchirilmaydi, rasm va qoldiqlar oʻzgarmaydi.')+'</div>'
     +'<div class="row-btns">'+xbtn('catalog')
     +'<label class="btn ghost sm'+(S.impBusy?' dis':'')+'" for="imp-file">'+(im&&im.busy?L('Читаем файл…','Fayl oʻqilmoqda…'):L('Загрузить прайс','Prays yuklash'))+'</label><input type="file" class="sr" id="imp-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-imp="1"'+(S.impBusy?' disabled':'')+'></div>';
   if(im&&im.res){
@@ -5078,10 +5081,11 @@ function impCardHTML(){
     h+=(can?'':'<div class="note" style="margin-top:8px">'+L('В файле нет изменений для каталога.','Faylda katalog uchun oʻzgarishlar yoʻq.')+'</div>')
       +'<div class="row-btns" style="margin-top:10px">'+(can?'<button type="button" class="btn sm" id="impapply" data-act="impapply"'+(S.impBusy?' disabled':'')+'>'+L('Применить изменения','Oʻzgarishlarni qoʻllash')+'</button>':'')+'<button type="button" class="btn ghost sm" data-act="impcancel"'+(S.impBusy?' disabled':'')+'>'+(can?L('Отмена','Bekor qilish'):L('Закрыть','Yopish'))+'</button></div>';
   }
-  return h+'</div>';
+  return sblkHTML('imp',L('Прайс из Excel','Excel prays-listi'),h);   // свёрнутый блок, как «Настройки»: прайс нужен редко
 }
 async function importFile(file){
   if(S.impBusy||!S.admin)return;
+  S.sblk.imp=true;   // блок открыт: человек сейчас смотрит на результат чтения файла
   if(file.size>1000000){toast(impWhy('too_big'));return}
   S.impBusy=true;S.imp={busy:true};paintSeller();
   await flushSave();   // сначала уходят несохранённые правки каталога
@@ -5105,7 +5109,7 @@ async function impApply(){
   S.imp=null;paintSeller();renderNav();
   toast(L('Готово: добавлено '+sm.added+', изменено '+sm.updated+'.','Tayyor: '+sm.added+' ta qoʻshildi, '+sm.updated+' ta oʻzgardi.'));
 }
-/* вкладка «Товары» в два уровня: сначала только категории, внутри категории её товары (S.pcat: '' — список категорий) */
+/* вкладка «Каталог» в два уровня: сначала только категории, внутри категории её товары (S.pcat: '' — список категорий) */
 const catCount=id=>S.prod.items.filter(p=>!inModGroup(p)&&p.cat===id).length;
 const catCountTxt=n=>L(n+' '+plTovar(n),n+' ta mahsulot');
 function prodHTML(){
@@ -5115,11 +5119,8 @@ function prodHTML(){
 /* уровень 1: загрузка прайса, товары «на проверке» и список категорий */
 function prodListHTML(){
   const P=S.prod,pend=P.items.filter(inModGroup);
-  let h='<div class="note" style="margin-bottom:0">'+L('Товары компании по категориям. Нажмите на категорию, чтобы открыть её товары: название, описание, вес, цену и фото. Покупатели видят изменения сразу.','Kompaniya mahsulotlari kategoriyalar boʻyicha. Mahsulotlarni koʻrish uchun kategoriyani bosing: nomi, tavsifi, ogʻirligi, narxi va rasmi. Xaridorlar oʻzgarishlarni darhol koʻradi.')+'</div>'
-    +'<div class="savebar" id="savebar"></div>';
-  h+=impCardHTML();
-  h+='<div id="mban">'+modBanInner()+'</div>';
-  if(pend.length)h+='<div class="mgroup"><h4>'+L('На проверке','Tekshiruvda')+' · '+pend.length+'</h4>'+pend.map(modCard).join('')+'</div>';
+  // порядок: плашка проверки, категории (то, зачем заходят), «На проверке», «Прайс из Excel» свёрнутым блоком, пояснение внизу
+  let h='<div class="savebar" id="savebar"></div><div id="mban">'+modBanInner()+'</div>';
   h+='<div class="card"><h3>'+L('Категории товаров','Mahsulot kategoriyalari')+'</h3><div class="unit">'+L('Стрелки ▲ ▼ меняют порядок: так же категории идут у покупателей. Удалить можно только пустую категорию.','▲ ▼ tugmalari tartibni oʻzgartiradi: xaridorlarda kategoriyalar shu tartibda turadi. Faqat boʻsh kategoriyani oʻchirish mumkin.')+'</div>';
   if(!P.cats.length)h+='<div class="unit" style="padding:10px 0">'+L('Категорий пока нет. Нажмите «Добавить категорию», затем добавьте в неё товары.','Kategoriyalar hozircha yoʻq. «Kategoriya qoʻshish» tugmasini bosing, keyin unga mahsulot qoʻshing.')+'</div>';
   P.cats.forEach((c,ci)=>{
@@ -5129,6 +5130,9 @@ function prodListHTML(){
       +'<div class="cmv">'+mv(-1,'▲',L('Категория выше','Kategoriya yuqoriga'),ci===0)+mv(1,'▼',L('Категория ниже','Kategoriya pastga'),ci===P.cats.length-1)+'</div></div>';
   });
   h+='<div style="margin-top:8px"><button type="button" class="btn ghost sm" data-act="cadd">'+L('+ Добавить категорию','+ Kategoriya qoʻshish')+'</button></div></div>';
+  if(pend.length)h+='<div class="mgroup"><h4>'+L('На проверке','Tekshiruvda')+' · '+pend.length+'</h4>'+pend.map(modCard).join('')+'</div>';
+  h+=impCardHTML();
+  h+='<div class="note">'+L('Товары компании по категориям. Нажмите на категорию, чтобы открыть её товары: название, описание, вес, цену и фото. Покупатели видят изменения сразу.','Kompaniya mahsulotlari kategoriyalar boʻyicha. Mahsulotlarni koʻrish uchun kategoriyani bosing: nomi, tavsifi, ogʻirligi, narxi va rasmi. Xaridorlar oʻzgarishlarni darhol koʻradi.')+'</div>';
   return h;
 }
 /* уровень 2: одна категория: её название на двух языках, её товары, кнопка «Добавить товар» */
@@ -5269,7 +5273,7 @@ function jrHTML(){
 }
 function stockHTML(){
   if(!S.stkLoaded)return '<div class="empty"><b>'+L('Загружаем остатки','Qoldiqlar yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
-  if(!S.prod.items.length)return '<div class="empty"><b>'+L('Товаров пока нет','Mahsulotlar hozircha yoʻq')+'</b>'+L('Сначала добавьте товары на вкладке «Товары».','Avval «Mahsulotlar» boʻlimida mahsulot qoʻshing.')+'</div>';
+  if(!S.prod.items.length)return '<div class="empty"><b>'+L('Товаров пока нет','Mahsulotlar hozircha yoʻq')+'</b>'+L('Сначала добавьте товары на вкладке «Каталог».','Avval «Katalog» boʻlimida mahsulot qoʻshing.')+'</div>';
   const list=stockList();
   const hasPk=S.prod.items.some(p=>packSize(p,'box')||packSize(p,'blk'));
   const note=(hasPk?L('Если у товара указан блок или коробка, приход и остаток можно вводить ими: выберите единицу рядом с полем, программа пересчитает в штуки. ','Agar mahsulotda blok yoki quti koʻrsatilgan boʻlsa, kirim va qoldiqni ular bilan kiritish mumkin: maydon yonida birlikni tanlang, dastur donaga hisoblab beradi. '):'')+L('Укажите, сколько единиц товара на складе (мешков, коробок, упаковок — как товар продаётся в каталоге). Заказ откладывает товар, при «Выдан» или «Доставлен» он списывается, при отмене возвращается. Когда доступного остаётся меньше порога, покупатели видят «Мало (осталось N)», а вам приходит сообщение в Telegram. Когда доступного нет, товар в каталоге становится серым сам.',
@@ -6636,8 +6640,8 @@ const ABOUT_ROLES=[
   ['Кладовщик принимает заказ и взвешивает его: вам и покупателю приходят вес и перевозка в Навои. Перевозку покупатель платит водителю, в сумму вашего заказа она не входит.','Omborchi buyurtmani qabul qilib tortadi: sizga va xaridorga ogʻirlik va Navoiygacha tashish keladi. Tashishni xaridor haydovchiga toʻlaydi, u buyurtma summasiga kirmaydi.'],
   ['Согласуйте оплату с покупателем и нажмите «Разрешить отправку»: «Наличные», «Карта», «Перечисление» или «В долг» (срок и часть, оплаченная сразу). Оплата записывается один раз: в заказ, в «Долги» и в Excel. Пока склад не отправил заказ, разрешение можно снять кнопкой «Снять разрешение» (кроме долга).','Toʻlovni xaridor bilan kelishib, «Joʻnatishga ruxsat»ni bosing: «Naqd», «Karta», «Oʻtkazma» yoki «Qarzga» (muddat va darhol toʻlangan qism). Toʻlov bir marta yoziladi: buyurtmaga, «Qarzlar»ga va Excelga. Ombor buyurtmani joʻnatmaguncha ruxsatni «Ruxsatni qaytarish» tugmasi bilan olib tashlash mumkin (qarzdan tashqari).'],
   ['Склад отправляет заказ в Навои. Покупатель нажимает «Получил»: только тогда заказ закрывается, вам приходит сообщение, а в карточке записывается «Выдан покупателю · время» («Доставлен покупателю» при доставке). Закрыть заказ за покупателя нельзя.','Ombor buyurtmani Navoiyga joʻnatadi. Xaridor «Oldim»ni bosadi: buyurtma faqat shundan keyin yopiladi, sizga xabar keladi, kartochkada esa «Xaridorga topshirildi · vaqt» yoziladi (yetkazishda «Xaridorga yetkazildi»). Buyurtmani xaridor oʻrniga yopib boʻlmaydi.']]},
- {img:'sel-catalog',h:['Товары','Mahsulotlar'],cap:['Редактор товара','Tovar muharriri'],li:[
-  ['На вкладке «Товары» сначала видны только категории с числом товаров. Нажмите на категорию, чтобы открыть её товары; «+ Добавить категорию» создаёт новую, стрелки ▲ ▼ меняют порядок категорий. Внутри категории: её название на двух языках, товары (название по-русски и по-узбекски, вес или объём, цена и до трёх фото) и кнопка «+ Добавить товар». Приложение само уменьшает фото, обычных снимков с телефона достаточно. Правки сохраняются сами; большая кнопка «Сохранить» внизу карточки товара отправляет их сразу и пишет «Сохранено».','«Mahsulotlar» boʻlimida avval faqat kategoriyalar mahsulotlar soni bilan koʻrinadi. Mahsulotlarini ochish uchun kategoriyani bosing; «Kategoriya qoʻshish» yangisini yaratadi, ▲ ▼ tugmalari kategoriyalar tartibini oʻzgartiradi. Kategoriya ichida: ikki tilda nomi, mahsulotlar (rus va oʻzbek tilida nomi, ogʻirligi yoki hajmi, narxi va 3 tagacha rasm) hamda «Mahsulot qoʻshish» tugmasi. Ilova rasmni oʻzi kichraytiradi, telefondagi oddiy suratlar yetarli. Oʻzgarishlar oʻzi saqlanadi; mahsulot kartochkasi pastidagi katta «Saqlash» tugmasi ularni darhol yuboradi va «Saqlandi» deb yozadi.'],
+ {img:'sel-catalog',h:['Каталог','Katalog'],cap:['Редактор товара','Tovar muharriri'],li:[
+  ['На вкладке «Каталог» сначала видны только категории с числом товаров. Нажмите на категорию, чтобы открыть её товары; «+ Добавить категорию» создаёт новую, стрелки ▲ ▼ меняют порядок категорий. Внутри категории: её название на двух языках, товары (название по-русски и по-узбекски, вес или объём, цена и до трёх фото) и кнопка «+ Добавить товар». Приложение само уменьшает фото, обычных снимков с телефона достаточно. Правки сохраняются сами; большая кнопка «Сохранить» внизу карточки товара отправляет их сразу и пишет «Сохранено».','«Katalog» boʻlimida avval faqat kategoriyalar mahsulotlar soni bilan koʻrinadi. Mahsulotlarini ochish uchun kategoriyani bosing; «Kategoriya qoʻshish» yangisini yaratadi, ▲ ▼ tugmalari kategoriyalar tartibini oʻzgartiradi. Kategoriya ichida: ikki tilda nomi, mahsulotlar (rus va oʻzbek tilida nomi, ogʻirligi yoki hajmi, narxi va 3 tagacha rasm) hamda «Mahsulot qoʻshish» tugmasi. Ilova rasmni oʻzi kichraytiradi, telefondagi oddiy suratlar yetarli. Oʻzgarishlar oʻzi saqlanadi; mahsulot kartochkasi pastidagi katta «Saqlash» tugmasi ularni darhol yuboradi va «Saqlandi» deb yozadi.'],
   ['Метки «Акция» (со старой ценой) и «Новинка», цены от количества, блоки и коробки, скидка на заказ от суммы. Прайс можно выгрузить в Excel, поправить цены и загрузить обратно: перед применением вы увидите, что изменится.','«Aksiya» (eski narx bilan) va «Yangilik» belgilari, miqdorga qarab narx, blok va qutilar, summaga qarab chegirma. Prays-listni Excelga yuklab, narxlarni tuzatib, qaytarib yuklash mumkin: qoʻllashdan oldin nima oʻzgarishini koʻrasiz.'],
   ['Новый товар сначала «Черновик». Нажмите «Отправить на проверку»: владелец площадки одобрит товар или вернёт с причиной, что исправить. Правки уже одобренных товаров проверки не требуют.','Yangi tovar avval «Qoralama» boʻladi. «Tekshiruvga yuborish»ni bosing: platforma egasi tovarni tasdiqlaydi yoki nimani tuzatish kerakligini sabab bilan qaytaradi. Tasdiqlangan tovarlarni oʻzgartirish tekshiruvsiz amalga oshadi.'],
   ['Пока товар не одобрен, покупатели видят его серым с надписью «На модерации».','Tovar tasdiqlanmaguncha xaridorlar uni «Tekshiruvda» yozuvli kulrang koʻrinishda koʻradi.'],

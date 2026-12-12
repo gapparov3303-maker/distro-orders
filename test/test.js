@@ -7185,6 +7185,32 @@ await t('порядок категорий: ▲ ▼ в карточке кате
   assert.deepEqual((await dSee(sid, A.init())).cats.map(c => c.id), ['cc', 'ca', 'cb'], 'после другой правки порядок не сбивается');
 });
 
+await t('«Каталог»: «Прайс из Excel» — свёрнутый блок и раскрывается после выбора файла; строки заказов — отдельные карточки с крупным именем', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 4000); };
+  const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // блок Excel: по умолчанию закрыт, после importFile открыт
+  assert.ok(/sblk:\{about:true\}/.test(html) && !/sblk:\{[^}]*imp/.test(html), 'по умолчанию раскрыт только «О компании», Excel свёрнут');
+  assert.ok(/return sblkHTML\('imp',L\('Прайс из Excel','Excel prays-listi'\),h\);/.test(fn('impCardHTML')), 'impCardHTML отдаёт сворачиваемый блок');
+  const imp = fn('importFile'), i0 = imp.indexOf('S.sblk.imp=true'), i1 = imp.indexOf('flushSave()');
+  assert.ok(i0 > 0 && i1 > i0, 'importFile раскрывает блок до чтения файла и до любых ранних выходов по размеру');
+  assert.ok(imp.indexOf("if(file.size>1000000)") > i0, 'и при слишком большом файле блок уже открыт (виден отказ)');
+  const run = open => new Function('S', 'L', 'esc', 'impBodyHTML', fn('sblkHTML') + '\nreturn sblkHTML(\'imp\',\'Прайс из Excel\',\'<i>x</i>\');')({ sblk: open ? { imp: true } : { about: true } }, (a, b) => a, esc, () => '');
+  const closed = run(false), opened = run(true);
+  assert.ok(/aria-expanded="false"/.test(closed) && /<div class="sbb" id="sb-imp" hidden>/.test(closed), 'закрыт: aria-expanded=false и hidden');
+  assert.ok(/aria-expanded="true"/.test(opened) && /<div class="sbb" id="sb-imp">/.test(opened), 'открыт: aria-expanded=true, без hidden');
+  // оформление строк: отдельные карточки, имя крупно и жирно, номер мелко и тонко
+  const css = sel => { const m = html.match(new RegExp('\\n' + sel.replace(/[.+*?()|[\]{}\\^$]/g, '\\$&') + '\\{([^}]*)\\}')); assert.ok(m, 'правило ' + sel); return m[1]; };
+  assert.ok(/display:grid/.test(css('.crlist')) && /gap:8px/.test(css('.crlist')), 'список — сетка с зазором 8px');
+  assert.ok(/border:1\.5px solid var\(--edge\)/.test(css('.crdn')) && /border-radius:14px/.test(css('.crdn')) && /background:var\(--surface\)/.test(css('.crdn')), 'каждый заказ — карточка с рамкой');
+  assert.ok(!/\.crdn\+\.crdn/.test(html), 'линии между строками (.crdn+.crdn) больше нет');
+  assert.ok(/font-size:16px/.test(css('.crdn .crrow .l b')) && /font-weight:700/.test(css('.crdn .crrow .l b')), 'у доставщика имя 16px жирно');
+  assert.ok(/font-weight:400/.test(css('.crdn .crrow .l small')), 'у доставщика номер тонко');
+  assert.ok(/font-size:16px/.test(css('.odh .odn b')) && /font-weight:400/.test(css('.odh .odn small')), 'у продавца то же');
+  // подпись под именем: части склеены без пустых « · »
+  assert.ok(/\[o\.id,hmTxt\(o\.statusAt\),o\.fs\?L\('на месте','joyida'\):''\]\.filter\(Boolean\)\.join\(' · '\)/.test(fn('crDoneRow')), 'crDoneRow склеивает непустые части');
+});
+
 await t('«Товары» в два уровня: сначала только категории со счётчиком, внутри категории её товары, название и «Добавить товар»', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 4000); };
@@ -7205,7 +7231,9 @@ await t('«Товары» в два уровня: сначала только к
   assert.ok(/<b>Консервы<\/b><small>2 товара<\/small>/.test(h), 'счётчик: «На проверке» в счёт не идёт');
   assert.ok(/<b>Напитки<\/b><small>1 товар<\/small>/.test(h) && /<b>Пустая<\/b><small>0 товаров<\/small>/.test(h), 'один товар и пустая категория');
   assert.ok(h.includes('[ПРАЙС]') && h.includes('[БАННЕР]') && h.includes('<mcard w>') && /data-act="cadd"/.test(h) && /id="savebar"/.test(h), 'прайс из Excel, баннер черновиков, «На проверке», «Добавить категорию» и строка сохранения на месте');
-  assert.ok(h.indexOf('[ПРАЙС]') < h.indexOf('<mcard w>') && h.indexOf('<mcard w>') < h.indexOf('data-act="pcat"') && h.indexOf('data-act="pcat"') < h.indexOf('data-act="cadd"'), 'порядок: прайс, на проверке, категории, добавить категорию');
+  assert.ok(h.indexOf('[БАННЕР]') < h.indexOf('data-act="pcat"') && h.indexOf('data-act="pcat"') < h.indexOf('data-act="cadd"') && h.indexOf('data-act="cadd"') < h.indexOf('<mcard w>') && h.indexOf('<mcard w>') < h.indexOf('[ПРАЙС]'), 'порядок: баннер проверки, категории, добавить категорию, на проверке, прайс из Excel');
+  assert.ok(h.indexOf('[ПРАЙС]') < h.lastIndexOf('class="note"') && h.trimEnd().endsWith('</div>') && /Покупатели видят изменения сразу/.test(h.slice(h.lastIndexOf('class="note"'))), 'зелёное пояснение стоит последним, под прайсом');
+  assert.ok(h.indexOf('id="savebar"') < h.indexOf('data-act="pcat"'), 'строка «Сохранено…» вверху, над категориями');
   assert.ok(/data-act="cmove" data-id="c1" data-d="-1"[^>]*disabled/.test(h) && !/data-act="cmove" data-id="c1" data-d="1"[^>]*disabled/.test(h) && /data-act="cmove" data-id="c3" data-d="1"[^>]*disabled/.test(h), '▲ у первой и ▼ у последней серые');
   assert.ok(!/магазин|клиент|дистрибьютор/i.test(h), 'в тексте нет запрещённых слов');
   S1.prod.cats = []; h = draw(S1);
@@ -10449,7 +10477,7 @@ await t('«О нас»: у каждой роли рамка «Почему Sarbo
   // каждое название кнопки в новых разделах есть в приложении (вне самих текстов «О нас»)
   const rest = html.slice(0, i0) + html.slice(i1) + sh + wk;
   const PLACEHOLDER = new Set(['Выдан покупателю · время', 'Xaridorga topshirildi · vaqt', 'Продавец · название', 'Sotuvchi · nomi', 'Faqat qutida · 10 dona', 'Только коробками · 10 шт', '1 л', '1 l', '1 кг', '1 kg']);
-  const names = [['shop', 'Заказ у продавца Базара'], ['shop', 'Написать нам'], ['seller', 'Заказы Базара'], ['seller', 'Товары'], ['wh', null], ['owner', 'Склад и Базары'], ['owner', 'Обращения и «Смотреть как»']];
+  const names = [['shop', 'Заказ у продавца Базара'], ['shop', 'Написать нам'], ['seller', 'Заказы Базара'], ['seller', 'Каталог'], ['wh', null], ['owner', 'Склад и Базары'], ['owner', 'Обращения и «Смотреть как»']];
   const miss = [];
   for (const [k, n] of names) {
     const r = ROLES.find(x => x.k === k);
@@ -12048,18 +12076,18 @@ await t('меню: «Каталог» при нескольких продавц
 const escH = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fnOf = (html, name) => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const a = html.indexOf('\nfunction ', i + 10), b = html.indexOf('\nasync function ', i + 10), c = [a, b].filter(x => x > 0); return html.slice(i, c.length ? Math.min(...c) : i + 6000); };
 
-await t('названия: у покупателя «Мои заказы», у продавца вкладки «Товары» и «Категории товаров»; слово «Каталог» осталось только у покупателя', () => {
+await t('названия: у покупателя «Мои заказы» и «Каталог», у продавца вкладки «Каталог» (категории и товары) и «Категории товаров» внутри неё', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   assert.deepEqual(menuRows(menuLab(html, { auth: false }).menuGroups()).map(x => x.n), ['Каталог', 'Мои заказы']);
   assert.deepEqual(menuRows(menuLab(html, { auth: false }, { uz: 1 }).menuGroups()).map(x => x.n), ['Katalog', 'Mening buyurtmalarim']);
-  assert.ok(/\['prod',L\('Товары','Mahsulotlar'\),rn,'warn'\]/.test(html), 'вкладка продавца «Товары»');
-  assert.ok(!/\['prod',L\('Каталог'/.test(html), 'прежней вкладки «Каталог» у продавца нет');
+  assert.ok(/\['prod',L\('Каталог','Katalog'\),rn,'warn'\]/.test(html), 'вкладка продавца «Каталог»');
+  assert.ok(!/\['prod',L\('Товары'/.test(html), 'прежней вкладки «Товары» у продавца нет');
   assert.ok(/\['orders',L\('Заказы','Buyurtmalar'\)/.test(html), 'вкладка «Заказы» у продавца осталась как была');
   const pr = fnOf(html, 'prodListHTML');
   assert.ok(/<h3>'\+L\('Категории товаров','Mahsulot kategoriyalari'\)\+'<\/h3>/.test(pr), 'внутри «Товаров» справочник называется «Категории товаров»');
   assert.ok(!/<h3>'\+L\('Категории','Kategoriyalar'\)/.test(pr), 'голого «Категории» там больше нет');
-  assert.ok(/Сначала добавьте товары на вкладке «Товары»/.test(html) && /Avval «Mahsulotlar» boʻlimida/.test(html), 'подсказка в остатках ведёт на вкладку «Товары»');
-  assert.ok(!/Сначала добавьте товары на вкладке «Каталог»/.test(html));
+  assert.ok(/Сначала добавьте товары на вкладке «Каталог»/.test(html) && /Avval «Katalog» boʻlimida/.test(html), 'подсказка в остатках ведёт на вкладку «Каталог»');
+  assert.ok(!/Сначала добавьте товары на вкладке «Товары»/.test(html) && !/Avval «Mahsulotlar» boʻlimida/.test(html));
 });
 
 const ownLab = (html, st = {}, uz = false) => {
@@ -12337,12 +12365,12 @@ await t('владелец: «Люди» (Все · Агенты · Склад) �
   assert.ok(/Sotuvchilar xaridorlarini oʻtkazish/.test(draw('clients', {}, true)) && /<h3>Tuman va shaharlar<\/h3>/.test(draw('terr', {}, true)), 'узбекский');
 });
 
-await t('вкладки компании: Заказы · Товары · Остатки · Долги · Доставщики · Новые заказы · Итоги доставки · Отчёты · (Комиссия) · (Корзина, владелец) · Настройки', () => {
+await t('вкладки компании: Заказы · Каталог · Остатки · Долги · Доставщики · Новые заказы · Итоги доставки · Отчёты · (Комиссия) · (Корзина, владелец) · Настройки', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const subs = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'));
   const ids = [...subs.matchAll(/\['(\w+)',L\('/g)].map(m => m[1]);
   assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
-  assert.ok(/\['prod',L\('Товары','Mahsulotlar'\)/.test(subs) && !/Каталог/.test(subs), 'вкладка называется «Товары»');
+  assert.ok(/\['prod',L\('Каталог','Katalog'\)/.test(subs) && !/Товары/.test(subs), 'вкладка называется «Каталог»');
 });
 
 await t('смена экрана: плавное появление 0,3 с только при смене экрана или вкладки; обновление данных ничего не мигает; закреплённая панель не двигается', () => {
@@ -12636,7 +12664,7 @@ await t('промежутки между блоками: единая тесна
   // строка «Сохранено…» всегда занимает место (иначе поля прыгают при сохранении), но совсем немного: 16 + 4 + 2 = 22 пикселя
   const sb = rule('.savebar');
   assert.ok(/min-height:16px/.test(sb) && /margin:4px 0 2px/.test(sb), 'строка статуса сохранения тонкая');
-  assert.ok(html.includes('<div class="note" style="margin-bottom:0">\'+L(\'Товары компании по категориям'), 'подсказка над строкой статуса без своего отступа');
+  assert.ok(html.includes('let h=\'<div class="savebar" id="savebar"></div><div id="mban">\''), 'строка статуса сохранения стоит первой на вкладке «Каталог»');
   // нигде не осталось крупных вертикальных отступов: в разметке и в стилях не больше 16 (боковые и внутренние отступы карточек не считаются)
   const big = [];
   for (const m of html.matchAll(/style="([^"]*)"/g)) for (const d of m[1].matchAll(/margin(-top|-bottom)?:\s*([^;]+)/g)) {
@@ -12784,14 +12812,14 @@ await t('заказы продавца: карточка свёрнута до �
   let h = make(S0(), prim + ghost).orderCard(ord(), 'seller');
   assert.ok(h.startsWith('<article class="ord sc is-new hp" data-st="new">'), 'новый заказ: свёрнутая карточка, подсвечена, есть главная кнопка');
   assert.ok(/<button type="button" class="odh" data-act="otog" data-id="N-1" data-d="d1" aria-expanded="false" aria-controls="od-N-1">/.test(h), 'шапка — кнопка, знает, что закрыта');
-  assert.ok(h.includes('<span class="odn"><b>N-1 · Малика</b><small>вс, 13:00</small></span><span class="ods"><span class="st">new</span><b>100 сум</b></span><span class="lchev"><i c></span>'), 'в шапке: номер, покупатель, время, статус, сумма, стрелка');
+  assert.ok(h.includes('<span class="odn"><b>Малика</b><small>N-1 · вс, 13:00</small></span><span class="ods"><span class="st">new</span><b>100 сум</b></span><span class="lchev"><i c></span>'), 'в шапке: покупатель крупно, под ним номер и время, статус, сумма, стрелка');
   assert.ok(h.includes('<div class="odet" id="od-N-1" hidden>'), 'детали скрыты атрибутом, а не вырезаны');
   const det = h.slice(h.indexOf('<div class="odet"'), h.indexOf('<div class="acts">'));
   assert.ok(det.includes('class="cust"') && det.includes('class="tot"') && det.includes('<div class="thx">T</div>'), 'внутри деталей покупатель, оплата, фото');
   assert.ok(!det.includes('class="oid"') && !det.includes('class="when"') && !det.includes('<b>100 сум</b>'), 'номер, время и сумма не повторяются: они в шапке');
   assert.ok(h.indexOf('<div class="acts">') > h.indexOf('class="tot"') && h.includes('<div class="acts">' + prim + ghost), 'кнопки вне скрытых деталей: главная видна и когда свёрнуто');
   // имя, если нет организации
-  assert.ok(make(S0(), prim).orderCard(ord({ org: '' }), 'seller').includes('<b>N-1 · Шахло</b>'), 'без организации — имя');
+  assert.ok(make(S0(), prim).orderCard(ord({ org: '' }), 'seller').includes('<b>Шахло</b><small>N-1 · '), 'без организации — имя');
   assert.ok(make(S0(), prim).orderCard(ord({ org: '<i>' }), 'seller').includes('&lt;i>') && !make(S0(), prim).orderCard(ord({ org: '<i>' }), 'seller').includes('<b>N-1 · <i>'), 'экранирование');
   // раскрыто
   h = make(S0({ oo: { 'd1|N-1': 1 } }), prim + ghost).orderCard(ord(), 'seller');
@@ -13094,7 +13122,7 @@ await t('«О нас»: пути в подсказках совпадают с �
   assert.ok(money.includes('«Продавцы» → «Список»') && money.includes('«Sotuvchilar» → «Roʻyxat»'), 'процент комиссии: где менять');
   const sellers = txt('owner', 'Продавцы');
   assert.ok(sellers.includes('«＋ Добавить продавца»') && sellers.includes('«＋ Sotuvchi qoʻshish»') && sellers.includes('«Процент комиссии»') && sellers.includes('«Komissiya foizi»'), 'продавцы: кнопка и поля карточки');
-  assert.ok(ROLES.find(x => x.k === 'seller').secs.some(x => x.h[0] === 'Товары' && x.h[1] === 'Mahsulotlar') && !ROLES.find(x => x.k === 'seller').secs.some(x => x.h[0] === 'Каталог'), 'у продавца раздел «Товары»');
+  assert.ok(ROLES.find(x => x.k === 'seller').secs.some(x => x.h[0] === 'Каталог' && x.h[1] === 'Katalog') && !ROLES.find(x => x.k === 'seller').secs.some(x => x.h[0] === 'Товары'), 'у продавца раздел «Каталог»');
   const set = txt('seller', 'Отчёты, база и настройки');
   for (const x of ['«О компании»', '«Условия заказа»', '«Самовывоз и доставка»', '«Служебное»', '«Kompaniya haqida»', '«Buyurtma shartlari»', '«Olib ketish va yetkazib berish»', '«Xizmat»']) assert.ok(set.includes(x), 'настройки продавца: ' + x);
   assert.ok(txt('shop', 'Заказ у продавца Базара').includes('«Мои заказы»') && txt('shop', 'Заказ у продавца Базара').includes('«Mening buyurtmalarim»'), 'покупатель: «Мои заказы»');
@@ -15473,14 +15501,16 @@ await t('доставка «Сегодня»: кнопка вместо боль
   assert.deepEqual(e.rec.cards, ['N-10', 'N-11'], 'полные карточки только у «Везти» и «Можно взять»');
   assert.ok(/data-act="crother" aria-expanded="false"[^>]*><span class="l"><b>Взяли другие · 1<\/b>/.test(h) && !h.includes('Нилуфар'), 'чужие свёрнуты в одну строку');
   assert.deepEqual([...h.matchAll(/data-act="crdone" data-id="([^"]+)" aria-expanded="(\w+)"/g)].map(m => [m[1], m[2]]), [['N-13', 'false'], ['Z-AB12C', 'false'], ['Z-CD34E', 'false']]);
-  assert.ok(/N-13 · \d\d:\d\d<\/b><small>Покупатель N-13<\/small>/.test(h), 'строка: номер, время, покупатель');
+  assert.ok(/<b>Покупатель N-13<\/b><small>N-13 · \d\d:\d\d<\/small>/.test(h), 'строка: покупатель крупно, под ним номер и время мелко');
+  assert.equal((h.match(/<div class="crlist">/g) || []).length, 2, '«Сделано» и «Отменено» — списки отдельных карточек (crlist), а не одна рамка с линиями');
+  assert.ok(!/class="lbox"/.test(h), 'общей рамки со строками нет');
   assert.ok(/<span class="crpill">Наличные<\/span>/.test(h) && /<span class="crpill bad">В долг<\/span>/.test(h), 'как оплатили; долг красным');
-  assert.ok(/<b class="strike">120 000 сум<\/b><span class="crpill bad">Отменена<\/span>/.test(x) && /Сардор · на месте/.test(x), 'отменённая: сумма зачёркнута, пометка, «на месте»');
+  assert.ok(/<b class="strike">120 000 сум<\/b><span class="crpill bad">Отменена<\/span>/.test(x) && /Сардор<\/b><small>[^<]*· на месте/.test(h), 'отменённая: сумма зачёркнута, пометка, «на месте»');
   // раскрыть строку: внутри полная карточка (в ней «Удалить продажу»)
   e.rec.cards.length = 0; e.S.cr.dx['Z-AB12C'] = true;
   const h2 = e.crTodayHTML();
   assert.deepEqual(e.rec.cards.filter(i => i === 'Z-AB12C'), ['Z-AB12C']);
-  assert.ok(/aria-expanded="true"[^>]*><span class="l"><b>Z-AB12C/.test(h2) && /<div class="ordlist"><div class="oc" data-id="Z-AB12C">/.test(h2));
+  assert.ok(/aria-expanded="true"[^>]*><span class="l"><b>Гулнора<\/b><small>Z-AB12C/.test(h2) && /<div class="ordlist"><div class="oc" data-id="Z-AB12C">/.test(h2));
   // «Взяли другие» раскрываются по нажатию
   e.S.cr.oth = true; e.rec.cards.length = 0;
   const h3 = e.crTodayHTML();
@@ -15562,7 +15592,8 @@ await t('доставка «Итоги»: период, цифры, график
   assert.ok(!/Итоги ведутся с/.test(h), 'журнал идёт со времён до периода — пометки нет');
   assert.ok(/<b class="strike">90 000 сум<\/b>[^]*?Отменена/.test(h) && /<span class="crpill bad">В долг<\/span>/.test(h), 'отменённая зачёркнута, долг красным');
   assert.ok(!/<b>Малика<\/b>/.test(h) && /&lt;b&gt;Малика&lt;\/b&gt;/.test(h), 'имя покупателя экранируется');
-  assert.ok(/Z-1 · [^<]*<\/b><small>[^<]*· на месте</.test(h), 'у продажи на месте пометка');
+  assert.ok(/<small>Z-1 · [^<]*· на месте</.test(h), 'у продажи на месте пометка, номер мелко под именем');
+  assert.ok(/<div class="crlist">/.test(h) && !/class="lbox"/.test(h), 'список заказов: отдельные карточки');
   // раскрыть строку: товары, скидка, телефон, адрес; без состава — пояснение
   e.S.cs.open = { 'N-1': true, 'N-2': true };
   const o = nb(e.crStatsHTML());
