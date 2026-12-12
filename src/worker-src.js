@@ -433,10 +433,17 @@ function validateOrder(b, cfg, prod, stk, field) {
   let total = 0, md = 0, missing = false, packBad = null, minBad = null;
   for (const c of b.cart) {
     if (!c || typeof c !== 'object') return { err: 'bad_request' };
-    const qty = c.qty;
-    if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY || typeof c.id !== 'string' || seen.has(c.id)) return { err: 'bad_request' };
+    let qty = c.qty;
+    if (typeof qty !== 'number' || !Number.isFinite(qty) || qty > MAX_QTY || typeof c.id !== 'string' || seen.has(c.id)) return { err: 'bad_request' };
     seen.add(c.id);
     const it = prod.items.find(x => x.id === c.id);
+    // продажа на месте: товар на вес (кг, л) можно продать дробным весом, до сотых (9,87 кг); у остальных и в обычных заказах только целые штуки
+    const wt = !!(field && it && isWt(it));
+    if (wt && !Number.isInteger(qty)) {
+      if (Math.abs(qty * 100 - Math.round(qty * 100)) > 1e-6) return { err: 'bad_request' };
+      qty = r2(qty);
+    }
+    if ((!wt && !Number.isInteger(qty)) || qty < (wt ? 0.01 : 1)) return { err: 'bad_request' };
     if (!it || it.on === false || it.ms || it.hid) { missing = true; continue; }   // на проверке и скрытое заказать нельзя
     const base = unitPrice(it, qty);    // цена за штуку с учётом ступеней: считает только сервер
     let price = base;
@@ -448,7 +455,7 @@ function validateOrder(b, cfg, prod, stk, field) {
         const floor = Math.ceil(base * (100 - fdm) / 100);
         if (c.price < floor) return { err: 'discount_limit', id: it.id, minp: floor };
         price = c.price;
-        md += (base - price) * qty;
+        md += lineSum(base, qty) - lineSum(price, qty);
       }
     }
     const line = { id: it.id, name: it.name, uz: it.uz || '', amount: it.amount, unit: it.unit, price, qty };
@@ -461,7 +468,7 @@ function validateOrder(b, cfg, prod, stk, field) {
     const mq = minQty(it);
     if (mq && qty < mq && !minBad) minBad = { id: it.id, minq: mq };   // меньше минимума для заказа
     items.push(line);
-    total += price * qty;
+    total += lineSum(price, qty);
   }
   if (packBad) return { err: 'pack', id: packBad.id, step: packBad.step };
   if (missing) return { err: 'unavailable' };
@@ -973,7 +980,7 @@ function ordersSheets(orders, lang) {
     const fee = Number(o.fee) || 0, total = Number(o.total) || 0, disc = Number(o.disc) || 0, so = stOf(o.status, o.mode, o), st = L(so.name, so.uz), when = String(o.pickupAt || '').replace('T', ' ');
     rows.push([o.id, shopTime(o.createdAt), st, noWhen(o) ? recvName(o) : o.mode === 'delivery' ? L('Доставка', 'Yetkazib berish') : L('Самовывоз', 'Olib ketish'), when, o.name || '', o.phone || '', o.org || '',
       o.tg && o.tg.username ? '@' + o.tg.username : '', o.mode === 'delivery' ? (o.address || '') : '', o.comment || '', total - fee + disc, disc, fee, total, (o.items || []).length, payPlain(o.pay), o.crn || '']);
-    (o.items || []).forEach(it => items.push([o.id, st, when, o.name || '', nm(it) || '', weightLabel(it), Number(it.qty) || 0, packText(it, it.qty), Number(it.price) || 0, (Number(it.price) || 0) * (Number(it.qty) || 0)]));
+    (o.items || []).forEach(it => items.push([o.id, st, when, o.name || '', nm(it) || '', weightLabel(it), Number(it.qty) || 0, packText(it, it.qty), Number(it.price) || 0, lineSum(it.price, it.qty)]));
   });
   return [
     { name: L('Заказы', 'Buyurtmalar'), w: [11, 17, 16, 12, 17, 22, 17, 22, 16, 34, 30, 14, 12, 14, 14, 9, 30, 18], money: [11, 12, 13, 14], rows },
@@ -1052,7 +1059,7 @@ function pickHtml(orders, shop, prod, cut, lang) {
     list.forEach(o => (o.items || []).forEach(it => {
       let a = agg.get(it.id);
       if (!a) { a = { id: it.id, name: nm(it), w: weightLabel(it), qty: 0, n: 0, pk: prod.items.find(x => x.id === it.id) || it }; agg.set(it.id, a); }
-      a.qty += Number(it.qty) || 0; a.n += 1;
+      a.qty = r2(a.qty + (Number(it.qty) || 0)); a.n += 1;
     }));
     const rows = [...agg.values()].sort((a, b) => {
       const ca = catIx.has(catOf.get(a.id)) ? catIx.get(catOf.get(a.id)) : 1e6, cb = catIx.has(catOf.get(b.id)) ? catIx.get(catOf.get(b.id)) : 1e6;
@@ -1668,7 +1675,7 @@ function actBuild(h, lg, per, today, ords, shop) {
         add += a;
         const o = r.ref ? (ords || {})[r.ref] : null;
         const items = !compact && o && Array.isArray(o.items) ? o.items : [];
-        const lines = items.slice(0, ACT_ITEMS).map(it => '• ' + cleanStr(uz ? (it.uz || it.name) : it.name, 60) + (weightLabel(it) ? ' (' + weightLabel(it) + ')' : '') + ' × ' + (Number(it.qty) || 0));
+        const lines = items.slice(0, ACT_ITEMS).map(it => '• ' + cleanStr(uz ? (it.uz || it.name) : it.name, 60) + (weightLabel(it) ? ' (' + weightLabel(it) + ')' : '') + ' × ' + qtyN(Number(it.qty) || 0));
         if (items.length > ACT_ITEMS) lines.push(L('…и ещё ' + (items.length - ACT_ITEMS) + ' поз.', '…yana ' + (items.length - ACT_ITEMS) + ' ta'));
         blocks.push(dmy(day(r)) + ' · ' + L('Заказ ', 'Buyurtma ') + (r.ref || '—') + (lines.length ? '\n' + lines.join('\n') : '')
           + '\n' + L('В долг: +', 'Qarzga: +') + money(a) + (r.due ? ' (' + L('срок ', 'muddat ') + dmy(r.due) + ')' : ''));
@@ -1775,7 +1782,7 @@ function rpAdd(rp, o, pct, catOf, sg, cmFix) {
     const qty = Number(it.qty) || 0;
     let x = rp.items.find(y => y.id === it.id);
     if (!x) { x = { id: String(it.id), name: cleanStr(it.name, 60), qty: 0, sum: 0 }; if (catOf) x.c = catOf(String(it.id)); rp.items.push(x); }
-    x.qty += sg * qty; x.sum += sg * qty * (Number(it.price) || 0);
+    x.qty = r2(x.qty + sg * qty); x.sum += sg * lineSum(it.price, qty);
     if (rp.v === 2 && !seen.has(x.id)) { seen.add(x.id); x.n = (Number(x.n) || 0) + sg; }
     if (catOf) cats.add(x.c !== undefined ? x.c : catOf(x.id));
   }
@@ -1808,7 +1815,7 @@ function reportBuild(o) {
     tot.n += r.n; tot.sum += r.sum; tot.disc += r.disc; tot.fee += r.fee;
     const m = months.get(d.slice(0, 7)) || { m: d.slice(0, 7), n: 0, sum: 0 };
     m.n += r.n; m.sum += r.sum; months.set(m.m, m);
-    r.items.forEach(x => { const a = prods.get(x.id) || { id: x.id, name: x.name, qty: 0, sum: 0 }; a.qty += x.qty; a.sum += x.sum; a.name = x.name || a.name; prods.set(x.id, a); });
+    r.items.forEach(x => { const a = prods.get(x.id) || { id: x.id, name: x.name, qty: 0, sum: 0 }; a.qty = r2(a.qty + x.qty); a.sum += x.sum; a.name = x.name || a.name; prods.set(x.id, a); });
     r.cl.forEach(c => { const a = cls.get(c.uid) || { name: c.name, org: c.org, n: 0, sum: 0 }; a.n += c.n; a.sum += c.sum; a.name = c.name || a.name; a.org = c.org || a.org; cls.set(c.uid, a); });
   }
   // прошлый период той же длины: только если учёт шёл уже тогда
@@ -1828,7 +1835,7 @@ function reportBuild(o) {
   const span = Math.max(1, Math.round((Date.parse(today) - Date.parse(rp0 || today)) / 86400000) + 1);
   const W = Math.min(30, span), wFrom = addDays(today, -(W - 1));
   const sold = new Map();
-  for (let i = 0; i < W; i++) { const r = rp.get(addDays(wFrom, i)); if (r) r.items.forEach(x => sold.set(x.id, (sold.get(x.id) || 0) + x.qty)); }
+  for (let i = 0; i < W; i++) { const r = rp.get(addDays(wFrom, i)); if (r) r.items.forEach(x => sold.set(x.id, r2((sold.get(x.id) || 0) + x.qty))); }
   const list = [];
   for (const it of prod ? prod.items : []) {
     const s = stk && stk[it.id];
@@ -1872,10 +1879,10 @@ function analyticsBuild(o) {
     for (const x of r.items || []) {
       let a = prods.get(x.id);
       if (!a) { a = { id: x.id, name: x.name, n: 0, qty: 0, sum: 0 }; prods.set(x.id, a); }
-      a.qty += Number(x.qty) || 0; a.sum += Number(x.sum) || 0; a.name = nameOf.get(x.id) || x.name || a.name;
+      a.qty = r2(a.qty + (Number(x.qty) || 0)); a.sum += Number(x.sum) || 0; a.name = nameOf.get(x.id) || x.name || a.name;
       if (counted) a.n += Number(x.n) || 0;
       const c = catRow(x.c !== undefined ? x.c : (catOf.get(x.id) || ''));
-      c.qty += Number(x.qty) || 0; c.sum += Number(x.sum) || 0;
+      c.qty = r2(c.qty + (Number(x.qty) || 0)); c.sum += Number(x.sum) || 0;
     }
     if (counted && r.cn) for (const k of Object.keys(r.cn)) catRow(k).n += Number(r.cn[k]) || 0;
     for (const c of r.cl || []) {
@@ -2261,7 +2268,7 @@ export class Shop {
   /* Сколько штук товара сейчас отложено под активные заказы (нужно, когда учёт товара включают заново). */
   async reservedFor(id) {
     let r = 0;
-    for (const o of await this.getOrders((await this.st.get('act')) || [])) if (o.rs && o.rs[id]) r += o.rs[id];
+    for (const o of await this.getOrders((await this.st.get('act')) || [])) if (o.rs && o.rs[id]) r = r2(r + o.rs[id]);
     return r;
   }
   /* Предупреждение продавцам: товар закончился или стало меньше порога. rows: {title,before,after,low,q,r}. */
@@ -3340,7 +3347,7 @@ export class Shop {
       const s = stk[it.id];
       if (!s) return;
       const before = stkAvail(s);
-      s.r += it.qty;
+      s.r = r2(s.r + it.qty);
       (order.rs = order.rs || {})[it.id] = it.qty;
       low.push({ title: ruTitle(it), titleUz: uzTitle(it), p: it, before, after: stkAvail(s), low: s.low, q: s.q, r: s.r });
     });
@@ -3570,9 +3577,9 @@ export class Shop {
       let s = s0;
       if (!s) { s = stk[it.id] = { q: 0, r: await this.reservedFor(it.id), low: 0 }; }
       const before = stkAvail(s), q0 = s.q;
-      s.q = b.op === 'in' ? Math.min(MAX_STOCK, s.q + n) : n;
+      s.q = b.op === 'in' ? Math.min(MAX_STOCK, r2(s.q + n)) : n;
       if (lw !== null) s.low = lw;
-      rows.push(row(!s0 ? 'start' : b.op === 'in' ? 'in' : 'fix', s.q - q0, s.q));
+      rows.push(row(!s0 ? 'start' : b.op === 'in' ? 'in' : 'fix', r2(s.q - q0), s.q));
       if (s0) low.push({ title: ruTitle(it), titleUz: uzTitle(it), p: it, before, after: stkAvail(s), low: s.low, q: s.q, r: s.r });
     } else return json({ error: 'bad_request' }, 400);
     const upd = { stk };
@@ -3965,11 +3972,11 @@ export class Shop {
         for (const pid of Object.keys(o.rs)) {
           const s = stk[pid], qty = Number(o.rs[pid]) || 0;
           if (!s) continue;
-          s.r = Math.max(0, s.r - qty);
+          s.r = Math.max(0, r2(s.r - qty));
           if (to === 'done') {
             const q0 = s.q, it = (o.items || []).find(x => x.id === pid) || { name: pid };
-            s.q = Math.max(0, s.q - qty);
-            rows.push({ t: o.statusAt, id: pid, name: ruTitle(it), kind: 'out', d: s.q - q0, q: s.q, ref: o.id });
+            s.q = Math.max(0, r2(s.q - qty));
+            rows.push({ t: o.statusAt, id: pid, name: ruTitle(it), kind: 'out', d: r2(s.q - q0), q: s.q, ref: o.id });
           }
         }
         delete o.rs;
@@ -4362,7 +4369,7 @@ export class Shop {
       if (done) for (const it of o.items || []) {
         const s = stk[it.id], qty = Number(it.qty) || 0;
         if (!s || !(qty > 0)) continue;
-        s.q += qty; touched = true;
+        s.q = r2(s.q + qty); touched = true;
         if (!erase) rows.push({ t: nowIso, id: it.id, name: ruTitle(it), kind: 'ret', d: qty, q: s.q, ref: o.id });
       }
       if (touched) upd.stk = stk;
@@ -4505,7 +4512,7 @@ export class Shop {
     v.items.forEach(it => {
       const s = stk[it.id];
       if (!s) return;
-      s.r += it.qty;
+      s.r = r2(s.r + it.qty);
       (order.rs = order.rs || {})[it.id] = it.qty;
     });
     if (order.rs) upd.stk = stk;
@@ -5206,7 +5213,7 @@ export class Shop {
     if (o.pay) return { err: 'paid', order: o };
     o.far.fee = fee;
     if (farInPrice(o)) {
-      const goods = (o.items || []).reduce((a, it) => a + (Number(it.price) || 0) * (Number(it.qty) || 0), 0), disc = Number(o.disc) || 0;
+      const goods = (o.items || []).reduce((a, it) => a + lineSum(it.price, it.qty), 0), disc = Number(o.disc) || 0;
       if (fee > 0) o.fee = fee; else delete o.fee;
       if (fee > 0 || disc > 0) o.sub = goods; else delete o.sub;
       o.total = goods - disc + fee;
@@ -7278,7 +7285,7 @@ export class Hub {
       for (const c of a.cats) {
         const key = String(c.name || '').trim().toLowerCase();
         const e = cats.get(key) || { name: c.name, uz: c.uz || '', n: 0, qty: 0, sum: 0 };
-        e.n += c.n; e.qty += c.qty; e.sum += c.sum; if (!e.uz && c.uz) e.uz = c.uz;
+        e.n += c.n; e.qty = r2(e.qty + c.qty); e.sum += c.sum; if (!e.uz && c.uz) e.uz = c.uz;
         cats.set(key, e);
       }
       for (const p of a.prods) prods.push({ name: p.name, shop: r.id, shopName: r.name, n: p.n, qty: p.qty, sum: p.sum });

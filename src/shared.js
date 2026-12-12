@@ -65,6 +65,12 @@ const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const nf=new Intl.NumberFormat('ru-RU');
 const num=v=>nf.format(Math.round(Number(v)||0));
+/* Вес и объём: у товаров на вес (кг, л) в продаже на месте количество может быть дробным, до сотых (9,87 кг). Деньги и остатки считаем
+   через эти помощники, чтобы не копилась погрешность чисел с запятой (0,1 + 0,2) и сумма строки всегда была целым сумом. */
+const r2=v=>Math.round((Number(v)||0)*100)/100;
+const nfq=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const numQ=v=>nfq.format(r2(v));
+const lineSum=(price,qty)=>Math.round((Number(price)||0)*Math.round((Number(qty)||0)*100)/100);
 const money=v=>num(v)+' '+L('сум','soʻm');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -154,9 +160,12 @@ const packWord=k=>k==='box'?L('коробка','quti'):L('блок','blok');
 const qtyKind=p=>{const a=Number(p&&p.amount),u=p&&p.unit;return a===1&&(u==='kg'||u==='l')?u:'pc'};
 const pcsWord=p=>{const k=qtyKind(p);return k==='pc'?L('шт','dona'):L(UNITS[k].ru,UNITS[k].uz)};
 /* «10 кг» у товара на вес и просто «10» у остальных: количество в строке заказа и на кнопках упаковок */
-const qtyStr=(p,n)=>qtyKind(p)==='pc'?String(n):n+' '+pcsWord(p);
+const qtyN=n=>Number.isInteger(n)?String(n):numQ(n);
+const qtyStr=(p,n)=>qtyKind(p)==='pc'?String(n):(typeof n==='number'?qtyN(n):n)+' '+pcsWord(p);
+/* товар на вес (кг, л): только у него в продаже на месте бывает дробное количество */
+const isWt=p=>qtyKind(p)!=='pc';
 /* то же для узбекских фраз «осталось 8 ta» → «8 kg» у товара на вес */
-const qtyTa=(p,n)=>qtyKind(p)==='pc'?n+' ta':n+' '+pcsWord(p);
+const qtyTa=(p,n)=>qtyKind(p)==='pc'?n+' ta':(typeof n==='number'?qtyN(n):n)+' '+pcsWord(p);
 /* «от 10 кг» / «10 kg dan» (у штучных «от 10 шт» / «10 donadan») */
 const qtyFrom=(p,n)=>L('от '+n+' '+pcsWord(p),qtyKind(p)==='pc'?n+' donadan':n+' '+pcsWord(p)+' dan');
 /* «Продаётся только упаковками»: у товара поле only = 'box' | 'blk' (продавец выбирает одну). Работает, только если такая упаковка у товара есть (≥ 2 шт). */
@@ -201,7 +210,7 @@ function packText(p,qty){
 
 /* Остаток товара s = {q: на складе, r: отложено под заказы, low: порог «мало»}; нет записи — учёт не ведётся.
    Покупателям: av — сколько можно заказать (не больше cap, чтобы не раскрывать большие остатки), lw — товара мало, и число показываем в подписи «Мало (осталось N)». */
-const stkAvail=s=>s?Math.max(0,(Number(s.q)||0)-(Number(s.r)||0)):null;
+const stkAvail=s=>s?Math.max(0,r2((Number(s.q)||0)-(Number(s.r)||0))):null;
 function stkPublic(s,cap){
   if(!s)return undefined;
   const a=stkAvail(s),lw=a>0&&Number(s.low)>0&&a<=Number(s.low);

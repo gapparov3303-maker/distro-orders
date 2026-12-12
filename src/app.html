@@ -1508,7 +1508,8 @@ const soldOut=p=>p.on===false||p.av===0||!!p.ms||!!p.hid||(!!packOnly(p)&&typeof
 /* Что видит покупатель у недоступного товара (значок на фото, серая кнопка, повтор заказа). У продавца в строке товара остаётся «Нет в наличии»: это его рабочий статус */
 const soonTxt=()=>L('Скоро будет','Tez orada');
 /* Сколько штук можно положить в корзину: до 10 000, а у товаров с учётом — не больше доступного остатка. */
-const maxQty=p=>{const m=typeof p.av==='number'?Math.min(MAX_QTY,p.av):MAX_QTY,n=packStep(p);return n>1?Math.floor(m/n)*n:m};
+/* frac: продажа на месте, у товара на вес можно и дробный остаток (90,13 кг); в обычной корзине всегда целые штуки */
+const maxQty=(p,frac)=>{const m=typeof p.av==='number'?Math.min(MAX_QTY,p.av):MAX_QTY,n=packStep(p);return n>1?Math.floor(m/n)*n:frac&&isWt(p)?r2(m):Math.floor(m)};
 const capOf=id=>{const p=S.prod.items.find(x=>x.id===id);return p?maxQty(p):MAX_QTY};
 /* Убирает из корзины то, чего больше нет в каталоге или что закончилось, и уменьшает количество до остатка. Возвращает, сколько позиций изменено. */
 function pruneCart(){
@@ -2167,7 +2168,7 @@ const tgLink=o=>{
 const NEXT_LIVE=['new','accepted','ready'];
 const nfKg=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const kgTxt=k=>nfKg.format(Number(k)||0)+' '+L('кг','kg');
-function itemRow(it){const pk=packText(it,it.qty);return '<span>'+esc(nm(it))+(weightLabel(it)?' ('+esc(weightLabel(it))+')':'')+' × '+esc(qtyStr(it,it.qty))+(pk?' ('+esc(pk)+')':'')+'</span><span>'+(it.bp>it.price?'<s class="olds">'+money(it.bp*it.qty)+'</s> ':'')+money(it.price*it.qty)+'</span>'}
+function itemRow(it){const pk=packText(it,it.qty);return '<span>'+esc(nm(it))+(weightLabel(it)?' ('+esc(weightLabel(it))+')':'')+' × '+esc(qtyStr(it,it.qty))+(pk?' ('+esc(pk)+')':'')+'</span><span>'+(it.bp>it.price?'<s class="olds">'+money(lineSum(it.bp,it.qty))+'</s> ':'')+money(lineSum(it.price,it.qty))+'</span>'}
 const discRow=(o,cls)=>o.disc>0?'<div class="'+cls+'"><span>'+L('Скидка '+o.dpct+'%','Chegirma '+o.dpct+'%')+'</span><span>−'+money(o.disc)+'</span></div>':'';
 function renderShopPlaced(){
   const o=S.shopPlaced.order,tg=tgLink(o),del=o.mode==='delivery',nw=noWhen(o);
@@ -3485,8 +3486,8 @@ function onsPrChk(p,q){
 }
 const onsPrice=(p,q)=>{const c=onsPrChk(p,q);return c.st==='ok'?c.price:unitPrice(p,q)};
 const onsPct=(base,v)=>String(Math.round((base-v)/base*1000)/10).replace('.',',')+'%';
-const onsSub=()=>onsLines().reduce((s,l)=>s+l.qty*onsPrice(l.p,l.qty),0);
-const onsMd=()=>onsLines().reduce((s,l)=>s+l.qty*(unitPrice(l.p,l.qty)-onsPrice(l.p,l.qty)),0);
+const onsSub=()=>onsLines().reduce((s,l)=>s+lineSum(onsPrice(l.p,l.qty),l.qty),0);
+const onsMd=()=>onsLines().reduce((s,l)=>s+lineSum(unitPrice(l.p,l.qty),l.qty)-lineSum(onsPrice(l.p,l.qty),l.qty),0);
 /* своя цена доставщика итоговая: скидка компании по сумме заказа на неё не накладывается (так же считает сервер) */
 const onsTotal=()=>{const s=onsSub();return onsMd()>0?s:s-orderDiscount(S.cfg,s).amount};
 const onsPrBad=()=>onsLines().find(l=>onsPrChk(l.p,l.qty).st==='bad');
@@ -3590,9 +3591,10 @@ async function onsSaveBuyer(){
 }
 /* ---- товары ---- */
 function onsSet(id,q){
-  const p=S.prod.items.find(x=>x.id===id),cap=p?maxQty(p):MAX_QTY,c=S.ons.cart;
-  q=Math.max(0,Math.floor(q)||0);
-  if(p&&q){const f=packFit(p,q);if(f!==q){q=f;if(f<=cap)toast(L('Только '+packOnlyWord(p)+': '+f+' '+pcsWord(p),'Faqat '+packOnlyWord(p)+': '+f+' '+pcsWord(p)))}}
+  const p=S.prod.items.find(x=>x.id===id),cap=p?maxQty(p,true):MAX_QTY,c=S.ons.cart;
+  /* товар на вес: вес до сотых (9,87 кг), меньше 10 г не бывает; остальные товары целыми штуками */
+  q=p&&isWt(p)?(Number.isFinite(q)&&q>=0.005?Math.max(0.01,r2(q)):0):Math.max(0,Math.floor(q)||0);
+  if(p&&q&&packStep(p)>1){const f=packFit(p,q);if(f!==q){q=f;if(f<=cap)toast(L('Только '+packOnlyWord(p)+': '+f+' '+pcsWord(p),'Faqat '+packOnlyWord(p)+': '+f+' '+pcsWord(p)))}}
   if(p&&q){const mq=minQty(p);if(mq&&q<mq){q=mq;toast(minText(p))}}
   if(q>cap){
     q=cap;
@@ -3620,7 +3622,7 @@ function onsPeHint(p,q){
   const c=onsPrChk(p,q),base=unitPrice(p,q),dm=onsDm();
   if(c.st==='none')return {t:L('Обычная цена '+money(base)+'. Можно снизить до '+money(onsFloor(p,q))+' (−'+dm+'%).','Odatiy narx '+money(base)+'. '+money(onsFloor(p,q))+' gacha tushirish mumkin (−'+dm+'%).'),c:''};
   if(c.st==='same')return {t:L('Это обычная цена: скидки нет.','Bu odatiy narx: chegirma yoʻq.'),c:''};
-  if(c.st==='ok')return {t:L('Скидка −'+money(base-c.price)+' за единицу (−'+onsPct(base,c.price)+'), по строке −'+money((base-c.price)*q)+'.','Birligiga chegirma −'+money(base-c.price)+' (−'+onsPct(base,c.price)+'), qator boʻyicha −'+money((base-c.price)*q)+'.'),c:'ok'};
+  if(c.st==='ok')return {t:L('Скидка −'+money(base-c.price)+' за единицу (−'+onsPct(base,c.price)+'), по строке −'+money(lineSum(base,q)-lineSum(c.price,q))+'.','Birligiga chegirma −'+money(base-c.price)+' (−'+onsPct(base,c.price)+'), qator boʻyicha −'+money(lineSum(base,q)-lineSum(c.price,q))+'.'),c:'ok'};
   return {t:c.why==='off'?L('Скидку вам продавец не разрешил. Сотрите цену.','Sotuvchi sizga chegirmaga ruxsat bermagan. Narxni oʻchiring.')
     :c.why==='high'?L('Выше обычной цены ('+money(base)+') нельзя.','Odatiy narxdan ('+money(base)+') yuqori boʻlmaydi.')
     :c.why==='low'?L('Ниже предела: не меньше '+money(c.floor)+' (−'+dm+'%).','Chegaradan past: '+money(c.floor)+' dan kam boʻlmasin (−'+dm+'%).')
@@ -3643,9 +3645,10 @@ function onsPbtn(p,q){
 }
 function onsRowHTML(p){
   const off=soldOut(p),q=S.ons.cart[p.id]||0,i=esc(p.id);
-  const cap=off?0:maxQty(p),st=packStep(p);
+  const cap=off?0:maxQty(p,true),st=packStep(p),wt=isWt(p);
   const ctl=off?'':'<div class="stepper sm"><button type="button" data-act="onsminus" data-id="'+i+'"'+(q?'':' disabled')+' aria-label="'+esc(L('Меньше','Kamroq'))+'">−</button>'
-    +'<input class="qty" type="number" inputmode="numeric" min="0" max="'+cap+'"'+(st>1?' step="'+st+'"':'')+' value="'+q+'" data-onsqty="'+i+'" aria-label="'+esc(L('Количество','Miqdori'))+'">'
+    +(wt?'<input class="qty" type="text" inputmode="decimal" autocomplete="off" value="'+esc(q?amountStr(q):'')+'" placeholder="0" data-onsqty="'+i+'" aria-label="'+esc(L('Вес','Ogʻirlik'))+'">'
+    :'<input class="qty" type="number" inputmode="numeric" min="0" max="'+cap+'"'+(st>1?' step="'+st+'"':'')+' value="'+q+'" data-onsqty="'+i+'" aria-label="'+esc(L('Количество','Miqdori'))+'">')
     +'<button type="button" data-act="onsplus" data-id="'+i+'"'+(q>=cap?' disabled':'')+' aria-label="'+esc(L('Больше','Koʻproq'))+'">＋</button></div>';
   const pb=q&&!off?onsPbtn(p,q):'';
   return '<div class="ons-row'+(off?' off':'')+'" id="onsr-'+i+'"><div class="fi"><b>'+esc(nm(p))+'</b><small>'+onsInfo(p,q)+'</small>'+pb+'</div>'+ctl
@@ -3710,7 +3713,7 @@ function onsRestTxt(){
 }
 function onsPayHTML(){
   const o=S.ons,p=o.pay,total=onsTotal(),dis=o.busy?' disabled':'';
-  const lines=onsLines().map(l=>nm(l.p)+' ×'+l.qty+(onsPrChk(l.p,l.qty).st==='ok'?' ('+money(onsPrice(l.p,l.qty))+')':'')).join(', ');
+  const lines=onsLines().map(l=>nm(l.p)+' ×'+qtyN(l.qty)+(onsPrChk(l.p,l.qty).st==='ok'?' ('+money(onsPrice(l.p,l.qty))+')':'')).join(', ');
   const ms=['cash','card','bank'].concat(S.courier.credit===false?[]:['credit']);
   return '<h3 class="dsub" style="margin-top:0">3. '+L('Оплата','Toʻlov')+'</h3>'
     +'<div class="card ons-sum"><b>'+esc(o.sel.name)+'</b><small>'+esc(lines)+'</small>'+(onsMd()>0?'<div class="ons-md"><span>'+L('Скидка','Chegirma')+'</span><b>−'+money(onsMd())+'</b></div>':'')+'<div class="ons-tot"><span>'+L('К оплате','Toʻlanadi')+'</span><b>'+money(total)+'</b></div></div>'
@@ -3807,8 +3810,8 @@ function onsInv(o,lg){
   let base=0;
   const rows=(o.items||[]).map((it,i)=>{
     const bp=Number(it.bp)>0?Number(it.bp):Number(it.price)||0,q=Number(it.qty)||0,k=qtyKind(it);
-    base+=bp*q;
-    return (i+1)+'. '+(k==='pc'?onsTitle(it,lg):uz?it.uz||it.name:it.name)+'\n    '+q+' '+(k==='pc'?T('шт','dona'):UNITS[k][lg])+' × '+num(bp)+' = '+sum(bp*q);
+    base+=lineSum(bp,q);
+    return (i+1)+'. '+(k==='pc'?onsTitle(it,lg):uz?it.uz||it.name:it.name)+'\n    '+(k==='pc'?q:amountStr(q))+' '+(k==='pc'?T('шт','dona'):UNITS[k][lg])+' × '+num(bp)+' = '+sum(lineSum(bp,q));
   });
   const nmM=m=>(PAYN[m]?PAYN[m][uz?1:0]:m).toLowerCase(),rest=Math.max(0,total-(Number(p.paid)||0));
   const pay=p.m==='credit'
@@ -4801,7 +4804,7 @@ const pkSmall=(p,n)=>{const t=packText(p,n);return t?'<small class="pk">'+esc(t)
 function stockHeadHTML(p){
   const id=esc(p.id),s=S.stk[p.id],st=stState(p),w=weightLabel(p),cat=S.prod.cats.find(c=>c.id===p.cat);
   const pill='<span class="st '+({none:'mute',out:'bad',low:'warn',ok:'ok'})[st]+'">'+stName(st)+'</span>';
-  const free=s?'<span class="sfr">'+L('доступно ','mavjud ')+'<b>'+esc(qtyStr(p,num(stkAvail(s))))+'</b></span>':'';
+  const free=s?'<span class="sfr">'+L('доступно ','mavjud ')+'<b>'+esc(qtyStr(p,numQ(stkAvail(s))))+'</b></span>':'';
   return '<button type="button" class="sh" data-act="stog" data-id="'+id+'" aria-expanded="'+!!S.sopen[p.id]+'" aria-controls="sk-'+id+'"><span class="sn"><b>'+esc(p.name)+'</b><small>'+(w?esc(w):'')+(w&&cat?' · ':'')+(cat?esc(nm(cat)):'')+'</small></span><span class="sst">'+pill+free+'</span><span class="lchev">'+ICO.chev+'</span></button>';
 }
 function stockRowHTML(p){
@@ -4812,7 +4815,7 @@ function stockRowHTML(p){
   const body=!s
     ?'<div class="sact'+(packSize(p,'blk')||packSize(p,'box')?' haspk':'')+'">'+numIn('sn',L('Сколько на складе','Omborda qancha'),L('Сколько сейчас на складе','Hozir omborda qancha'),'')+stockUnitSel(p)
       +'<button type="button" class="btn sm" data-act="sstart" data-id="'+id+'"'+dis+'>'+L('Начать учёт','Hisobni boshlash')+'</button></div>'+lowIn
-    :'<div class="snum"><div><small>'+L('На складе','Omborda')+'</small><b>'+esc(qtyStr(p,num(s.q)))+'</b>'+pkSmall(p,s.q)+'</div><div><small>'+L('В заказах','Buyurtmalarda')+'</small><b>'+esc(qtyStr(p,num(s.r)))+'</b>'+pkSmall(p,s.r)+'</div><div class="fr '+stState(p)+'"><small>'+L('Доступно','Mavjud')+'</small><b>'+esc(qtyStr(p,num(stkAvail(s))))+'</b>'+pkSmall(p,stkAvail(s))+'</div></div>'
+    :'<div class="snum"><div><small>'+L('На складе','Omborda')+'</small><b>'+esc(qtyStr(p,numQ(s.q)))+'</b>'+pkSmall(p,s.q)+'</div><div><small>'+L('В заказах','Buyurtmalarda')+'</small><b>'+esc(qtyStr(p,numQ(s.r)))+'</b>'+pkSmall(p,s.r)+'</div><div class="fr '+stState(p)+'"><small>'+L('Доступно','Mavjud')+'</small><b>'+esc(qtyStr(p,numQ(stkAvail(s))))+'</b>'+pkSmall(p,stkAvail(s))+'</div></div>'
       +'<div class="sact'+(packSize(p,'blk')||packSize(p,'box')?' haspk':'')+'">'+numIn('sn',L('Количество','Miqdori'),L('Количество','Miqdori'),'')+stockUnitSel(p)
       +'<button type="button" class="btn sm" data-act="sin" data-id="'+id+'"'+dis+'>'+L('+ Приход','+ Kirim')+'</button>'
       +'<button type="button" class="btn ghost sm" data-act="sset" data-id="'+id+'"'+dis+'>'+L('Задать остаток','Qoldiqni belgilash')+'</button></div>'
@@ -4832,7 +4835,7 @@ function jrHTML(){
   if(!S.jr.length)return '<div class="unit" style="padding:8px 0">'+L('Записей пока нет.','Hozircha yozuv yoʻq.')+'</div>';
   return S.jr.slice(0,60).map(x=>{
     const k=JR_KIND[x.kind]||['',''],d=Number(x.d)||0,pj=S.prod.items.find(y=>y.id===x.id),qs=n=>esc(qtyStr(pj,n));
-    const dd=x.kind==='off'?'—<small>'+L('было ','boʻlgan ')+qs(num(x.q))+'</small>':(d>0?'+'+qs(num(d)):d<0?'−'+qs(num(-d)):'0')+'<small>'+L('стало ','boʻldi ')+qs(num(x.q))+'</small>';
+    const dd=x.kind==='off'?'—<small>'+L('было ','boʻlgan ')+qs(numQ(x.q))+'</small>':(d>0?'+'+qs(numQ(d)):d<0?'−'+qs(numQ(-d)):'0')+'<small>'+L('стало ','boʻldi ')+qs(numQ(x.q))+'</small>';
     return '<div class="jrow"><div class="jn"><b>'+esc(x.name)+'</b><small>'+esc(L(k[0],k[1]))+(x.ref?' '+esc(x.ref):'')+' · '+esc(jrDate(x.t))+(x.by?' · '+esc(x.by):'')+'</small></div><div class="jd'+(x.kind!=='off'&&d>0?' plus':x.kind!=='off'&&d<0?' minus':'')+'">'+dd+'</div></div>';
   }).join('');
 }
@@ -5041,7 +5044,7 @@ function repHTML(){
   h+='<div class="card"><h3>'+(r.days<=30?L('Выручка по дням','Kunlar boʻyicha tushum'):r.days<=90?L('Выручка по неделям','Haftalar boʻyicha tushum'):L('Выручка по месяцам','Oylar boʻyicha tushum'))+'</h3>'+chartHTML(r)+'</div>';
   const pr=R.allP?r.prods:r.prods.slice(0,8);
   h+='<div class="card"><h3>'+L('Ходовые товары','Ommabop mahsulotlar')+'</h3><div class="unit">'+L('По выручке за период.','Davr tushumi boʻyicha.')+'</div>'
-    +rankHTML(pr.map(x=>{const p=S.prod.items.find(y=>y.id===x.id),pk=p?packText(p,x.qty):'',w=p?weightLabel(p):'';return {t:p?nm(p):x.name,s:(w?w+' · ':'')+L('продано ','sotildi ')+num(x.qty)+' '+pcsWord(p)+(pk?' ('+pk+')':''),v:x.sum}}))
+    +rankHTML(pr.map(x=>{const p=S.prod.items.find(y=>y.id===x.id),pk=p?packText(p,x.qty):'',w=p?weightLabel(p):'';return {t:p?nm(p):x.name,s:(w?w+' · ':'')+L('продано ','sotildi ')+numQ(x.qty)+' '+pcsWord(p)+(pk?' ('+pk+')':''),v:x.sum}}))
     +(r.prods.length>8?'<button type="button" class="btn ghost sm" data-act="rall">'+(R.allP?L('Свернуть','Yigʻish'):L('Показать все ('+r.prods.length+')','Hammasini koʻrsatish ('+r.prods.length+')'))+'</button>':'')+'</div>';
   if(r.cl.length)h+='<div class="card"><h3>'+L('Лучшие покупатели','Eng yaxshi xaridorlar')+'</h3><div class="unit">'+L('По сумме заказов за период.','Davrdagi buyurtmalar summasi boʻyicha.')+'</div>'
     +rankHTML(r.cl.map(c=>({t:(c.name||L('Без имени','Nomsiz'))+(c.org?' · '+c.org:''),s:ordTxt(c.n),v:c.sum})))+'</div>';
@@ -5169,10 +5172,10 @@ function anListHTML(d){
   let rows,total;
   if(A.tab==='cats'){
     const all=d.cats.reduce((s,c)=>s+c.sum,0)||1;
-    rows=anSort(d.cats).map(c=>({t:anCatName(c),s:L('заказов: '+anN(d,c.n)+' · продано '+num(c.qty)+' '+pc+' · доля '+Math.round(c.sum/all*100)+'%','buyurtma: '+anN(d,c.n)+' · sotildi '+num(c.qty)+' '+pc+' · ulushi '+Math.round(c.sum/all*100)+'%'),v:c.sum}));
+    rows=anSort(d.cats).map(c=>({t:anCatName(c),s:L('заказов: '+anN(d,c.n)+' · продано '+numQ(c.qty)+' '+pc+' · доля '+Math.round(c.sum/all*100)+'%','buyurtma: '+anN(d,c.n)+' · sotildi '+numQ(c.qty)+' '+pc+' · ulushi '+Math.round(c.sum/all*100)+'%'),v:c.sum}));
     total=rows.length;
   }else if(A.tab==='prods'){
-    rows=anSort(d.prods).map(p=>({t:p.name,s:(one?'':p.shopName+' · ')+L('заказов: '+anN(d,p.n)+' · продано '+num(p.qty)+' '+pc,'buyurtma: '+anN(d,p.n)+' · sotildi '+num(p.qty)+' '+pc),v:p.sum}));
+    rows=anSort(d.prods).map(p=>({t:p.name,s:(one?'':p.shopName+' · ')+L('заказов: '+anN(d,p.n)+' · продано '+numQ(p.qty)+' '+pc,'buyurtma: '+anN(d,p.n)+' · sotildi '+numQ(p.qty)+' '+pc),v:p.sum}));
     total=d.nprods;
   }else{
     rows=anSort(d.stores).map(x=>({t:x.name||L('Без имени','Nomsiz'),s:L('заказов: '+num(x.n)+(one?'':' · продавцов: '+x.nd)+' · последний: '+fDay(x.last),'buyurtma: '+num(x.n)+(one?'':' · sotuvchilar: '+x.nd)+' · oxirgisi: '+fDay(x.last)),v:x.sum}));
@@ -6268,6 +6271,7 @@ const ABOUT_ROLES=[
  {h:['Продажа на месте','Joyida sotuv'],li:[
   ['Это для тех, кто и возит заказы, и сам ходит по точкам (вы доставщик и агент). На вкладке «Сегодня» есть карточка «Продажа на месте». Каталог берётся у той компании, где вы доставщик; если компаний несколько, меняйте её кнопкой «Сменить».','Bu ham buyurtma yetkazadigan, ham nuqtalarni oʻzi aylanadiganlar uchun (siz yetkazuvchi ham, agent ham). «Bugun» sahifasida «Joyida sotuv» kartochkasi bor. Katalog siz yetkazuvchi boʻlgan kompaniyadan olinadi; kompaniya bir nechta boʻlsa, uni «Almashtirish» tugmasi bilan almashtiring.'],
   ['Шаг 1: найдите покупателя в базе по названию или телефону. Нет в списке? Нажмите «Новый покупатель»: приложение не даст добавить его дважды. Шаг 2: выберите товары. Шаг 3: отметьте, как заплатил покупатель: наличные, карта, перечисление или в долг. Если приняли меньше суммы, остаток запишется в долг.','1-qadam: xaridorni bazadan nomi yoki telefoni boʻyicha toping. Roʻyxatda yoʻqmi? «Yangi xaridor»ni bosing: ilova uni ikki marta qoʻshishga yoʻl qoʻymaydi. 2-qadam: mahsulotlarni tanlang. 3-qadam: xaridor qanday toʻlaganini belgilang: naqd, karta, pul oʻtkazish yoki qarzga. Summadan kam olsangiz, qolgani qarzga yoziladi.'],
+  ['Товар на вес (кг, л): вес можно вписать с точностью до 10 г, например 9,87 (точка или запятая). Сумма строки округляется до целого сума, а остаток на складе уменьшается ровно на этот вес. Остальные товары по-прежнему продаются целыми штуками.','Ogʻirlik boʻyicha (kg, l) sotiladigan mahsulotda ogʻirlikni 10 g aniqlikda yozish mumkin, masalan 9,87 (nuqta yoki vergul). Qator summasi butun soʻmgacha yaxlitlanadi, ombor qoldigʻi esa aynan shu ogʻirlikka kamayadi. Boshqa mahsulotlar avvalgidek butun donalarda sotiladi.'],
   ['Заказ сразу получает статус «Выдан». Наличные идут в вашу кассу, их нужно сдать продавцу; карта и перечисление в кассу не попадают, их проверяет продавец. Если вы превысили лимит наличных или просрочили сдачу денег, продажа не оформится: сначала сдайте деньги.','Buyurtma darhol «Topshirildi» holatini oladi. Naqd pul kassangizga tushadi, uni sotuvchiga topshirish kerak; karta va pul oʻtkazish kassaga tushmaydi, ularni sotuvchi tekshiradi. Naqd pul chegarasidan oshgan yoki pulni topshirish muddatini oʻtkazgan boʻlsangiz, sotuv rasmiylashmaydi: avval pulni topshiring.'],
   ['Потом нажмите «Отправить покупателю»: в Telegram откроется выбор контакта с готовой накладной на русском и узбекском (покупатель, товары, цены, итог, оплата) и вашей личной ссылкой в самом низу. Сообщение уходит от вас, поэтому его получит и тот, кто ещё не заходил в Sarbon. Когда он откроет приложение и укажет телефон, продажа появится в его заказах и долгах.','Soʻng «Xaridorga yuborish»ni bosing: Telegramda kontakt tanlash oynasi tayyor nakladnoy (rus va oʻzbek tilida: xaridor, mahsulotlar, narxlar, jami, toʻlov) va eng pastda shaxsiy havolangiz bilan ochiladi. Xabar sizning nomingizdan ketadi, shuning uchun Sarbonga hali kirmagan xaridor ham uni oladi. U ilovani ochib telefon raqamini kiritgach, sotuv uning buyurtmalari va qarzlarida koʻrinadi.'],
   ['Скидка на товар. Если продавец включил вам скидку (в «Доставщики» у вас стоит «Скидка: до N%»), на шаге «Товары» под выбранным товаром есть кнопка «Своя цена». Впишите цену за единицу, о которой договорились: приложение покажет скидку в сумах и процентах. Выше обычной цены и ниже предела нельзя. Если кнопки нет, скидка вам не разрешена.','Tovarga chegirma. Sotuvchi sizga chegirmani yoqqan boʻlsa («Yetkazuvchilar»da sizda «Chegirma: N% gacha» turadi), «Mahsulotlar» qadamida tanlangan mahsulot ostida «Oʻz narxim» tugmasi bor. Kelishilgan birlik narxini yozing: ilova chegirmani soʻm va foizda koʻrsatadi. Odatiy narxdan yuqori va chegaradan past boʻlmaydi. Tugma boʻlmasa, chegirma sizga ruxsat etilmagan.'],
@@ -9171,7 +9175,7 @@ document.addEventListener('change',e=>{
   else if(t&&t.dataset&&t.dataset.cf==='blocked'){if(S.base.cf)S.base.cf.blocked=!!t.checked}
   else if(t&&t.dataset&&t.dataset.reg!==undefined)setRegion(t.value);
   else if(t&&t.dataset&&t.dataset.qty!==undefined)qtyDone(t);
-  else if(t&&t.dataset&&t.dataset.onsqty!==undefined){const id=t.dataset.onsqty;onsSet(id,Number(t.value));onsRowPaint(id);onsBarPaint()}
+  else if(t&&t.dataset&&t.dataset.onsqty!==undefined){const id=t.dataset.onsqty;onsSet(id,Number(String(t.value).replace(/\s/g,'').replace(',','.')));onsRowPaint(id);onsBarPaint()}
   else if(t&&t.dataset&&t.dataset.sl!==undefined){
     /* порог «мало» у товара, по которому уже ведётся учёт, сохраняется сразу */
     const id=t.dataset.sl,s=S.stk[id];
