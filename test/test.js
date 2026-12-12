@@ -14612,7 +14612,8 @@ const callRec = (rec, over) => Object.assign({ bid: rec.id, d: callIso(0), note:
 await t('новые заказы: запись, правка и удаление — список у доставщика и у продавца; склад, касса, долги и отчёты ничего не знают', async () => {
   const { sid, rec } = await wtWorld();
   await dwarm(sid, rec);
-  const snap = dsnap(sid), before = await snap();
+  const snap = dsnap(sid);
+  let before = await snap();
   // запись: товары и количества сохраняются, покупатель берётся из базы, сам товар не откладывается
   const r = await callPost(sid, callRec(rec, { lines: [{ id: 'p1', qty: 2 }, { id: 'w1', qty: 9.87 }] }));
   assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
@@ -14634,6 +14635,15 @@ await t('новые заказы: запись, правка и удаление
   // продавец видит запись с именем доставщика; не-продавец не видит
   const sa = await jsonOf(await callS(sid, 'GET', '/api/admin/calls', { init: iD() }));
   assert.deepEqual(sa.calls.map(x => [x.id, x.cn, x.nm, x.d]), [[c.id, 'Рустам', 'Ромашка', callIso(2)]]);
+  // у второго доставщика своя запись: продавец видит обе, по дням, с именем каждого; доставщик видит только свою
+  const cid2 = await hire(DRV2, 'Азиз', sid);
+  before = await snap();   // второй доставщик — новая запись кассы, дальше сравниваем уже с ней
+  await shopSt(sid).put('ca:' + cid2, [{ id: 'qazizaz1', bid: 'x', nm: 'Фиалка', ph: '+998 90 222 33 44', ad: '', d: callIso(1), note: '', at: new Date().toISOString(), lines: [{ id: 'p1', q: 1 }] }]);
+  const sa2 = await jsonOf(await callS(sid, 'GET', '/api/admin/calls', { init: iD() }));
+  assert.deepEqual(sa2.calls.map(x => [x.id, x.cn, x.d]), [['qazizaz1', 'Азиз', callIso(1)], [c.id, 'Рустам', callIso(2)]], 'записи обоих доставщиков, по дням');
+  assert.deepEqual((await callGet(sid, iR2())).calls.map(x => x.id), ['qazizaz1'], 'Азиз видит только свою запись');
+  assert.deepEqual((await callGet(sid)).calls.map(x => x.id), [c.id], 'Рустам видит только свою запись');
+  await shopSt(sid).put('ca:' + cid2, []);
   assert.equal((await callS(sid, 'GET', '/api/admin/calls', { init: iR() })).status, 403, 'доставщик не продавец');
   assert.equal((await callS(sid, 'POST', '/api/admin/calls', { init: iD(), body: {} })).status, 404, 'продавец только читает: записать или удалить через его маршрут нельзя');
   // удаление: список пустеет, повторное удаление — 404 с актуальным списком
@@ -14852,8 +14862,9 @@ await t('новые заказы: экран — четвёртая вкладк
   assert.ok(/a==='crcnew'/.test(html) && /a==='crcedit'/.test(html) && /a==='crcsell'/.test(html) && /a==='crcdel'/.test(html) && /a==='crcsave'/.test(html) && /a==='crcdate'/.test(html), 'кнопки подключены');
   assert.ok(/\['calls',L\('Новые заказы','Yangi buyurtmalar'\),S\.sca\.list\.length\]/.test(html) && /S\.sellerTab==='calls'\)b\.innerHTML=sellerCallsHTML\(\)/.test(html) && /\/api\/admin\/calls/.test(html), 'вкладка у продавца');
   assert.ok(/\.\.\.\(o\.pre\?\{pre:o\.pre\}:\{\}\)/.test(html) && /e==='pre_gone'/.test(html), 'продажа по записи отправляет pre и понимает отказ');
+  assert.ok(html.includes("{h:['Новые заказы','Yangi buyurtmalar'],li:[") && html.includes('вкладка «Новые заказы», кнопка «＋ Новый заказ»') && html.includes('«Yangi buyurtmalar» boʻlimi, «＋ Yangi buyurtma» tugmasi') && html.includes('Запись ничего не откладывает') && html.includes('Yozuv hech narsani ajratib qoʻymaydi'), '«О нас»: раздел про новые заказы на двух языках');
   assert.ok(/if\(\(o\.pre\|\|o\.edit\)&&o\.step==='goods'\)\{onsClose\(\);return\}/.test(html), '«Назад» из правки и из продажи по записи закрывает форму, на выбор покупателя не уходит');
-  assert.ok(/function crcDel\(id\)\{[\s\S]*?askConfirm\(/.test(html), 'удаление записи с вопросом');
+  assert.ok(/askConfirm\(L\('Удалить запись[^\n]*async\(\)=>\{[\s\S]*\/api\/courier\/calls\/del/.test(cut('function crcDel(id){', 'function crcDiscMsg')), 'удаление записи с вопросом, запрос на удаление внутри ответа «да»');
   assert.ok(/async function crcSave\(\)\{[\s\S]*?onsPrBad\(\)[\s\S]*?api\('POST','\/api\/courier\/calls',body\)/.test(html), 'перед записью проверяется цена');
   assert.ok(/if\(o\.pre\)\{S\.cr\.calls=S\.cr\.calls\.filter\(x=>x\.id!==o\.pre\);loadCrCalls\(\)\}/.test(html), 'после продажи запись сразу пропадает из списка');
   // чистые функции экрана
