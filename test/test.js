@@ -7,6 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+// настоящая функция trashBtn и её зависимость ICO.del из приложения — для тестов, которые собирают куски исходника по отдельности
+const TRASH_FN = (fs.readFileSync(path.join(root, 'src/app.html'), 'utf8').match(/\nconst trashBtn=[^\n]*\n/) || [''])[0];
+const TRASH_ICO = "const ICO={del:'<svg class=\"i-del\"></svg>'};\n";
 const mod = await import(path.join(root, 'dist/worker.js'));
 
 // общий код (время, статусы, тексты) берём из исходника, чтобы сверять сервер с независимым «эталоном»
@@ -6964,7 +6967,7 @@ await t('каталог: товары сворачиваются, всё свё�
   assert.ok(!/pdel/.test(row + sum), 'в свёрнутой строке нет удаления');
   assert.ok(row.indexOf('pmvHTML(p)') > 0 && row.indexOf('pmvHTML(p)') < row.indexOf("(open?'<div class=\"pfbody\""), '▲▼ стоят в строке, до формы: видны и у свёрнутого товара');
   assert.ok(/class="phead"/.test(row) && row.indexOf('</button>') > 0 && row.indexOf('</button>') < row.indexOf('pmvHTML(p)'), 'стрелки стоят рядом с кнопкой-заголовком, а не внутри неё (кнопка в кнопке недопустима)');
-  assert.ok(!/pmove/.test(body) && /data-act="pdel"/.test(body) && /data-act="pfold"/.test(body), 'в раскрытой карточке остались удаление и «Свернуть», а ▲▼ внизу убраны');
+  assert.ok(!/pmove/.test(body) && /trashBtn\('pdel'|pdelAsk\(/.test(body) && /data-act="pfold"/.test(body), 'в раскрытой карточке остались удаление и «Свернуть», а ▲▼ внизу убраны');
   // поведение на заглушках: в открытой категории ▲ у первого и ▼ у последнего серые, «На проверке» и другая категория в счёт не идут
   const inMod = p => p.ms === 'wait' || p.ms === 'ret';
   const mk = S0 => new Function('S', 'L', 'esc', 'inModGroup', fn('visProd') + '\n' + fn('pmvHTML') + '\nreturn pmvHTML;')(S0, (ru, uz) => ru, v => String(v), inMod);
@@ -7219,8 +7222,8 @@ await t('«Товары» в два уровня: сначала только к
   const inMod = p => p.ms === 'wait' || p.ms === 'ret';
   const draw = (S0, o = {}) => {
     const env = { S: S0, L: (ru, uz) => (o.uz ? uz : ru), esc, nm: x => (!x ? '' : (o.uz && x.uz ? x.uz : x.name)), inModGroup: inMod, impCardHTML: () => '[ПРАЙС]', modBanInner: () => '[БАННЕР]',
-      modCard: p => '<mcard ' + p.id + '>', prodRow: p => '<prow ' + p.id + '>', bkLink: (act, txt) => '<back ' + act + ' ' + txt + '>' };
-    return new Function(...Object.keys(env), cst('plTovar') + cst('catCount') + cst('catCountTxt') + fn('visProd') + fn('prodListHTML') + fn('prodCatHTML') + fn('prodHTML') + '\nreturn prodHTML;')(...Object.values(env))();
+      modCard: p => '<mcard ' + p.id + '>', prodRow: p => '<prow ' + p.id + '>', bkLink: (act, txt) => '<back ' + act + ' ' + txt + '>', ICO: { del: '<svg/>' } };
+    return new Function(...Object.keys(env), TRASH_FN + cst('plTovar') + cst('catCount') + cst('catCountTxt') + fn('visProd') + fn('prodListHTML') + fn('prodCatHTML') + fn('prodHTML') + '\nreturn prodHTML;')(...Object.values(env))();
   };
   const mkS = pcat => ({ pcat, prod: { cats: [{ id: 'c1', name: 'Консервы', uz: 'Konservalar' }, { id: 'c2', name: 'Напитки', uz: '' }, { id: 'c3', name: 'Пустая', uz: 'Boʻsh' }],
     items: [{ id: 'a', cat: 'c1' }, { id: 'w', cat: 'c1', ms: 'wait' }, { id: 'b', cat: 'c1' }, { id: 'd', cat: 'c2' }] } });
@@ -7380,7 +7383,7 @@ await t('подсказки под полями: в каждой форме пр
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 6000); };
   // сколько подсказок минимум должно быть в каждой форме (по числу полей)
-  const need = { formHTML: 6, terrFieldHTML: 1, regionFieldHTML: 1, renderProfile: 4, settingsHTML: 6, payBlockHTML: 2, crPickHTML: 1, voidFormHTML: 1, resFormHTML: 1, debtorHTML: 2, hdVoidForm: 1, hdResForm: 1, couriersHTML: 1, dvCardHTML: 2, stockRowHTML: 1, clientSheetHTML: 2, baseFormHTML: 10, ownAddHTML: 2, cmShopHTML: 2, ownPctHTML: 1, commSellerHTML: 2, cmPayHTML: 1, commOwnerHTML: 1, ownPeopleHTML: 3, dispHandHTML: 1, dispCardHTML: 1 };
+  const need = { formHTML: 6, terrFieldHTML: 1, regionFieldHTML: 1, renderProfile: 4, settingsHTML: 6, payBlockHTML: 2, crPickHTML: 1, voidFormHTML: 1, resFormHTML: 1, debtorHTML: 2, hdVoidForm: 1, hdResForm: 1, dvAddHTML: 1, dvCardHTML: 2, stockRowHTML: 1, clientSheetHTML: 2, baseFormHTML: 10, ownAddHTML: 2, cmShopHTML: 2, ownPctHTML: 1, commSellerHTML: 2, cmPayHTML: 1, commOwnerHTML: 1, ownPeopleHTML: 3, dispHandHTML: 1, dispCardHTML: 1 };
   for (const [name, n] of Object.entries(need)) {
     const body = fn(name);
     const k = (body.match(/hintD\(/g) || []).length;
@@ -9547,7 +9550,7 @@ await t('разрешение отправки на экране: кнопка �
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const oc = html.slice(html.indexOf('function orderCard('), html.indexOf('function renderMine('));
   assert.ok(/shipBtn=m==='seller'&&o\.wh&&!o\.ship&&NEXT_LIVE\.includes\(o\.status\)/.test(oc), 'кнопка: свой заказ продавца, принят на складе, ещё не разрешён, не закрыт');
-  assert.ok(/m==='seller'\?\(shipOpen\?payBlockHTML\(o\):sellerActs\(o\)\+shipBtn\+unshipBtn\)/.test(oc), 'окно оплаты заменяет кнопки заказа');
+  assert.ok(/m==='seller'\?\(shipOpen\?payBlockHTML\(o\):sellerActs\(o\)\+shipBtn\+unshipBtn\+erBtn\)/.test(oc), 'окно оплаты заменяет кнопки заказа');
   assert.ok(/Разрешить отправку/.test(oc) && /Joʻnatishga ruxsat/.test(oc), 'надпись на двух языках');
   assert.ok(/o\.ship\?'<div class="note">✅/.test(oc), 'в карточке видно, что отправка разрешена');
   const pb = html.slice(html.indexOf('function payBlockHTML('), html.indexOf('function payRestTxt('));
@@ -10939,7 +10942,7 @@ await t('владелец: «Агенты» с кнопкой «＋ Добави
     { id: 'a3', name: 'Азиз', on: true, used: true, n: 1, terr: ['tZZ'], link: '' }
   ];
   const own = (extra, ag) => Object.assign({ ppl: { terr, agents: ag || agents }, pbusy: false, perr: '', aname: '', acode: '', aterr: [], agopen: {}, agOpen: false, amade: null }, extra);
-  const draw = (uz, part, extra, ag) => { const S = { own: own(extra, ag) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', src + '\nreturn ownPeopleHTML;')(S, (ru, u) => uz ? u : ru, esc, () => '', () => ({ title: '' }), x => x)(part); };
+  const draw = (uz, part, extra, ag) => { const S = { own: own(extra, ag) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', TRASH_ICO + TRASH_FN + src + '\nreturn ownPeopleHTML;')(S, (ru, u) => uz ? u : ru, esc, () => '', () => ({ title: '' }), x => x)(part); };
   const count = (h, re) => (h.match(re) || []).length;
   // список: один заголовок, у каждого агента строка территорий и «Изменить», галочек нет
   let h = draw(false, 'agents');
@@ -12104,7 +12107,7 @@ const ownLab = (html, st = {}, uz = false) => {
     bzList: () => [{ id: 'b1', name: 'Центральный', uz: 'Markaziy' }, { id: 'b2', name: 'Новый', uz: 'Yangi' }], bzOf: r => (r && r.bz) || '', bzName: b => b.name, bzOptsHTML: () => '<option>bz</option>',
     fmtPct: p => String(p).replace('.', ','), ownErr: x => String(x)
   };
-  const api = new Function(...Object.keys(env), src + '\nreturn {ownListHTML,ownPctHTML,ownAddHTML,ownCatSel,ownBzSel,ownAllLab};')(...Object.values(env));
+  const api = new Function(...Object.keys(env), TRASH_ICO + TRASH_FN + src + '\nreturn {ownListHTML,ownPctHTML,ownAddHTML,ownCatSel,ownBzSel,ownAllLab};')(...Object.values(env));
   return Object.assign(api, { S });
 };
 const shopRec = (id, o = {}) => Object.assign({ id, name: 'Компания ' + id, items: 3, sellers: 1, own: true, on: true, cat: '', bz: '', legal: '', link: 'https://t.me/x?start=' + id }, o);
@@ -12354,7 +12357,7 @@ await t('владелец: «Люди» (Все · Агенты · Склад) �
   assert.deepEqual(ru.ownSecs().find(g => g[0] === 'inbox')[2].map(x => x[0]), ['ap', 'disp', 'fb']);
   // экраны частей: «Районы и города» и «Служебное»
   const ppl = html.slice(html.indexOf('function ownPeopleHTML('), html.indexOf('async function ownTerrAdd('));
-  const draw = (part, extra, uz) => { const S = { own: Object.assign({ ppl: { total: 40, free: 5, terr: [{ id: 't1', name: 'Навои', n: 3 }], agents: [], wh: [], whrate: 500 }, pbusy: false, perr: '', tname: '', imp: null, wrate: null, wname: '', wcode: '', wbz: '', wmade: null, agopen: {}, agOpen: false, aterr: [], amade: null, aname: '', acode: '' }, extra) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', 'bzList', ppl + '\nreturn ownPeopleHTML;')(S, (a, b) => (uz ? b : a), escH, () => '', () => ({ title: '' }), x => x, () => [])(part); };
+  const draw = (part, extra, uz) => { const S = { own: Object.assign({ ppl: { total: 40, free: 5, terr: [{ id: 't1', name: 'Навои', n: 3 }], agents: [], wh: [], whrate: 500 }, pbusy: false, perr: '', tname: '', imp: null, wrate: null, wname: '', wcode: '', wbz: '', wmade: null, agopen: {}, agOpen: false, aterr: [], amade: null, aname: '', acode: '' }, extra) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', 'bzList', TRASH_ICO + TRASH_FN + ppl + '\nreturn ownPeopleHTML;')(S, (a, b) => (uz ? b : a), escH, () => '', () => ({ title: '' }), x => x, () => [])(part); };
   let h = draw('terr');
   assert.ok(/<h3>Районы и города<\/h3>/.test(h) && /data-act="terrsave"/.test(h) && /data-act="terradd"/.test(h) && /data-act="terrpreset"/.test(h), 'вкладка «Районы и города» работает как прежние «Территории»');
   assert.ok(!/<h3>Территории<\/h3>/.test(h));
@@ -12803,11 +12806,11 @@ await t('заказы продавца: карточка свёрнута до �
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('function orderCard('), i1 = html.indexOf('function renderMine(');
   assert.ok(i0 > 0 && i1 > i0, 'orderCard найдена');
-  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent'];
+  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn'];
   const make = (S, acts) => new Function(...names, html.slice(i0, i1) + '\nreturn {orderCard,ordSyncOpen};')(
     (id, d) => d + '|' + id, S, x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), (ru, uz) => ru,
     () => '<div class="thx">T</div>', o => '<span class="st">' + o.status + '</span>', () => 'вс, 13:00', () => false, () => '', it => it.name, () => '', x => x + ' сум', () => '', () => '', x => x, { chev: '<i c>', copy: '<i copy>', pin: '<i pin>' },
-    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false);
+    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '');
   const S0 = o => Object.assign({ did: 'd1', ox: {}, oo: {}, crs: [], pay: null }, o);
   const ord = o => Object.assign({ id: 'N-1', status: 'new', name: 'Шахло', org: 'Малика', phone: '+998900000000', mode: 'pickup', total: 100, items: [{ name: 'Рис' }] }, o);
   const prim = '<button type="button" class="btn sm" data-act="status">Принять</button>', ghost = '<button type="button" class="btn ghost sm" data-act="scancel">Отменить</button><button type="button" class="btn ghost sm" data-act="pick1">Лист</button>';
@@ -13718,7 +13721,7 @@ await t('скидка доставщика: расчёт на экране (пр
   assert.equal(mk(10).onsPct(82000, 73800), '10%');
   assert.equal(mk(10).onsPct(98000, 90000), '8,2%');
   // кнопки и запросы подключены
-  for (const a of ['onspe', 'onspreset', 'dvdm', 'dvdmgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
+  for (const a of ['onspe', 'onspreset', 'dvdmgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
   assert.ok(/data-act="onspe"/.test(html) && /data-act="onspreset"/.test(html) && /data-act="dvdmgo"/.test(html), 'кнопки рисуются');
   assert.ok(/c\.st==='ok'\?\{id:l\.p\.id,qty:l\.qty,price:c\.price\}:\{id:l\.p\.id,qty:l\.qty\}/.test(html), 'цена уходит на сервер только у строк со скидкой');
   assert.ok(/'\/api\/admin\/couriers\/'\+c\.id,\{dm:v\}/.test(html), 'продавец сохраняет предел');
@@ -14379,7 +14382,7 @@ await t('корзина: экран — вкладка только у влад�
   assert.ok(html.includes("isOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[]"), 'вкладка «Корзина» только у владельца');
   assert.ok(/sellerTab==='trash'\)b\.innerHTML=trashHTML\(\)/.test(html) && /if\(tab==='trash'\)\{S\.tr\.open='';loadTrash\(\)\}/.test(html));
   for (const a of ['tropen', 'trdel', 'trall', 'dvtrash']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'обработчик ' + a);
-  assert.ok(/d\.det\.rows\.length&&isOwner\(\)\?'<button[^>]*data-act="dvtrash"/.test(html), 'кнопка в истории доставщика только владельцу и только если есть записи');
+  assert.ok(/d\.det&&d\.det\.rows\.length&&isOwner\(\)\)fHist\+=dvRow\([^;]*trashBtn\('dvtrash'/.test(html), 'иконка-корзина в истории доставщика только владельцу и только если есть записи');
   assert.equal((html.match(/tr:newTr\(\)/g) || []).length, 2, 'состояние корзины создаётся и сбрасывается вместе с компанией');
   const i0 = html.indexOf('function newTr('), i1 = html.indexOf('/* ---------- сборочный лист и выгрузки', i0);
   assert.ok(i0 > 0 && i1 > i0);
@@ -14389,8 +14392,8 @@ await t('корзина: экран — вкладка только у влад�
     const calls = [], asked = [], toasts = [];
     const fake = { api: async (m, u, b) => { calls.push([m, u, b]); return fake.reply(m, u, b); }, reply: () => ({ ok: true, data: { ok: true, items: [], max: 500 } }) };
     const f = new Function('S', 'jrDate', 'fDay', 'PAYN', 'ICO', 'loadingHTML', 'crRowHTML', 'api', 'toast', 'askConfirm', 'paintSeller', 'loadCouriers',
-      shared + ';setLang(' + JSON.stringify(lang) + ');' + src + ';S.tr=newTr();return { trashHTML, trRowHTML, trSaleHTML, trCashHTML, trPurge, dvTrash, trOpen, loadTrash, newTr, trErr };')
-      (S, x => 'D(' + String(x).slice(0, 10) + ')', d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4), { cash: ['Наличные', 'Naqd'], credit: ['В долг', 'Qarzga'], card: ['Карта', 'Karta'] }, { chev: '<i>v</i>' }, () => '<div class="loading"></div>',
+      TRASH_FN + shared + ';setLang(' + JSON.stringify(lang) + ');' + src + ';S.tr=newTr();return { trashHTML, trRowHTML, trSaleHTML, trCashHTML, trPurge, dvTrash, trOpen, loadTrash, newTr, trErr };')
+      (S, x => 'D(' + String(x).slice(0, 10) + ')', d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4), { cash: ['Наличные', 'Naqd'], credit: ['В долг', 'Qarzga'], card: ['Карта', 'Karta'] }, { chev: '<i>v</i>', del: '<svg class="i-del"></svg>' }, () => '<div class="loading"></div>',
         r => '<i data-k="' + r.k + '" data-cf="' + (r.cf === undefined ? '-' : r.cf) + '"></i>', (m, u, b) => fake.api(m, u, b), x => toasts.push(x), (msg, cb) => { asked.push(msg); if (answer !== false) cb(); }, () => {}, async () => {});
     return Object.assign(f, { S, calls, asked, toasts, fake });
   };
@@ -14444,7 +14447,7 @@ await t('корзина: экран — вкладка только у влад�
   // узбекский: те же экраны без русских слов
   const uz = mkTr('uz'); uz.S.tr.ok = true; uz.S.tr.items = [cash, sale]; uz.S.tr.open = sale.id; uz.S.tr.det[sale.id] = saleDet;
   const hu = nb(uz.trashHTML());
-  assert.ok(/Oʻchirilganlarda: <b>2 \/ 500<\/b>/.test(hu) && /Hammasini tozalash/.test(hu) && /Butunlay oʻchirish/.test(hu) && /Xaridor/.test(hu) && /Dudlangan oyoq, 1 kg/.test(hu), hu);
+  assert.ok(/Oʻchirilganlarda: <b>2 \/ 500<\/b>/.test(hu) && /<span>Tozalash<\/span>/.test(hu) && /Butunlay oʻchirish/.test(hu) && /Xaridor/.test(hu) && /Dudlangan oyoq, 1 kg/.test(hu), hu);
   assert.ok(!/[А-Яа-я]/.test(hu.replace(/DUNYO market|Окорочка|Жасур|Гаппаров|Навои|ошибся|Z-H3SLQ/g, '')), 'в узбекском экране нет русских слов: ' + hu.replace(/<[^>]+>/g, ' '));
   const all = src.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(!/магазин|клиент|дистрибьютор/i.test(all), 'в тексте корзины нет запретных слов');
@@ -14461,13 +14464,13 @@ await t('отмена продажи: экран в приложении под�
     const doc = { getElementById: () => el, createElement: () => el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } };
     const L = (ru, uz) => (lang === 'uz' ? uz : ru);
     const f = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller',
-      src + '; return { svBtn, svOpen, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, () => {}, async () => ({ ok: false, data: {} }), () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+      TRASH_ICO + TRASH_FN + src + '; return { svBtn, svOpen, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, () => {}, async () => ({ ok: false, data: {} }), () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
     return Object.assign(f, { S, el });
   };
   const fsDone = { id: 'Z-1', fs: 1, status: 'done', mine: true, total: 650000, org: 'Рынок' };
   // кнопки: доставщику — только свой завершённый заказ «Продажи на месте»; обычная доставка и чужой заказ — без кнопки
   let f = mk('ru', false, false);
-  assert.match(f.svBtn(fsDone, 'courier'), /data-act="svopen"[^>]*data-id="Z-1"[^>]*data-via="courier"[^>]*>Удалить продажу</);
+  assert.match(f.svBtn(fsDone, 'courier'), /class="ibtn bad" data-act="svopen" data-id="Z-1" aria-label="Удалить продажу"[^>]*data-via="courier"[^>]*><svg/);
   assert.equal(f.svBtn({ ...fsDone, fs: 0 }, 'courier'), '', 'обычная доставка не трогается');
   assert.equal(f.svBtn({ ...fsDone, mine: false }, 'courier'), '', 'чужая продажа');
   assert.equal(f.svBtn({ ...fsDone, status: 'taken' }, 'courier'), '', 'не завершённая');
@@ -15074,7 +15077,7 @@ await t('новые заказы: экран — вторая вкладка, с
     const S2 = { courier: courier || { dm: 10 }, ons: { cart: cart || {}, pr: {}, pe: '', cn: [] }, prod: { items }, cfg: { shop: { discounts: [] } } };
     const toasts = [];
     const f = new Function('S', 'toast', 'apr', 'MAX_LINES', 'onsCan', 'onsRowPaint', 'onsBarPaint',
-      'const MAX_QTY = 10000;' + shared + ';setLang(' + JSON.stringify(lang) + ');' + code + '\nreturn { crcDayName, crcSum, crcGoods, crcCardHTML, crcGroups, crcFill, crcQty, crcAdd };')(S2, x => toasts.push(x), p => p.on !== false, 30, () => can !== false, () => {}, () => {});
+      TRASH_ICO + TRASH_FN + 'const MAX_QTY = 10000;' + shared + ';setLang(' + JSON.stringify(lang) + ');' + code + '\nreturn { crcDayName, crcSum, crcGoods, crcCardHTML, crcGroups, crcFill, crcQty, crcAdd };')(S2, x => toasts.push(x), p => p.on !== false, 30, () => can !== false, () => {}, () => {});
     return Object.assign(f, { S: S2, toasts });
   };
   const w1 = { id: 'w1', name: 'Окорочка', uz: 'Oyoq', amount: 1, unit: 'kg', price: 65000, tiers: [{ n: 10, price: 60000 }], av: 90.13 }, p4 = { id: 'p4', name: 'Макароны', uz: 'Makaron', amount: 400, unit: 'g', price: 7500, av: 50 };
@@ -15641,6 +15644,510 @@ await t('доставка «Итоги»: период, цифры, график
   assert.ok(/api\('GET',\(all\?'\/api\/admin\/dlv-stats':'\/api\/courier\/stats'\)\+'\?days='\+s\.days\+'&lim='\+s\.lim\)/.test(crHtml) && /if\(seq!==s\.seq\)return;/.test(crHtml), 'нужный адрес, а ответ на устаревший запрос отбрасывается');
   assert.ok(/a==='csmore'\)\{S\.cs\.lim=Math\.min\(300,S\.cs\.lim\+30\);loadCrStats\(\)\}/.test(crHtml));
   assert.ok(/\['dstat',L\('Итоги доставки','Yetkazish natijalari'\)\]/.test(crHtml) && /\{days:S\.cs\.days,scope:csScope\(\)\}/.test(crHtml), 'вкладка продавца и параметры выгрузки');
+});
+
+await t('«Доставщики»: сверху предупреждения, потом карточки блоками (Деньги · Условия · История · Доступ), свёрнутое «Добавить доставщика», пояснение внизу', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 6000); };
+  const cst = name => { const m = html.match(new RegExp('\\nconst ' + name + '=[^\\n]*\\n')); assert.ok(m, name); return m[0]; };
+  const card = html.slice(html.indexOf('function dvCardHTML('), html.indexOf('const dvErr='));
+  const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const money = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' сум';
+  const mk = (uz, over = {}, owner = true) => {
+    const S0 = { dv: Object.assign({ ok: true, list: [], name: '', phone: '', busy: false, open: null, mode: '', det: null, amount: '', blk: {}, add: false }, over) };
+    const env = { S: S0, L: (ru, u) => (uz ? u : ru), esc, money: n => money(n).replace('сум', uz ? 'soʻm' : 'сум'), jrDate: x => 'D' + x, loadingHTML: () => '<div class="loading"></div>', crRowHTML: r => '<crrow ' + r.n + '>', nvRowHTML: x => '<nv>', isOwner: () => owner, ICO: { del: '<svg/>' }, hintD: (a, b) => '<div class="hint">' + (uz ? b : a) + '</div>' };
+    const f = new Function(...Object.keys(env), cst('dlName') + fn('dvState') + fn('dvAddHTML') + fn('couriersHTML').split('\n/* Один сворачиваемый')[0] + fn('dvBlkHTML') + card + '\nreturn { couriersHTML, dvCardHTML, dvAddHTML };')(...Object.values(env));
+    return Object.assign(f, { S: S0 });
+  };
+  const c1 = { id: 'k1', name: 'Рустам', phone: '+998 90 111 22 33', joined: true, on: true, cash: 640000, lim: 2000000, dl: 1, dm: 10, credit: true, late: 2, hf: 0, hw: 0, nvn: 1, nva: 240000, cs: '2026-12-01T09:30:00' };
+  const c2 = { id: 'k2', name: 'Азиз', phone: '', joined: false, on: true, cash: 0, lim: 0, dl: 0, dm: 0, credit: false, late: 0, hf: 0, hw: 0, nvn: 0, nva: 0 };
+  // список: предупреждения → карточки → добавление → пояснение
+  const e = mk(false, { list: [c1, c2] });
+  const h = nb(e.couriersHTML());
+  const pos = k => h.indexOf(k);
+  assert.ok(pos('Наличные у доставщиков') >= 0 && pos('Не сдали деньги в срок: 1') > pos('Наличные у доставщиков') && pos('class="dlist"') > pos('Не сдали деньги в срок'), 'предупреждения идут первыми');
+  assert.ok(pos('class="dvc"') > pos('class="dlist"') && pos('data-act="dvaddt"') > h.lastIndexOf('class="dvc"') && pos('class="lead dvlead"') > pos('data-act="dvaddt"'), 'карточки, затем добавление, затем пояснение');
+  assert.ok(!/<p class="lead dvlead">[^]*<div class="dvc"/.test(h), 'пояснения сверху больше нет');
+  assert.ok(/data-act="dvaddt" aria-expanded="false"/.test(h) && /<div class="sbb" id="dv-addb" hidden>/.test(h), 'добавление свёрнуто, пока есть доставщики');
+  assert.ok(!/Доставщиков пока нет/.test(h));
+  // у каждого блока: заголовок + серая строка со значением, всё закрыто
+  const c1h = nb(e.dvCardHTML(c1));
+  const heads = [...c1h.matchAll(/class="dvbh" data-act="dvblk" data-id="k1" data-k="(\w+)" aria-expanded="(\w+)"[^>]*><span class="dvbt"><b>([^<]*)<\/b><small>([^<]*)<\/small>/g)].map(m => m.slice(1));
+  assert.deepEqual(heads, [['money', 'false', 'Деньги', 'лимит 2 000 000 сум · срок 1 дн.'], ['terms', 'false', 'Условия', 'скидка до 10% · долг разрешён'], ['hist', 'false', 'История', 'записи кассы доставщика'], ['access', 'false', 'Доступ', 'работает']]);
+  assert.equal((c1h.match(/<div class="dvbb" id="dvb-k1-\w+" hidden>/g) || []).length, 4, 'все четыре блока скрыты');
+  assert.ok(c1h.indexOf('data-act="dvhand"') < c1h.indexOf('class="dvblks"') && c1h.indexOf('data-act="dvnv"') < c1h.indexOf('class="dvblks"'), '«Принял деньги» и «Не сверено» стоят над блоками');
+  assert.ok(c1h.indexOf('просрочка') >= 0 && c1h.indexOf('Доставщик не сдал деньги в срок') < c1h.indexOf('class="dvblks"'), 'предупреждение о просрочке над блоками');
+  // старые кнопки-ряд ушли
+  assert.ok(!/data-act="(dvhist|dvdm)"/.test(c1h) && !/class="btn[^"]*"[^>]*data-act="dvdel"/.test(c1h), 'ни ряда кнопок, ни текстового «Удалить»');
+  // «Условия»: чипы скидки (текущий нажат) и переключатель долга
+  assert.ok(/data-act="dvdmgo" data-id="k1" data-v="10" aria-pressed="true"/.test(c1h) && /data-act="dvdmgo" data-id="k1" data-v="0" aria-pressed="false"/.test(c1h), 'чипы скидки с id');
+  assert.ok(/class="tgl" role="switch" aria-checked="true"[^>]*data-act="dvflag" data-id="k1" data-k="credit"/.test(c1h), 'переключатель долга включён');
+  assert.ok(/aria-checked="false"[^>]*data-act="dvflag" data-id="k1" data-k="credit"/.test(nb(e.dvCardHTML({ ...c1, credit: false }))), 'выключен');
+  // «Доступ»: корзина иконкой с подписью; «Отключить»/«Включить»
+  assert.ok(/<button type="button" class="ibtn bad" data-act="dvdel" data-id="k1" aria-label="Удалить доставщика" title="Удалить доставщика"><svg\/><\/button>/.test(c1h), 'удаление — красная иконка');
+  assert.ok(/data-act="dvflag" data-id="k1"[^>]*data-k="on">Отключить</.test(c1h) && /data-act="dvlink" data-id="k1"[^>]*>Новая ссылка</.test(c1h) && /dvbb[^>]*>[^]*Включить/.test(nb(e.dvCardHTML({ ...c1, on: false }))) === true);
+  // не вошедший: нет лимита и «Условий», сводка «ждёт входа», ссылка называется «Обновить ссылку»
+  const c2h = nb(e.dvCardHTML(c2));
+  assert.ok(!/data-k="terms"/.test(c2h) && !/data-act="dvlim"/.test(c2h) && !/data-act="dvflag"/.test(c2h), 'до входа нет условий, лимита и отключения');
+  assert.ok(!/<div class="pyrow"><\/div>/.test(c2h) && !/data-act="(dvhand|dvnv)"/.test(c2h), 'когда нечего принимать и сверять, пустого ряда кнопок нет');
+  assert.ok(/<small>срок в тот же день<\/small>/.test(c2h) && /<small>ждёт входа по ссылке<\/small>/.test(c2h) && /Обновить ссылку/.test(c2h));
+  // «Деньги»: открытая форма лимита держит блок раскрытым; «История» — только владелец видит корзину
+  const el = mk(false, { list: [c1], open: 'k1', mode: 'lim', amount: '2000000' });
+  const lh = nb(el.dvCardHTML(c1));
+  assert.ok(/data-k="money" aria-expanded="true"/.test(lh) && /id="dvb-k1-money">/.test(lh) && /id="dv-lim"/.test(lh) && /data-act="dvlimgo"/.test(lh), 'форма лимита внутри открытого блока «Деньги»');
+  const hd = { courier: c1, rows: [{ n: 7, k: 'cash' }], nv: [] };
+  const hh = nb(mk(false, { list: [c1], open: 'k1', mode: 'hist', det: hd }, true).dvCardHTML(c1));
+  assert.ok(/data-k="hist" aria-expanded="true"/.test(hh) && /<crrow 7>/.test(hh) && /data-act="dvtrash" data-id="k1" aria-label="Убрать записи в корзину"/.test(hh), 'у владельца в истории иконка-корзина');
+  assert.ok(!/dvtrash/.test(nb(mk(false, { list: [c1], open: 'k1', mode: 'hist', det: hd }, false).dvCardHTML(c1))), 'не владельцу корзины нет');
+  assert.ok(!/dvtrash/.test(nb(mk(false, { list: [c1], open: 'k1', mode: 'hist', det: { courier: c1, rows: [], nv: [] } }, true).dvCardHTML(c1))) && /Записей пока нет/.test(nb(mk(false, { list: [c1], open: 'k1', mode: 'hist', det: { courier: c1, rows: [], nv: [] } }).dvCardHTML(c1))), 'пустая история без корзины');
+  // пустой список: форма открыта, подпись; пока грузится — форма закрыта
+  const empty = nb(mk(false, { list: [] }).couriersHTML());
+  assert.ok(/Доставщиков пока нет/.test(empty) && /data-act="dvaddt" aria-expanded="true"/.test(empty) && !/id="dv-addb" hidden/.test(empty), 'пустой список: форма добавления открыта');
+  const load = nb(mk(false, { ok: false }).couriersHTML());
+  assert.ok(/loading/.test(load) && /data-act="dvaddt" aria-expanded="false"/.test(load) && !/Доставщиков пока нет/.test(load), 'пока грузится — подписи нет, форма закрыта');
+  assert.ok(/data-act="dvaddt" aria-expanded="true"/.test(nb(mk(false, { list: [c1], add: true }).couriersHTML())), 'кнопка «＋» раскрывает форму и при непустом списке');
+  // узбекский: без русских слов
+  const uz = nb(mk(true, { list: [c1, c2] }).couriersHTML());
+  assert.ok(!/[А-Яа-я]/.test(uz.replace(/Рустам|Азиз/g, '')), 'узбекский экран без русских слов: ' + (uz.match(/[А-Яа-я][А-Яа-я ]{2,}/) || [''])[0]);
+});
+
+await t('«Доставщики»: блоки открываются и закрываются, «История» и формы живут в d.open/d.mode, скидка уходит по id и не закрывает ничего', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, name); const j = html.indexOf('\nfunction ', i + 10); const k = html.indexOf('\nasync function ', i + 10); return html.slice(i, Math.min(...[j, k].filter(x => x > 0))); };
+  const afn = name => { const i = html.indexOf('async function ' + name + '('); assert.ok(i > 0, name); const j = html.indexOf('\nfunction ', i + 10); const k = html.indexOf('\nasync function ', i + 10); return html.slice(i, Math.min(...[j, k].filter(x => x > 0))); };
+  const calls = [], opened = [];
+  const S0 = { dv: { ok: true, list: [{ id: 'k1', dm: 0, name: 'Р' }], busy: false, open: null, mode: '', det: null, blk: {}, add: false } };
+  const f = new Function('S', 'paintSeller', 'dvOpen', 'api', 'toast', 'L', 'money', 'dvErr', 'loadCouriers', '$', fn('dvBlk') + fn('dvAddToggle') + afn('dvSetDm') + '\nreturn { dvBlk, dvAddToggle, dvSetDm };')(S0, () => calls.push('paint'), (id, m) => opened.push(id + ':' + m), async (m, u, b) => { calls.push(m + ' ' + u + ' ' + JSON.stringify(b)); return { ok: true, data: { courier: { id: 'k1' } } }; }, () => {}, (a, b) => a, x => x, () => '', async () => {}, () => null);
+  const d = S0.dv;
+  f.dvBlk('k1', 'terms'); assert.equal(d.blk['k1:terms'], true, 'открыли');
+  f.dvBlk('k1', 'terms'); assert.equal(d.blk['k1:terms'], false, 'закрыли');
+  f.dvBlk('k1', 'hist'); assert.deepEqual(opened, ['k1:hist'], '«История» идёт через dvOpen (грузит записи, закрывает форму)'); assert.ok(!('k1:hist' in d.blk));
+  // «Деньги» открыты формой: нажатие по заголовку закрывает и форму, и блок
+  d.open = 'k1'; d.mode = 'lim'; d.det = {}; f.dvBlk('k1', 'money');
+  assert.equal(d.open, null); assert.equal(d.det, null); assert.equal(d.blk['k1:money'], false, 'форма закрылась вместе с блоком');
+  // форма «Продана hand» (не «Деньги») при нажатии на «Деньги» не закрывается
+  d.open = 'k1'; d.mode = 'hand'; f.dvBlk('k1', 'money'); assert.equal(d.open, 'k1', 'чужая форма остаётся'); assert.equal(d.blk['k1:money'], true);
+  f.dvAddToggle(); assert.equal(d.add, true); f.dvAddToggle(); assert.equal(d.add, false);
+  // скидка: по id, форма (d.open) не трогается
+  d.open = 'k1'; d.mode = 'hand'; calls.length = 0;
+  await f.dvSetDm('k1', 10);
+  assert.ok(calls.includes('PUT /api/admin/couriers/k1 {"dm":10}'), calls.join('|'));
+  assert.equal(d.open, 'k1', 'открытая форма «Принял деньги» не закрылась от смены скидки');
+  calls.length = 0; await f.dvSetDm('k1', 99); assert.ok(!calls.some(c => c.startsWith('PUT')), 'предел 0–50 не пропускает 99');
+  await f.dvSetDm('нет', 10); assert.ok(!calls.some(c => c.startsWith('PUT')), 'неизвестный id ничего не отправляет');
+  // обработчики подключены, прежнего режима «dm» нет
+  assert.ok(/a==='dvblk'\)dvBlk\(t\.dataset\.id,t\.dataset\.k\)/.test(html) && /a==='dvaddt'\)dvAddToggle\(\)/.test(html) && /a==='dvdmgo'\)dvSetDm\(t\.dataset\.id,Number\(t\.dataset\.v\)\)/.test(html));
+  assert.ok(!/a==='dvdm'\)|a==='dvhist'\)|mode==='dm'/.test(html), 'старые кнопки «Скидка» и «История» убраны');
+  assert.ok(/S\.dv\.open=null;S\.dv\.det=null;S\.dv\.blk=\{\};S\.dv\.add=false;loadCouriers\(\)/.test(html), 'при входе во вкладку блоки закрыты');
+  assert.ok(/d\.name='';d\.phone='';d\.add=false;/.test(html), 'после добавления форма сворачивается');
+});
+
+await t('иконка-корзина вместо текстовых «Удалить»: везде, где удаляется или убирается в корзину; исключения остались текстом', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const toIcon = ['svopen', 'crcdel', 'trdel', 'pdel', 'cdel', 'bzdel', 'owndel', 'whdel', 'agentdel', 'terrdel', 'dvdel', 'dvtrash'];
+  for (const a of toIcon) {
+    assert.ok(!new RegExp('<button type="button" class="btn[^"]*"[^>]*data-act="' + a + '"').test(html), a + ': текстовой кнопки быть не должно');
+    assert.ok(new RegExp("trashBtn\\('" + a + "'").test(html) || (a === 'pdel' && /pdelAsk\(/.test(html)), a + ': рисуется через trashBtn');
+  }
+  // сама иконка: красная, подпись в aria-label и title, значок ICO.del
+  const tb = html.match(/\nconst trashBtn=[^\n]*\n/)[0];
+  assert.ok(/class="ibtn bad"/.test(tb) && /aria-label="'\+esc\(label\)/.test(tb) && /title="'\+esc\(label\)/.test(tb) && /ICO\.del/.test(tb));
+  assert.ok(/\.ibtn\.bad\{color:var\(--bad\);border-color:var\(--bad\)\}/.test(html));
+  // «Очистить корзину»: иконка с короткой подписью
+  assert.ok(/class="ibtn bad cap" data-act="trall"[^>]*aria-label="'\+esc\(L\('Очистить корзину'/.test(html) && /<span>'\+L\('Очистить','Tozalash'\)\+'<\/span>/.test(html), 'очистка корзины: иконка и слово «Очистить»');
+  // «Точно удалить?» у товара: второе нажатие раскрывает подпись и возвращает обратно
+  assert.ok(/S\.cd=id;t\.classList\.add\('cap'\);t\.innerHTML=ICO\.del\+'<span>'\+L\('Точно удалить\?'/.test(html) && /t\.classList\.remove\('cap'\);t\.innerHTML=ICO\.del/.test(html), 'подсказка «Точно удалить?» на иконке');
+  assert.ok(/S\.cd===p\.id\?pdelAsk\(id\):trashBtn\('pdel'/.test(html), 'после перерисовки подсказка не теряется');
+  // исключения: «В корзину» (в корзину покупок), «Убрать фото/видео» остались текстом
+  assert.ok(/data-act="padd"[^>]*>'?\+?L?\(?'?В корзину|L\('В корзину','Savatga'\)/.test(html) || /data-act="padd"/.test(html));
+  assert.ok(/data-act="phdel"/.test(html) && /data-act="vidrm"/.test(html) && /data-act="logodel"/.test(html), 'кнопки «Убрать фото/видео» остались как были');
+});
+
+/* ---------- «В корзину» для любых заказов компании (не только продажи на месте) ---------- */
+/* числа, по которым видно, что стирание вернуло всё как до заказа (uid — покупатель, cid — доставщик) */
+async function ordState(sid, uid, cid) {
+  const st = shopSt(sid), rp = await st.get('rp:' + svDay()), cl = await st.get('c:' + uid), c = cid ? await st.get('cr:' + cid) : null;
+  const lg = await st.get('lg:' + uid), lh = await st.get('lh:' + uid), stk = await st.get('stk');
+  return JSON.stringify({
+    stk: Object.fromEntries(Object.entries(stk || {}).map(([k, v]) => [k, [v.q, v.r]])),
+    stats: (await st.get('stats')) || { doneSum: 0, doneCount: 0 }, ctot: (await st.get('ctot')) || 0,
+    rp: rp ? { n: rp.n, sum: rp.sum, cm: rp.cm || 0, cb: rp.cb || 0, items: rp.items.map(i => [i.id, i.qty, i.sum, i.n]).sort(), cl: rp.cl.map(x => [x.n, x.sum]) } : { n: 0, sum: 0, cm: 0, cb: 0, items: [], cl: [] },
+    cl: cl ? [cl.n, cl.ds, cl.sum] : [0, 0, 0], cash: c ? [c.cash, (c.nv || []).length] : null, lg: lg ? [lg.rows.length, lh ? lh.bal : 0] : [0, 0]
+  });
+}
+const erAdm = (sid, id, extra) => svAdm(sid, Object.assign({ id, mode: 'erase' }, extra || {}), iS());
+async function erWorld() {
+  const w = await svWorld();
+  await svOwner(w.sid);
+  return w;
+}
+/* самовывоз: заказ проходит нужные шаги у продавца; to — до какого статуса довести */
+async function placePick(sid, c, cart, to, pay) {
+  const r = await crq(sid, 'POST', '/api/order', c.init(), ob(cart || CART, {}, 'pickup'));
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const o = (await jsonOf(r)).order;
+  const steps = to === 'new' ? [] : to === 'accepted' ? ['accepted'] : to === 'ready' ? ['accepted', 'ready'] : to === 'cancelled' ? ['cancelled'] : ['accepted', 'ready', 'done'];
+  for (const x of steps) {
+    const res = await crq(sid, 'POST', '/api/admin/status', iD(), x === 'done' ? { id: o.id, to: x, pay: pay || { m: 'cash' } } : { id: o.id, to: x });
+    assert.equal(res.status, 200, x + ' ' + JSON.stringify(await res.clone().json()));
+  }
+  return o;
+}
+const trashList = async sid => (await jsonOf(await callS(sid, 'GET', '/api/admin/trash', { init: iS() }))).items;
+
+await t('«В корзину» для любого заказа: доставка, выдал доставщик за наличные — всё как до заказа: касса, склад, комиссия, отчёт, итоги доставки, счётчики; копия в корзине', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid);
+  const base = await ordState(sid, uid, cid);
+  const o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200);
+  assert.notEqual(await ordState(sid, uid, cid), base);
+  assert.ok((await st.get('dl:' + svDay())).some(x => x.id === o.id), 'заказ есть в итогах доставки');
+  assert.equal((await st.get('o:' + o.id)).pay.m, 'cash');
+  // чужие не стирают: продавец без прав владельца, доставщик, покупатель
+  assert.equal((await svAdm(sid, { id: o.id, mode: 'erase' })).status, 403);
+  assert.equal((await svVoid(sid, { id: o.id, mode: 'erase' })).status, 403);
+  assert.equal((await crq(sid, 'POST', '/api/admin/sale-void', c.init(), { id: o.id, mode: 'erase' })).status, 403);
+  // у обычного заказа «Отменить» этой кнопкой нет: это только для продажи на месте
+  assert.equal((await svAdm(sid, { id: o.id })).status, 400);
+  assert.ok(await st.get('o:' + o.id), 'отказы ничего не стёрли');
+  tgLog = [];
+  const r = await erAdm(sid, o.id);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const j = await jsonOf(r);
+  assert.deepEqual([j.ok, j.erased, j.order], [true, true, undefined]);
+  assert.equal(await ordState(sid, uid, cid), base, 'всё как до заказа');
+  assert.equal(await st.get('o:' + o.id), undefined);
+  assert.deepEqual([((await st.get('hist')) || []), ((await st.get('act')) || []), ((await st.get('m:' + uid)) || [])].map(x => x.length), [0, 0, 0]);
+  assert.ok(!((await st.get('dl:' + svDay())) || []).some(x => x.id === o.id), 'из итогов доставки ушёл');
+  assert.equal(((await st.get('cc:' + cid)) || { rows: [] }).rows.length, 0, 'в кассе доставщика нет строк');
+  assert.equal(((await st.get('jr')) || []).filter(x => x.ref === o.id).length, 0, 'в журнале склада нет строк');
+  assert.equal((await drvCash(iR(), sid)).cash, 0);
+  assert.ok(!tgAll('sendMessage', p => p.chat_id === uid).length, 'выданный заказ: покупателю ничего не пишем');
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.some(x => x.id === o.id), false);
+  assert.equal((await jsonOf(await crq(sid, 'GET', '/api/my-orders', c.init()))).orders.length, 0, 'у покупателя заказа тоже нет');
+  // копия в корзине
+  const tr = await trashList(sid);
+  assert.deepEqual([tr.length, tr[0].k, tr[0].a, tr[0].n], [1, 'order', 1394000, 2]);
+  const det = (await jsonOf(await callS(sid, 'GET', '/api/admin/trash/' + tr[0].id, { init: iS() }))).item;
+  assert.deepEqual([det.d.id, det.d.was, det.d.status, det.d.mode, det.d.total, det.d.pay.m, det.d.items.length, det.d.crn], [o.id, 'done', 'done', 'delivery', 1394000, 'cash', 2, 'Рустам']);
+  assert.deepEqual([det.bn, det.k], ['Jasur', 'order']);
+  // повторно: заказа нет
+  assert.equal((await erAdm(sid, o.id)).status, 404);
+});
+
+await t('«В корзину» для любого заказа: выдан в долг с оплатой части; долг, оплата и список должников возвращаются', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid);
+  const base = await ordState(sid, uid, cid);
+  const o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'credit', days: 5, paid: 100000, pm: 'cash' }, iR(), sid)).status, 200);
+  assert.deepEqual((await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }))).debtors.map(x => x.bal), [1294000]);
+  assert.equal((await drvCash(iR(), sid)).cash, 100000);
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base);
+  assert.equal(((await st.get('lg:' + uid)) || { rows: [] }).rows.length, 0, 'в журнале долга нет записей');
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }))).debtors.length, 0, 'должников нет');
+  assert.deepEqual((await st.get('dbi')) || [], []);
+  assert.equal((await drvCash(iR(), sid)).cash, 0);
+});
+
+await t('«В корзину» для любого заказа: выдал сам продавец (самовывоз) — касса доставщика не трогается; нет следов в складе даже если журнал склада уже обрезан', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid), c2 = newUser();
+  // другой заказ, выданный доставщиком: его деньги в кассе должны остаться как есть
+  const keep = await readyDelivery(c2, [{ id: 'p2', qty: 1 }], sid);
+  assert.equal((await drvTake(keep.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(keep.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const base = await ordState(sid, uid, cid);
+  const baseOther = JSON.parse(base).cash;
+  const o = await placePick(sid, c, CART, 'done', { m: 'cash' });
+  assert.equal((await drvCash(iR(), sid)).cash, 410000, 'продавец принял деньги сам: у доставщика они не появились');
+  const mid = JSON.parse(await ordState(sid, uid, cid));
+  assert.ok(mid.stats.doneCount === 2 && mid.cl[1] === 1);
+  // журнал склада обрезан: по записям вернуть нельзя, возвращаем по составу заказа
+  await st.put('jr', ((await st.get('jr')) || []).filter(x => x.ref !== o.id));
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base, 'цифры как до самовывоза, чужой заказ не тронут');
+  assert.deepEqual(JSON.parse(await ordState(sid, uid, cid)).cash, baseOther);
+  assert.equal((await drvCash(iR(), sid)).cash, 410000, 'деньги чужого заказа остались');
+  assert.equal(((await st.get('stk')).p1.q), 20, 'товар вернулся');
+});
+
+await t('«В корзину» для любого заказа: уже отменённый заказ уходит без изменения цифр', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid);
+  const base = await ordState(sid, uid, cid);
+  const o = await placePick(sid, c, CART, 'cancelled');
+  assert.equal((await st.get('o:' + o.id)).status, 'cancelled');
+  assert.equal(await ordState(sid, uid, cid), base, 'отмена уже вернула товар и счётчики');
+  tgLog = [];
+  const r = await erAdm(sid, o.id);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal(await st.get('o:' + o.id), undefined);
+  assert.equal(await ordState(sid, uid, cid), base);
+  assert.deepEqual([((await st.get('hist')) || []).length, ((await st.get('m:' + uid)) || []).length], [0, 0]);
+  assert.ok(!tgAll('sendMessage', p => p.chat_id === uid).length, 'отменённый ранее: второго сообщения покупателю нет');
+  assert.deepEqual((await trashList(sid)).map(x => [x.k, x.a]), [['order', 1394000]]);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/trash/' + (await trashList(sid))[0].id, { init: iS() }))).item.d.was, 'cancelled');
+});
+
+await t('«В корзину» для заказа в работе (новый, принят, готов): сначала отмена с сообщением покупателю и возвратом товара, потом стирание', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid);
+  for (const to of ['new', 'accepted', 'ready']) {
+    const c = newUser(), uid = c.u.id;
+    const base = await ordState(sid, uid, cid);
+    const o = await placePick(sid, c, CART, to);
+    assert.equal((await st.get('stk')).p1.r, 2, to + ': товар отложен под заказ');
+    assert.equal((await st.get('o:' + o.id)).status, to);
+    tgLog = [];
+    const r = await erAdm(sid, o.id);
+    assert.equal(r.status, 200, to + ' ' + JSON.stringify(await r.clone().json()));
+    assert.deepEqual([(await jsonOf(r)).erased, await st.get('o:' + o.id)], [true, undefined]);
+    assert.equal(await ordState(sid, uid, cid), base, to + ': цифры как до заказа, резерв снят');
+    assert.deepEqual([((await st.get('act')) || []).length, ((await st.get('hist')) || []).length, ((await st.get('m:' + uid)) || []).length], [0, 0, 0]);
+    const msg = lastTg('sendMessage', p => p.chat_id === uid);
+    assert.ok(msg && msg.payload.text.includes(o.id) && /отмен/i.test(msg.payload.text), to + ': покупатель получил сообщение об отмене: ' + (msg && msg.payload.text));
+    assert.ok(tgAll('deleteMessage').length >= 1, to + ': карточки заказа убраны из чатов продавцов');
+    const tr = (await trashList(sid)).find(x => x.ti.startsWith(o.id));
+    assert.ok(tr && tr.k === 'order', 'копия в корзине');
+    assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/trash/' + tr.id, { init: iS() }))).item.d.was, to, 'в копии видно, в каком статусе его застали');
+  }
+  // доставка, готов, назначен доставщику: у доставщика заказ пропадает
+  const c = newUser(), o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.some(x => x.id === o.id), true);
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.some(x => x.id === o.id), false, 'у доставщика заказа нет');
+  assert.equal((await st.get('stk')).p1.r, 0);
+});
+
+await t('«В корзину» для любого заказа: Базар, склад Sarbon и дальняя доставка не стираются (с пояснением), корзина полна — заказ в работе не отменяется зря', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid);
+  const mk = async (to, patch) => {
+    const c = newUser(), o = await placePick(sid, c, [{ id: 'p1', qty: 1 }], to);
+    const raw = await st.get('o:' + o.id);
+    await st.put('o:' + o.id, Object.assign(raw, patch));
+    return { c, id: o.id };
+  };
+  const cases = [['far', { far: { w: 5, fp: 'in' } }], ['ship', { ship: { m: 'later' } }], ['sent', { sent: 1 }], ['bazaar', { pickupAt: '' }]];
+  for (const [nm, patch] of cases) for (const to of ['new', 'done']) {
+    const x = await mk(to, patch);
+    const before = JSON.stringify(await st.get('o:' + x.id));
+    const r = await erAdm(sid, x.id);
+    assert.equal(r.status, 409, nm + ' ' + to);
+    assert.equal((await r.json()).error, 'special', nm + ' ' + to);
+    assert.equal(JSON.stringify(await st.get('o:' + x.id)), before, nm + ' ' + to + ': заказ не тронут, не отменён');
+  }
+  assert.equal((await trashList(sid)).length, 0);
+  // корзина полна: заказ в работе остаётся в работе, покупателю ничего не пришло
+  const fill = Array.from({ length: 500 }, (_, i) => ({ id: 'x' + String(1000000 + i), k: 'sale', t: Date.now(), ti: 'z', a: 0, n: 0 }));
+  await st.put('trx', fill);
+  const c = newUser(), o = await placePick(sid, c, [{ id: 'p1', qty: 1 }], 'accepted');
+  tgLog = [];
+  const r = await erAdm(sid, o.id);
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).error, 'trash_full');
+  assert.equal((await st.get('o:' + o.id)).status, 'accepted', 'заказ не отменён');
+  assert.ok(!tgAll('sendMessage', p => p.chat_id === c.u.id).length, 'покупателю не писали');
+  assert.equal((await st.get('stk')).p1.r > 0, true, 'резерв товара на месте');
+});
+
+await t('«В корзину» для любого заказа: деньги уже сданы продавцу — сначала вопрос, с подтверждением стирается и сдача; слишком старая касса не стирается вслепую', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid);
+  const c = newUser(), uid = c.u.id;
+  const base = await ordState(sid, uid, cid);
+  const o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200);
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/handover', { init: iD(), body: { amount: 1394000 } })).status, 200);
+  const snap = async () => JSON.stringify([await st.get('o:' + o.id), await st.get('cr:' + cid), await st.get('cc:' + cid)]);
+  const b0 = await snap();
+  const f = await erAdm(sid, o.id);
+  assert.equal(f.status, 409);
+  const fj = await f.json();
+  assert.deepEqual([fj.error, fj.warn], ['need_ack', { hand: { a: 1394000 } }]);
+  assert.equal(await snap(), b0, 'без подтверждения ничего не записано');
+  assert.equal((await erAdm(sid, o.id, { ack: true })).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base, 'сдача стёрта вместе с заказом, касса не в минусе');
+  assert.equal(((await st.get('cc:' + cid)) || { rows: [] }).rows.length, 0);
+  // касса доставщика хранит последние 200 записей: заказ старше них не стереть, не зная, ушли ли его деньги в кассу
+  const c2 = newUser();
+  const o2 = await readyDelivery(c2, CART, sid);
+  assert.equal((await drvTake(o2.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o2.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const lg = await st.get('cc:' + cid), late = new Date(Date.now() + 60000).toISOString();
+  lg.rows = Array.from({ length: 200 }, (_, i) => ({ n: 100 + i, t: late, k: 'in', d: 0, a: 0, o: 'Z-FILL' }));
+  await st.put('cc:' + cid, lg);
+  const r2 = await erAdm(sid, o2.id);
+  assert.equal(r2.status, 409);
+  assert.equal((await r2.json()).error, 'old_cash');
+  assert.ok(await st.get('o:' + o2.id), 'заказ остался');
+});
+
+await t('«В корзину» для любого заказа: карта и долг — несверенная карта уходит из списка сверки; сверенная карта и оплаченный долг сначала спрашивают', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid);
+  // карта: пока не сверена, стирается без вопросов, из списка сверки уходит
+  let c = newUser(), uid = c.u.id;
+  const base = await ordState(sid, uid, cid);
+  let o = await readyDelivery(c, [{ id: 'p1', qty: 1 }], sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'card' }, iR(), sid)).status, 200);
+  assert.deepEqual((await drvCash(iR(), sid)).nv.map(x => x.o), [o.id]);
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base);
+  assert.deepEqual((await drvCash(iR(), sid)).nv, [], 'список сверки пуст');
+  // карта уже сверена продавцом: деньги у него, стирание спрашивает
+  o = await readyDelivery(c, [{ id: 'p1', qty: 1 }], sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'card' }, iR(), sid)).status, 200);
+  const nv = (await drvCash(iR(), sid)).nv;
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/verify', { init: iD(), body: { id: nv[0].id } })).status, 200);
+  let f = await erAdm(sid, o.id);
+  assert.equal(f.status, 409);
+  let fj = await f.json();
+  assert.deepEqual([fj.error, fj.warn], ['need_ack', { bank: { a: 82000 } }]);
+  assert.ok(await st.get('o:' + o.id), 'без подтверждения заказ на месте');
+  assert.equal((await erAdm(sid, o.id, { ack: true })).status, 200);
+  assert.equal(await st.get('o:' + o.id), undefined);
+  // долг уже оплачен отдельной оплатой: после стирания у покупателя переплата
+  c = newUser(); uid = c.u.id;
+  o = await readyDelivery(c, [{ id: 'p1', qty: 1 }], sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'credit', days: 5 }, iR(), sid)).status, 200);
+  assert.equal((await callS(sid, 'POST', '/api/courier/debts/' + uid + '/pay', { init: iR(), body: { amount: 82000, m: 'cash' } })).status, 200);
+  f = await erAdm(sid, o.id);
+  assert.equal(f.status, 409);
+  fj = await f.json();
+  assert.deepEqual([fj.error, fj.warn], ['need_ack', { bal: { before: 0, after: -82000 } }]);
+  assert.equal((await erAdm(sid, o.id, { ack: true })).status, 200);
+  assert.deepEqual((await callS(sid, 'GET', '/api/admin/debts', { init: iD() }).then(jsonOf)).debtors.map(x => x.bal), [-82000], 'долг стёрт, оплата осталась: у покупателя переплата');
+});
+
+await t('«В корзину» у обычного заказа на экране: значок только владельцу и только у подходящих заказов, окно объясняет, что будет, тексты на двух языках, «Корзина» показывает такие записи', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const i0 = html.indexOf('const svCanErase='), i1 = html.indexOf('async function crTake', i0);
+  const src = html.slice(i0, i1);
+  const mk = (lang, owner, admin) => {
+    const S = { admin: !!admin, hub: { me: { owner: !!owner } }, sv: null, cr: { orders: [] }, allOrders: [] };
+    const el = { id: 'svsheet', innerHTML: '', remove() {} };
+    const doc = { getElementById: () => el, createElement: () => el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } };
+    const L = (ru, uz) => (lang === 'uz' ? uz : ru);
+    const calls = [];
+    const api = async (m, u, b) => { calls.push([m, u, b]); return { ok: true, data: { ok: true, erased: true } }; };
+    const f = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller', 'noWhen', 'NEXT_LIVE',
+      TRASH_ICO + TRASH_FN + src + '; return { svBtn, svOpen, svPlainOk, svPlainNote, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, m => calls.push(['toast', m]), api, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, o => !o.pickupAt, ['new', 'accepted', 'ready']);
+    return Object.assign(f, { S, el, calls });
+  };
+  const od = (over) => ({ id: 'N-5', status: 'done', mode: 'delivery', pickupAt: '2026-12-13T10:00:00Z', total: 1394000, name: 'Шахло', ...over });
+  // значок: владельцу в панели продавца, у любого статуса; не продавцу без прав владельца, не доставщику, не Базару, складу и дальней доставке
+  const own = mk('ru', true, true);
+  for (const st of ['new', 'accepted', 'ready', 'done', 'cancelled']) assert.match(own.svBtn(od({ status: st }), 'admin'), /class="ibtn bad" data-act="svopen" data-id="N-5" aria-label="В корзину"[^>]*data-via="admin"/, st);
+  assert.equal(mk('ru', false, true).svBtn(od(), 'admin'), '', 'продавец без прав владельца');
+  assert.equal(mk('ru', true, false).svBtn(od(), 'admin'), '', 'владелец вне панели продавца этой компании');
+  assert.equal(own.svBtn(od(), 'courier'), '', 'доставщик');
+  for (const patch of [{ far: { w: 1 } }, { ship: { m: 'later' } }, { sent: { at: 'x' } }, { pickupAt: '' }]) assert.equal(own.svBtn(od(patch), 'admin'), '', JSON.stringify(patch));
+  // продажа на месте работает как раньше
+  assert.match(own.svBtn({ id: 'Z-1', fs: 1, status: 'done', mine: true, total: 1 }, 'admin'), /Удалить продажу/);
+  // окно у выданного, отменённого и заказа в работе: нет выбора «Отменить / В корзину», нет поля причины; разный текст
+  const note = {};
+  for (const st of ['done', 'cancelled', 'accepted']) {
+    const f = mk('ru', true, true); f.S.allOrders = [od({ status: st })]; f.svOpen('N-5', 'admin');
+    assert.deepEqual([f.S.sv.plain, f.S.sv.mode, f.S.sv.only, f.S.sv.work, f.S.sv.st], [true, 'erase', true, st === 'accepted', st], st);
+    assert.ok(!/data-act="svmode"/.test(f.el.innerHTML) && !/id="sv-why"/.test(f.el.innerHTML), st + ': без выбора и причины');
+    assert.ok(/<h2>Удалить заказ<\/h2>/.test(f.el.innerHTML) && /aria-label="Удалить заказ"/.test(f.el.innerHTML) && !/Удалить продажу/.test(f.el.innerHTML), st + ': заголовок «Удалить заказ»');
+    assert.match(f.el.innerHTML, /class="btn sv-go"[^>]*>В корзину</);
+    note[st] = f.el.innerHTML;
+  }
+  assert.ok(/Сначала он будет отменён: покупатель получит сообщение «Заказ отменён»/.test(note.accepted) && /товар вернётся в продажу/.test(note.accepted), 'в работе: сначала отмена с сообщением');
+  assert.ok(/уже отменён/.test(note.cancelled) && !/получит сообщение/.test(note.cancelled));
+  assert.ok(/Покупателю сообщение не придёт/.test(note.done) && /итогов доставки/.test(note.done) && /вернуть заказ нельзя/.test(note.done), 'выданный: что пропадёт, без сообщения');
+  // чужой и особый заказ окно не открывает
+  let f = mk('ru', true, true); f.S.allOrders = [od({ far: { w: 1 } })]; f.svOpen('N-5', 'admin'); assert.equal(f.S.sv, null);
+  f = mk('ru', false, true); f.S.allOrders = [od()]; f.svOpen('N-5', 'admin'); assert.equal(f.S.sv, null);
+  f = mk('ru', true, true); f.S.cr.orders = [od()]; f.svOpen('N-5', 'courier'); assert.equal(f.S.sv, null);
+  // предупреждение про деньги называет заказ
+  f = mk('ru', true, true); f.S.allOrders = [od()]; f.svOpen('N-5', 'admin'); f.S.sv.warn = { bank: { a: 70000 } }; f.paintSv();
+  assert.ok(/Деньги по этому заказу уже ушли дальше/.test(f.el.innerHTML) && /Всё равно в корзину/.test(f.el.innerHTML) && !/по этой продаже/.test(f.el.innerHTML));
+  // запрос: стирание, без причины; после успеха заказ уходит из списка, сообщение про заказ
+  f = mk('ru', true, true); f.S.allOrders = [od(), od({ id: 'N-6' })]; f.svOpen('N-5', 'admin');
+  await f.svGo();
+  assert.deepEqual(f.calls[0], ['POST', '/api/admin/sale-void', { id: 'N-5', mode: 'erase' }]);
+  assert.deepEqual(f.S.allOrders.map(x => x.id), ['N-6']);
+  assert.ok(f.calls.some(c => c[0] === 'toast' && c[1] === 'Заказ в корзине'), 'сообщение «Заказ в корзине»');
+  // ответы сервера понятны на двух языках
+  const E = f.SV_ERR(), U = mk('uz', true, true).SV_ERR();
+  for (const k of ['special', 'old_cash', 'trash_full']) { assert.ok(E[k] && U[k] && E[k] !== U[k], k); assert.ok(!/[А-Яа-я]/.test(U[k].replace(/«Корзина»/g, '')), 'узбекский без русских слов: ' + k); }
+  assert.ok(/^Заказы Базара, склада Sarbon и дальней доставки/.test(E.special) && /можно отменить/.test(E.special));
+  // узбекский текст окна
+  const u = mk('uz', true, true); u.S.allOrders = [od({ status: 'accepted' })]; u.svOpen('N-5', 'admin');
+  assert.ok(/Buyurtmani oʻchirish/.test(u.el.innerHTML) && /Avval u bekor qilinadi/.test(u.el.innerHTML) && !/[А-Яа-я]/.test(u.el.innerHTML.replace(/Шахло|N-5|сум/g, '')), u.el.innerHTML);
+  assert.ok(!/магазин|клиент|дистрибьютор/i.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'запретных слов нет');
+  // карточка заказа: значок после остальных кнопок, пока не открыта панель этого заказа
+  assert.ok(/const erBtn=m==='seller'&&!o\.fs&&!shipOpen&&!\(\(S\.pay&&S\.pay\.key===key\)\|\|\(S\.cp&&S\.cp\.key===key\)\|\|\(S\.farp&&S\.farp\.key===key\)\)\?svBtn\(o,'admin'\):''/.test(html), 'значок не рисуется поверх панелей оплаты, доставщика и отправки');
+  // корзина показывает заказы
+  const tr = html.slice(html.indexOf('function trPay('), html.indexOf('async function trOpen('));
+  assert.ok(/x\.k==='order'\?L\('Заказ ','Buyurtma '\)\+esc\(x\.ti\)/.test(tr) && /det\.k==='sale'\|\|det\.k==='order'\?trSaleHTML\(det\)/.test(tr) && /e\.k==='order'/.test(tr), 'запись «Заказ …» открывается как продажа с доп. строками');
+  assert.ok(/заказы и продажи \(«В корзину»\)/.test(html) && /buyurtmalar va sotuvlar/.test(html), 'пояснение вверху «Корзины»');
+  const tg = new Function('L', 'esc', 'money', 'jrDate', 'qtyKind', 'amountStr', 'num', 'UNITS', 'PAYN', 'fDay', 'LANG', tr.slice(0, tr.indexOf('function trCashHTML')) + '; return { trSaleHTML, trPay };')(
+    (ru, uz) => ru, v => String(v), n => n + ' сум', x => x, () => 'pc', () => '', n => n, { g: ['г', 'g'] }, { cash: ['наличные', 'naqd'] }, x => x, 'ru');
+  const dt = tg.trSaleHTML({ k: 'order', d: { id: 'N-5', name: 'Шахло', status: 'cancelled', was: 'accepted', mode: 'delivery', comment: 'позвонить', total: 5, pay: {}, items: [] } });
+  assert.ok(/Как получить<\/span><b>доставка/.test(dt) && /Комментарий<\/span><b>позвонить/.test(dt) && /Статус, когда убрали<\/span><b>принят в работу/.test(dt), dt);
+});
+
+await t('«В корзину» для любого заказа: склад возвращает ровно то, что списали при выдаче (по записи журнала), а не состав заказа', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid), c = newUser();
+  const o = await placePick(sid, c, CART, 'done', { m: 'cash' });
+  // при выдаче на складе было меньше, чем в заказе: списалась только часть (запись журнала это хранит)
+  const stk = await st.get('stk');
+  const jr = await st.get('jr');
+  const row = jr.find(x => x.ref === o.id && x.id === 'p1' && x.kind === 'out');
+  assert.equal(row.d, -2);
+  row.d = -1;
+  stk.p1.q = 7;
+  await st.put({ stk, jr });
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal((await st.get('stk')).p1.q, 8, 'вернулось 1, как записано в журнале, а не 2 по составу заказа');
+  assert.equal((await st.get('stk')).p2.q, 20, 'второй товар: списали 3, вернули 3');
+  assert.equal(((await st.get('jr')) || []).filter(x => x.ref === o.id).length, 0, 'записи журнала этого заказа убраны');
+});
+
+await t('«В корзину» для любого заказа: продавец сам выдал заказ, который взял доставщик, — касса доставщика остаётся как есть, «слишком старая касса» не срабатывает зря', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, c2 = newUser();
+  const base = await ordState(sid, uid, cid);
+  // доставщик взял заказ A, но деньги принял и выдал заказ сам продавец: в кассу доставщика они не попали
+  const a = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(a.id, iR(), sid)).status, 200);
+  // пока доставщик отключён, закрыть заказ может сам продавец; потом доставщика включают обратно
+  const st = shopSt(sid), cr0 = await st.get('cr:' + cid);
+  await st.put('cr:' + cid, Object.assign({}, cr0, { on: false }));
+  assert.equal((await crq(sid, 'POST', '/api/admin/status', iD(), { id: a.id, to: 'done', pay: { m: 'cash' } })).status, 200);
+  assert.equal((await st.get('o:' + a.id)).cr, cid, 'заказ остался за доставщиком');
+  await st.put('cr:' + cid, cr0);
+  assert.equal((await drvCash(iR(), sid)).cash, 0, 'у доставщика денег нет');
+  // позже доставщик выдал заказ B за наличные: записи его кассы новее, чем выдача A
+  await new Promise(r => setTimeout(r, 15));
+  const b = await readyDelivery(c2, [{ id: 'p2', qty: 1 }], sid);
+  assert.equal((await drvTake(b.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(b.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const cashB = (await drvCash(iR(), sid)).cash;
+  assert.ok(cashB > 0);
+  const r = await erAdm(sid, a.id);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal((await drvCash(iR(), sid)).cash, cashB, 'касса доставщика не уменьшилась: заказ A денег туда не приносил');
+  assert.ok(!(await trashList(sid)).some(x => x.k !== 'order'));
+  // заказ B стирается как обычно, касса тогда пуста, цифры как до всех заказов
+  assert.equal((await erAdm(sid, b.id)).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base);
+  assert.equal((await drvCash(iR(), sid)).cash, 0);
 });
 
 /* ---------- итог ---------- */
