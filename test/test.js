@@ -8328,7 +8328,7 @@ await t('«Смотреть как»: роли в списке, только в�
   const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 1); return html.slice(i, j > 0 ? j : i + 4000); };
   const mg = fn('menuGroups');
   assert.ok(/const g=\[\],as=viewAs\(\)/.test(mg), 'меню учитывает режим');
-  assert.ok(/if\(!as\|\|as==='shop'\)g\.push\(\['',top\]\)/.test(mg), 'каталог и заказы покупателя: в обычном режиме и в режиме покупателя');
+  assert.ok(/g\.push\(\['',top\]\)/.test(mg) && !/if\(!as\|\|as==='shop'\)g\.push\(\['',top\]\)/.test(mg), 'каталог и заказы покупателя есть в любом режиме: у настоящего человека с любой ролью они тоже есть');
   assert.ok(/\(!as\|\|as==='seller'\)&&\(open\|\|mine\.length\)/.test(mg) && /S\.courier&&S\.did&&\(!as\|\|as==='courier'\)/.test(mg), 'продавец и доставка только в своих режимах');
   assert.ok(/canBase\(\)&&\(!as\|\|as==='seller'\|\|as==='agent'\)/.test(mg), 'Покупатели (база): продавцу и агенту');
   assert.ok(/commOn\(\)&&!commOwn\(\)/.test(html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'))) && /isOwner\(\)&&!as/.test(mg), 'комиссия: вкладка у компании продавца (и у владельца в режиме продавца), строки площадки только в обычном режиме');
@@ -8740,6 +8740,29 @@ await t('фото компании и строка адреса: продаве�
   assert.equal((await call('GET', '/img/' + sid + '/_logo')).status, 404);
 });
 
+await t('фото компании в «моих компаниях»: приходит продавцу вместе с компанией, даже когда в общем списке продавцов её нет (товаров нет)', async () => {
+  const { sid } = await shopWorld('Фото Пустая');
+  const mineRow = async init => (await jsonOf(await call('GET', '/api/shops', { init }))).me.sells.find(x => x.id === sid);
+  const pubRow = async () => (await jsonOf(await call('GET', '/api/shops', { init: iA() }))).shops.find(x => x.id === sid);
+  assert.equal((await mineRow(iD())).logo, '', 'фото ещё нет: пустая строка, а не отсутствие поля');
+  // фото ставится, пока товары есть: видно и в «моих компаниях», и в общем списке
+  const v1 = (await jsonOf(await callS(sid, 'PUT', '/api/admin/logo', { init: iD(), body: jpegBytes(480, 480, 12000), headers: { 'content-type': 'image/jpeg' } }))).logo;
+  assert.ok(/^[A-Za-z0-9]{4,12}$/.test(v1));
+  assert.equal((await mineRow(iD())).logo, v1, 'в «моих компаниях»');
+  assert.equal((await pubRow()).logo, v1, 'в общем списке');
+  // убрали все товары: компания из общего списка пропала, а у продавца фото на месте (по нему рисуется лента компаний)
+  const put = await call('PUT', '/api/admin/products', { init: iD(), headers: sx(sid), body: { prod: { cats: [], items: [] } } });
+  assert.equal(put.status, 200);
+  assert.equal(await pubRow(), undefined, 'без товаров в общем списке продавцов компании нет');
+  assert.equal((await mineRow(iD())).logo, v1, 'но в «моих компаниях» фото осталось');
+  // убрали фото: пусто и там, где компания есть
+  const del = await callS(sid, 'DELETE', '/api/admin/logo', { init: iD() });
+  assert.equal(del.status, 200);
+  assert.equal((await mineRow(iD())).logo, '', 'фото убрано');
+  // чужие компании не показываются: у покупателя «моих компаний» нет
+  assert.deepEqual((await jsonOf(await call('GET', '/api/shops', { init: iA() }))).me.sells, []);
+});
+
 await t('юридическое название: экраны каталога, настроек продавца и списка владельца', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 6000); };
@@ -8877,6 +8900,7 @@ const menuLab = (html, st = {}, o = {}) => {
   };
   env.becomeOn = new Function('S', 'viewAs', 'isOwner', html.match(/^const becomeOn=.*$/m)[0] + '\nreturn becomeOn;')(S, env.viewAs, env.isOwner);   // настоящая проверка «показывать ли «Стать продавцом»»
   env.logoBox = new Function('esc', html.match(/^const logoUrl=.*$/m)[0] + '\n' + html.match(/^const logoBox=.*$/m)[0] + '\nreturn logoBox;')(env.esc);
+  env.coLogo = new Function(html.match(/^const coLogo=.*$/m)[0] + '\nreturn coLogo;')();   // настоящий выбор фото для ленты компаний
   const own = html.slice(html.indexOf('const ownSecs=()=>['), html.indexOf('function ownSecInfo('));
   const ui = html.slice(html.indexOf('const subSum='), html.indexOf('/* полоска перерисовывается'));
   const api = new Function(...Object.keys(env), own + '\n' + ui + '\nreturn {menuGroups,menuTotal,barSpec,barHTML,inboxOpen,inboxGo,coOpen,inboxTabs,micon,MIC,ownSecs};')(...Object.values(env));
@@ -8975,9 +8999,9 @@ await t('меню: «Смотреть как» убирает чужие стр�
   const keys = as => menuRows(menuLab(html, { as, did: 'a', admin: true, courier: { id: 'a' }, hub: { me } }, { base: true }).menuGroups()).map(x => x.k).join();
   assert.equal(keys(''), 'shop,mine,profile,seller,courier,base,wh,inbox,o_dists,o_team,analytics,o_site');
   assert.equal(keys('shop'), 'shop,mine,profile', 'как покупатель: только каталог, заказы, профиль');
-  assert.equal(keys('seller'), 'seller,base', 'как продавец: компания и покупатели');
-  assert.equal(keys('courier'), 'courier', 'как доставщик: только доставка');
-  assert.equal(keys('agent'), 'base', 'как агент: только покупатели');
+  assert.equal(keys('seller'), 'shop,mine,profile,seller,base', 'как продавец: строки покупателя, компания и покупатели');
+  assert.equal(keys('courier'), 'shop,mine,profile,courier', 'как доставщик: строки покупателя и доставка');
+  assert.equal(keys('agent'), 'shop,mine,profile,base', 'как агент: строки покупателя и покупатели');
   // не владелец площадки: блока «Площадка» нет, даже если подсунуть
   const nk = menuRows(menuLab(html, { hub: { me: { sells, delivers: [], owner: false } } }).menuGroups()).map(x => x.k).join();
   assert.ok(!/inbox|o_|analytics/.test(nk), 'не владельцу площадки строк нет: ' + nk);
@@ -11709,6 +11733,88 @@ await t('переключатель компаний: квадратные пл�
   // прокрутка плиток не сбрасывается перерисовкой, открытая компания встаёт по центру только при первом показе и смене
   const pb = html.slice(html.indexOf('function paintBar('), html.indexOf('function renderNav('));
   assert.ok(/csl=oc\?oc\.scrollLeft:0/.test(pb) && /bar\.dataset\.did!==S\.did\)nc\.scrollLeft=Math\.max\(0,cu\.offsetLeft-\(nc\.clientWidth-cu\.offsetWidth\)\/2\);\s*else nc\.scrollLeft=csl/.test(pb) && /bar\.dataset\.did=S\.did/.test(pb), 'прокрутка плиток');
+});
+
+await t('лента компаний: фото берётся у самой компании (даже если её нет в общем списке); смена и удаление фото обновляют ленту сразу', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const me = ownerMe({ sells: [{ id: 'a', name: 'Альфа', logo: 'L1' }, { id: 'b', name: 'Бета', logo: 'L2' }, { id: 'c', name: 'Гамма', logo: '' }] });
+  const shops = [{ id: 'a', name: 'Альфа', logo: 'OLD' }];   // в общем списке только «a» (со старым фото): компании без товаров в него не попадают
+  const co = menuLab(html, { view: 'seller', did: 'a', admin: true, sellerTab: 'orders', hub: { me, shops } }).barHTML();
+  assert.ok(/data-id="a"[^>]*>\s*<span class="lgb" aria-hidden="true"><img src="\/img\/a\/_logo\?v=L1"/.test(co), 'фото из «моих компаний» важнее старого из общего списка');
+  assert.ok(/data-id="b"[^>]*>\s*<span class="lgb" aria-hidden="true"><img src="\/img\/b\/_logo\?v=L2"/.test(co), 'компании нет в общем списке — фото всё равно есть');
+  assert.ok(/data-id="c"[^>]*>\s*<span class="lgb" aria-hidden="true">Г<\/span>/.test(co), 'у компании правда нет фото — буква');
+  // старый ответ без поля logo: запасной путь через общий список
+  const old = menuLab(html, { view: 'seller', did: 'a', admin: true, hub: { me: ownerMe({ sells: [{ id: 'a', name: 'Альфа' }, { id: 'b', name: 'Бета' }] }), shops: [{ id: 'a', name: 'Альфа', logo: 'V9' }] } }).barHTML();
+  assert.ok(/data-id="a"[^>]*>\s*<span class="lgb" aria-hidden="true"><img src="\/img\/a\/_logo\?v=V9"/.test(old) && /data-id="b"[^>]*>\s*<span class="lgb" aria-hidden="true">Б<\/span>/.test(old), 'нет поля logo — берётся общий список');
+  // после смены и удаления фото списки в памяти обновляются, лента перерисовывается, список перезагружается
+  const src = html.match(/^function hubLogoSet\(did,v\)\{[\s\S]*?^\}$/m)[0];
+  const calls = [];
+  const St = { view: 'seller', hub: { me: { sells: [{ id: 'a', name: 'Альфа', logo: 'L1' }] }, shops: [{ id: 'a', logo: 'L1' }] } };
+  const set = new Function('S', 'paintBar', 'loadHub', src + '\nreturn hubLogoSet;')(St, () => calls.push('bar'), () => calls.push('hub'));
+  set('a', 'L9');
+  assert.deepEqual([St.hub.me.sells[0].logo, St.hub.shops[0].logo, calls.join()], ['L9', 'L9', 'bar,hub'], 'новое фото везде, лента и список обновлены');
+  calls.length = 0; set('a', '');
+  assert.deepEqual([St.hub.me.sells[0].logo, St.hub.shops[0].logo], ['', ''], 'фото убрано везде');
+  set('a', undefined); assert.equal(St.hub.me.sells[0].logo, '', 'пустое значение — пустая строка');
+  St.view = 'shops'; calls.length = 0; set('a', 'L3');
+  assert.equal(calls.join(), 'hub', 'вне экрана продавца ленту не рисуем');
+  assert.doesNotThrow(() => set('zzz', 'Q'), 'компании нет в списках — ничего не ломается');
+  // загрузка и удаление фото зовут обновление, и компания запоминается до запроса (за время загрузки её могли сменить)
+  const fnBody = name => { const a = html.indexOf('async function ' + name + '('); return html.slice(a, html.indexOf('\n}\n', a)); };
+  const up = fnBody('uploadLogo'), rm = fnBody('removeLogo');
+  assert.ok(/const did=S\.did;/.test(up) && /hubLogoSet\(did,r\.data\.logo\)/.test(up), 'после загрузки фото лента обновляется');
+  assert.ok(/const did=S\.did;/.test(rm) && /hubLogoSet\(did,v\)/.test(rm), 'после удаления фото лента обновляется');
+  assert.ok(/if\(S\.did===did\)S\.cfg\.shop\.logo=r\.data\.logo;/.test(up) && /if\(S\.did===did\)S\.cfg\.shop\.logo=v;/.test(rm), 'если за время загрузки сменили компанию, фото не пишется в настройки чужой компании');
+});
+
+await t('заказы продавца: фильтр по умолчанию «Все», при каждом заходе во вкладку «Заказы» (вход в компанию, смена компании) тоже «Все»', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(/sellerTab:'orders',filter:'all',/.test(html), 'при запуске выбран пункт «Все»');
+  const src = html.slice(html.indexOf('function sellerOpen('), html.indexOf('function paintSeller('));
+  const mk = () => {
+    const S = { sellerTab: 'orders', filter: 'done', sc: 1, spanel: 'x', op: 'st', pay: null, cp: null, pcat: '', view: 'seller', dbt: { open: 1 }, dv: {}, tr: {}, jrOpen: false };
+    const calls = [], stub = n => () => calls.push(n);
+    const f = new Function('S', 'go', 'paintTabs', 'paintSeller', 'loadStock', 'loadJournal', 'loadReport', 'loadDebts', 'loadCouriers', 'loadTrash', 'loadSellerCalls', 'loadCrStats', 'window',
+      src + '\nreturn sellerOpen;')(S, stub('go'), stub('tabs'), stub('paint'), stub('stock'), stub('journal'), stub('report'), stub('debts'), stub('couriers'), stub('trash'), stub('calls'), stub('dstat'), { scrollTo() {} });
+    return { S, f, calls };
+  };
+  let m = mk(); m.f('orders');
+  assert.equal(m.S.filter, 'all', 'открыли «Заказы» — «Все», хотя раньше выбрали «Завершены»');
+  m = mk(); m.S.sellerTab = 'prod'; m.f('orders');
+  assert.equal(m.S.filter, 'all', 'вернулись на вкладку «Заказы» с другой');
+  m = mk(); m.f('prod');
+  assert.equal(m.S.filter, 'done', 'другие вкладки фильтр заказов не трогают');
+  // вход в компанию и смена компании идут через sellerOpen
+  const es = html.slice(html.indexOf('async function enterSeller('), html.indexOf('/* Выйти из роли продавца'));
+  assert.ok(/navQuiet\(\(\)=>sellerOpen\(tab\)\)/.test(es) && /else sellerOpen\(tab\);/.test(es), 'вход в компанию открывает вкладку через sellerOpen');
+  // выбор пункта в списке по-прежнему работает: он только ставит фильтр
+  assert.ok(/else if\(a==='filter'\)\{S\.filter=t\.dataset\.v;S\.op='';paintSeller\(\)\}/.test(html), 'выбранный пункт держится, пока человек на вкладке');
+  // «Все» есть в списке пунктов
+  assert.ok(/\['all',L\('Все','Hammasi'\)\]/.test(html), 'пункт «Все» в списке');
+});
+
+await t('«Смотреть как»: меню в каждой роли совпадает с меню настоящего человека с этой ролью (строки покупателя тоже, «Стать продавцом» по роли)', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const sells = [{ id: 'a', name: 'Альфа' }];
+  const rows = (st, o) => menuRows(menuLab(html, st, o).menuGroups()).map(x => x.k).join();
+  const base = { auth: true, did: 'a' };
+  const real = {
+    shop: rows({ ...base, hub: { loaded: true, me: { owner: false, sells: [], delivers: [] } } }),
+    seller: rows({ ...base, admin: true, hub: { loaded: true, me: { owner: false, sells, delivers: [] } } }, { base: true }),
+    courier: rows({ ...base, courier: { id: 'a' }, hub: { loaded: true, me: { owner: false, sells: [], delivers: [{ id: 'a' }] } } }),
+    agent: rows({ ...base, hub: { loaded: true, me: { owner: false, sells: [], delivers: [], agent: { id: 'x' } } } }, { base: true })
+  };
+  assert.equal(real.shop, 'shop,mine,profile,become', 'настоящий покупатель');
+  assert.equal(real.courier, 'shop,mine,profile,become,courier', 'настоящий доставщик видит и каталог с заказами, и доставку');
+  assert.equal(real.agent, 'shop,mine,profile,become,base', 'настоящий агент');
+  assert.equal(real.seller, 'shop,mine,profile,seller,base', 'настоящий продавец: «Стать продавцом» ему не нужно');
+  const owner = ownerMe({ sells, delivers: [{ id: 'a' }], agent: { id: 'x' }, wh: { name: 'С' } });
+  for (const as of ['shop', 'seller', 'courier', 'agent']) {
+    const view = rows({ ...base, as, admin: true, courier: { id: 'a' }, hub: { loaded: true, me: owner } }, { base: true });
+    assert.equal(view, real[as], 'роль «' + as + '»: предпросмотр совпадает с настоящим меню');
+  }
+  // без режима у владельца всё по-прежнему, плюс «Площадка»
+  assert.ok(/^shop,mine,profile,seller,courier,base,wh,inbox/.test(rows({ ...base, admin: true, courier: { id: 'a' }, hub: { loaded: true, me: owner } }, { base: true })), 'обычный вид владельца не изменился');
 });
 
 /* ---------- кнопка «Назад» ---------- */
