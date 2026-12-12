@@ -1199,7 +1199,7 @@ div.lgd{cursor:default}
 const $=(s,r)=>(r||document).querySelector(s);
 const MAX_QTY=10000,MAX_LINES=30,MAX_CATS=40,MAX_ITEMS=300;
 const S={
-  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'orders',filter:'active',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sca:newSca(),cs:newCs(),tr:newTr(),
+  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'orders',filter:'all',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sca:newSca(),cs:newCs(),tr:newTr(),
   cfg:clone(DEFAULT),
   form:{name:'',phone:'',mode:'pickup',address:'',date:'',time:'',comment:'',region:'',terr:'',loc:null,fp:'in'},
   region:'',showFar:false,regSent:false,regOnly:null,
@@ -1744,7 +1744,7 @@ function menuGroups(){
   if(S.mdebt.ok&&(S.mdebt.total>0||S.mdebt.ask>0))top.push(mk('debt',L('Мой долг','Mening qarzim'),'coin',{b:S.mdebt.ask,c:'warn'}));
   if(S.auth&&S.did)top.push(mk('profile',L('Профиль','Profil'),'user'));
   if(becomeOn())top.push(mk('become',L('Стать продавцом','Sotuvchi boʻlish'),'store'));
-  if(!as||as==='shop')g.push(['',top]);
+  g.push(['',top]);   // «Смотреть как» показывает то же меню, что у настоящего человека с этой ролью: строки покупателя есть у любой
   const work=[];
   const mine=S.auth&&S.hub.me&&S.hub.me.sells||[],open=!!(S.admin&&S.did);
   if((!as||as==='seller')&&(open||mine.length)){   // одна строка «Моя компания»; компаний несколько — «Мои компании (N)», переключатель компаний на самом экране
@@ -1806,7 +1806,7 @@ function barHTML(){
   const b=barSpec();
   if(!b)return '';
   let h='';
-  if(b.cos.length)h+='<div class="tbar co" role="group" aria-label="'+esc(L('Компания','Kompaniya'))+'">'+b.cos.map(c=>{const sh=(S.hub.shops||[]).find(x=>x.id===c.id),nm=c.name||(sh&&sh.name)||'';return '<button type="button" class="cotile" data-act="sof" data-id="'+esc(c.id)+'" data-t="'+esc(S.sellerTab||'orders')+'" aria-pressed="'+(c.id===S.did)+'">'+logoBox(nm,c.id,sh&&sh.logo)+'<span class="cotx">'+esc(nm)+'</span></button>'}).join('')+'</div>';
+  if(b.cos.length)h+='<div class="tbar co" role="group" aria-label="'+esc(L('Компания','Kompaniya'))+'">'+b.cos.map(c=>{const sh=(S.hub.shops||[]).find(x=>x.id===c.id),nm=c.name||(sh&&sh.name)||'';return '<button type="button" class="cotile" data-act="sof" data-id="'+esc(c.id)+'" data-t="'+esc(S.sellerTab||'orders')+'" aria-pressed="'+(c.id===S.did)+'">'+logoBox(nm,c.id,coLogo(c,sh))+'<span class="cotx">'+esc(nm)+'</span></button>'}).join('')+'</div>';
   return h+'<div class="tbar" role="group" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+b.tabs.map(x=>'<button type="button" class="chip" data-act="'+x.a+'"'+dataAttrs(x.d)+' aria-pressed="'+(b.cur===x.id)+'">'+esc(x.n)+badgeHTML(x.b,x.c)+'</button>').join('')+'</div>';
 }
 /* полоска перерисовывается вместе с меню, чтобы числа на вкладках не отставали; прокрутка в сторону не сбрасывается, а сменившийся раздел ставится по центру */
@@ -2639,6 +2639,7 @@ function paintTabs(){
 /* открыть раздел продавца из меню: из любого места приложения */
 function sellerOpen(tab){
   S.sellerTab=tab;S.sc=null;S.spanel='';S.op='';S.pay=null;S.cp=null;S.pcat='';
+  if(tab==='orders')S.filter='all';   // «Заказы» всегда открываются с пунктом «Все»: вход в компанию, смена компании, возврат на вкладку
   if(tab==='debts')S.dbt.open=null;
   if(S.view!=='seller')go('seller');
   else{paintTabs();paintSeller();window.scrollTo(0,0)}
@@ -5836,20 +5837,22 @@ async function shrinkLogo(file){
 }
 async function uploadLogo(file){
   if(!S.auth||!S.admin||S.logoBusy)return;
+  const did=S.did;
   S.logoBusy=true;paintLogo();
   let ok=false;
   try{
     const blob=await shrinkLogo(file);
-    if(blob){const r=await apiBin('PUT','/api/admin/logo',blob);if(r.ok&&r.data&&r.data.logo){S.cfg.shop.logo=r.data.logo;ok=true}}
+    if(blob){const r=await apiBin('PUT','/api/admin/logo',blob);if(r.ok&&r.data&&r.data.logo){if(S.did===did)S.cfg.shop.logo=r.data.logo;hubLogoSet(did,r.data.logo);ok=true}}
   }catch(e){}
   S.logoBusy=false;paintLogo();
   toast(ok?L('Фото компании сохранено','Kompaniya rasmi saqlandi'):L('Не удалось загрузить фото. Попробуйте другое изображение.','Rasmni yuklab boʻlmadi. Boshqa rasm tanlang.'));
 }
 async function removeLogo(){
   if(!S.auth||!S.admin||S.logoBusy||!S.cfg.shop.logo)return;
+  const did=S.did;
   S.logoBusy=true;paintLogo();
   const r=await api('DELETE','/api/admin/logo');
-  if(r.ok&&r.data)S.cfg.shop.logo=r.data.logo||'';
+  if(r.ok&&r.data){const v=r.data.logo||'';if(S.did===did)S.cfg.shop.logo=v;hubLogoSet(did,v)}
   else toast(L('Не удалось убрать фото','Rasmni olib tashlab boʻlmadi'));
   S.logoBusy=false;paintLogo();
 }
@@ -7022,6 +7025,18 @@ const regionsInUse=()=>regionsOn()&&S.hub.shops.some(r=>hasZone(r.regions)||r.ho
 /* Строка адреса на языке экрана; нет её на этом языке — показывается другой */
 const infoText=o=>L(o.info||o.infoUz||'',o.infoUz||o.info||'');
 const logoUrl=(did,v)=>'/img/'+encodeURIComponent(did)+'/_logo?v='+encodeURIComponent(v||'');
+/* Фото компании в ленте продавца: сначала то, что про неё знает сам продавец (me.sells), запасной путь — общий список.
+   В общий список попадают только включённые компании с товарами, поэтому без этого у пустой компании было бы видно букву. */
+const coLogo=(c,sh)=>c&&typeof c.logo==='string'?c.logo:((sh&&sh.logo)||'');
+/* Сменили или убрали фото компании: списки в памяти узнают об этом сразу (не ждут перезапуска), лента перерисовывается */
+function hubLogoSet(did,v){
+  v=v||'';
+  const me=S.hub.me,mine=me&&(me.sells||[]).find(x=>x.id===did),sh=(S.hub.shops||[]).find(x=>x.id===did);
+  if(mine)mine.logo=v;
+  if(sh)sh.logo=v;
+  if(S.view==='seller')paintBar();
+  loadHub();
+}
 const logoBox=(name,did,v,cls)=>'<span class="lgb'+(cls?' '+cls:'')+'" aria-hidden="true">'+(v?'<img src="'+logoUrl(did,v)+'" alt="" loading="lazy" decoding="async">':esc(([...String(name||'').trim()][0]||'•').toUpperCase()))+'</span>';
 function shopCardHTML(r){
   const meta=[],reg=S.region&&regionsInUse()?S.region:'';
@@ -8318,7 +8333,7 @@ function whoListHTML(){
 /* ---------- «Стать продавцом»: заявка владельцу площадки и вход по коду, который он выдал ---------- */
 const AP_TEXT=500;
 /* Кому показывать «Стать продавцом»: вошедшему человеку, который ещё ничего не продаёт. Владельцу (он сам продавец) и продавцу: только в режиме «Смотреть как покупатель» */
-const becomeOn=()=>{const me=S.hub.me;if(!S.auth||!S.hub.loaded||!me)return false;const as=viewAs();return as==='shop'||(!as&&!isOwner()&&!(me.sells||[]).length)};
+const becomeOn=()=>{const me=S.hub.me;if(!S.auth||!S.hub.loaded||!me)return false;const as=viewAs();return as==='shop'||as==='courier'||as==='agent'||(!as&&!isOwner()&&!(me.sells||[]).length)};
 const becomeCardHTML=()=>'<div class="card bcta"><h3>'+esc(L('Хотите продавать на '+hubTitle()+'?',hubTitle()+'da sotmoqchimisiz?'))+'</h3><div class="unit">'+L('Свой каталог, заказы в Telegram, остатки и долги покупателей в одном приложении.','Oʻz katalogingiz, Telegramga keladigan buyurtmalar, qoldiq va xaridorlar qarzi bitta ilovada.')+'</div>'
   +'<div class="row-btns"><button type="button" class="btn ghost sm" data-act="nav" data-v="become">'+L('Стать продавцом','Sotuvchi boʻlish')+'</button></div></div>';
 const apErr=e=>({
