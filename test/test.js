@@ -11,7 +11,7 @@ const mod = await import(path.join(root, 'dist/worker.js'));
 
 // общий код (время, статусы, тексты) берём из исходника, чтобы сверять сервер с независимым «эталоном»
 const S = new Function('const MAX_QTY = 10000;\n' + fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8')
-  + '\n;return {DEFAULT,pickupInfo,shopNow,ymd,mergeCfg,setLang,STATUS,stOf,leadFor,orderText,fmtWhen,deliveryFee,unitPrice,nextTier,orderDiscount,nextDiscount,packText,packSplit,cleanLoc,mapUrl,distKm,parseGeo,SHOP_CATS,cleanCat,shopCatOf,shopCatName,cleanBz,bzName,packOnly,packStep,packFit,packSize,packShort,minQty,minText,num,cleanTiers,packOnlyText,qtyKind,pcsWord,qtyStr,qtyFrom,qtyTa,ratesFor,cleanRates,RATE_KEYS,RATE_MAX,cleanFar,cleanDim,hasDims,farOn,unitKg,farCalc,farWhen,farInPrice,farFeeKnown,farSent,farDays}')();
+  + '\n;return {DEFAULT,pickupInfo,shopNow,ymd,mergeCfg,setLang,STATUS,stOf,leadFor,orderText,fmtWhen,deliveryFee,unitPrice,nextTier,orderDiscount,nextDiscount,packText,packSplit,cleanLoc,mapUrl,distKm,parseGeo,SHOP_CATS,cleanCat,shopCatOf,shopCatName,cleanBz,bzName,packOnly,packStep,packFit,packSize,packShort,minQty,minText,num,cleanTiers,packOnlyText,qtyKind,pcsWord,qtyStr,qtyFrom,qtyTa,ratesFor,cleanRates,RATE_KEYS,RATE_MAX,cleanFar,cleanDim,hasDims,farOn,unitKg,farCalc,farWhen,farInPrice,farFeeKnown,farSent,farDays,r2,numQ,lineSum,isWt,qtyN}')();
 
 /* ---------- окружение ---------- */
 const TOKEN = '123456:TEST-TOKEN-abcdef';
@@ -9828,7 +9828,7 @@ await t('единица количества на экране: нижняя с�
   assert.ok(html.includes("<small>'+L('Корзина','Savat')+': '+cartQtyText()+'</small>"), 'нижняя строка корзины');
   assert.ok(html.includes("qtyFrom(p,x.n)+' — '+money(x.price)"), 'ступени цены на карточке');
   assert.ok(html.includes("esc(qtyStr(it,it.qty))"), 'строка заказа');
-  assert.ok(html.includes("esc(qtyStr(p,num(s.q)))"), 'остаток на складе');
+  assert.ok(html.includes("esc(qtyStr(p,numQ(s.q)))"), 'остаток на складе');
   assert.ok(html.includes("const packLab=(p,k)=>"), 'подписи полей упаковки по единице');
   assert.ok(!/L\('шт\.','dona'\)\+'<\/small><strong>/.test(html), 'нижняя строка не пишет «шт.» жёстко');
 });
@@ -13490,7 +13490,7 @@ await t('скидка доставщика: расчёт на экране (пр
       prod: { items: [{ id: 'p1', price: 82000, tiers: [{ n: 5, price: 70000 }] }, { id: 'p2', price: 410000 }] },
       cfg: { shop: { discounts: [{ from: 100000, pct: 5 }] } }
     };
-    return new Function('S', 'unitPrice', 'orderDiscount', html.slice(i0, i2) + '; return { onsDm, onsFloor, onsPrChk, onsPrice, onsSub, onsMd, onsTotal, onsPrBad, onsPct };')(st, S.unitPrice, S.orderDiscount);
+    return new Function('S', 'unitPrice', 'orderDiscount', 'lineSum', html.slice(i0, i2) + '; return { onsDm, onsFloor, onsPrChk, onsPrice, onsSub, onsMd, onsTotal, onsPrBad, onsPct };')(st, S.unitPrice, S.orderDiscount, S.lineSum);
   };
   const p1 = { id: 'p1', price: 82000, tiers: [{ n: 5, price: 70000 }] };
   // без своих цен: скидка компании работает, ничего не изменилось
@@ -14344,6 +14344,260 @@ await t('отмена продажи: экран в приложении под�
   assert.ok(/r\.k==='vs'/.test(html) && /ret:L\(|ret:\s*L\(|'ret'/.test(html), 'строки «отмена» видны в кассе и журнале склада');
   assert.ok(/o\.vd\?'<div class="note">❌ /.test(html) && /Отменено сегодня/.test(html), 'в карточке видно, кто и когда отменил');
   assert.ok(/\.sv-opt\{/.test(html) && /\.sv-go\{/.test(html));
+});
+
+/* ---------- продажа на месте: дробный вес (например 9,87 кг) ---------- */
+const wtItems = () => [
+  { id: 'w1', cat: 'groats', name: 'Окорочка копчёные', uz: 'Dudlangan oyoq', desc: '', descUz: '', amount: 1, unit: 'kg', price: 65000, on: true, tiers: [{ n: 10, price: 60000 }] },
+  { id: 'w2', cat: 'groats', name: 'Сыр', uz: 'Pishloq', desc: '', descUz: '', amount: 1, unit: 'kg', price: 63333, on: true },
+  { id: 'w3', cat: 'oil', name: 'Масло на разлив', uz: 'Yogʻ', desc: '', descUz: '', amount: 1, unit: 'l', price: 20000, on: true }
+];
+async function wtWorld() {
+  const w = await fieldWorld();
+  const prod = await shopSt(w.sid).get('prod');
+  prod.items.push(...wtItems());
+  await shopSt(w.sid).put('prod', prod);
+  await fsStock(w.sid, 'w1', 100); await fsStock(w.sid, 'w2', 10); await fsStock(w.sid, 'w3', 5);
+  return w;
+}
+const wtRp = async (sid, id) => ((await shopSt(sid).get('rp:' + svDay())) || { items: [] }).items.find(x => x.id === id);
+const wtJr = async (sid, ref) => ((await shopSt(sid).get('jr')) || []).filter(x => x.ref === ref).map(x => [x.id, x.kind, x.d, x.q]);
+
+await t('дробный вес: 9,87 кг в продаже на месте — сумма, склад, касса, отчёт, журнал; ступень цены и строка с копейками', async () => {
+  const { sid, rec } = await wtWorld();
+  // 9,87 кг по 65 000 = 641 550 сум
+  const r = await fsSale(sid, { bid: rec.id, cart: [{ id: 'w1', qty: 9.87 }], pay: { m: 'cash' }, expectTotal: 641550 });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.deepEqual([d.order.status, d.order.total, d.order.items[0].qty, d.order.items[0].price, d.cash], ['done', 641550, 9.87, 65000, 641550]);
+  const s1 = await stOf(sid, 'w1');
+  assert.deepEqual([s1.q, s1.r], [90.13, 0], 'склад: 100 − 9,87, резерв снят');
+  assert.deepEqual(await wtJr(sid, d.order.id), [['w1', 'out', -9.87, 90.13]]);
+  const rp = await wtRp(sid, 'w1');
+  assert.deepEqual([rp.qty, rp.sum], [9.87, 641550], 'в отчёте дня вес и сумма');
+  assert.deepEqual((await drvCash(iR(), sid)).rows.map(x => [x.k, x.o, x.a]), [['in', d.order.id, 641550]]);
+  // ступень «от 10 кг по 60 000» считается по дробному весу: 9,87 — ещё обычная цена, 10,5 — уже ступень
+  const r2 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w1', qty: 10.5 }], pay: { m: 'card' }, expectTotal: 630000 }));
+  assert.deepEqual([r2.order.total, r2.order.items[0].price, r2.order.items[0].qty], [630000, 60000, 10.5]);
+  assert.equal((await stOf(sid, 'w1')).q, 79.63, 'остаток после двух продаж без хвостов 0,0000001');
+  assert.equal((await wtRp(sid, 'w1')).qty, 20.37);
+  // сумма строки округляется до целого сума: 63 333 × 9,87 = 625 096,71 → 625 097
+  const r3 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w2', qty: 9.87 }], pay: { m: 'cash' }, expectTotal: 625097 }));
+  assert.equal(r3.order.total, 625097);
+  assert.ok(Number.isInteger(r3.cash), 'касса всегда целая');
+  assert.equal((await wtRp(sid, 'w2')).sum, 625097, 'в отчёте дня сумма целая');
+  // выгрузка заказов: вес и сумма строки целыми сумами, как в заказе
+  tgLog = [];
+  const ex = await callS(sid, 'POST', '/api/admin/export', { init: iD(), body: { kind: 'orders' } });
+  assert.equal(ex.status, 200, JSON.stringify(await ex.clone().json()));
+  const xl = readXlsx(lastDoc().file.bytes)['Товары в заказах'];
+  const row = xl.find(x => x[0] === r3.order.id);
+  assert.ok(row, 'строка товара в выгрузке');
+  assert.deepEqual([Number(row[6]), Number(row[8]), Number(row[9])], [9.87, 63333, 625097], 'вес, цена и сумма строки в выгрузке');
+  // вес 0,5 кг и 0,01 кг (минимум)
+  const r4 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w3', qty: 0.5 }, { id: 'p4', qty: 2 }], pay: { m: 'cash' }, expectTotal: 25000 }));
+  assert.deepEqual([r4.order.total, r4.order.items.map(i => i.qty)], [25000, [0.5, 2]], 'дробный вес и целые штуки в одной продаже');
+  const r5 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w3', qty: 0.01 }], pay: { m: 'cash' } }));
+  assert.equal(r5.order.total, 200);
+});
+
+await t('дробный вес: остаток не копит погрешность (0,1 + 0,2), нельзя продать больше остатка, можно ровно весь остаток', async () => {
+  const { sid, rec } = await wtWorld();
+  await fsStock(sid, 'w3', 10);
+  // 0,1 + 0,2 − 0,1 в числах с запятой даёт 0,20000000000000004: сервер записывает ровно 0,2
+  const noisy = 0.1 + 0.2 - 0.1;
+  assert.notEqual(noisy, 0.2);
+  for (const q of [0.1, noisy, 0.1, 0.7]) {
+    const rr = await fsSale(sid, { bid: rec.id, cart: [{ id: 'w3', qty: q }], pay: { m: 'cash' } });
+    assert.equal(rr.status, 200);
+    assert.ok([0.1, 0.2, 0.7].includes((await jsonOf(rr)).order.items[0].qty), 'вес записан до сотых, без хвоста');
+  }
+  const s = await stOf(sid, 'w3');
+  assert.deepEqual([s.q, s.r], [8.9, 0], 'ровно 8,9, а не 8.900000000000002');
+  // больше остатка: отказ, ничего не записано
+  const snap = dsnap(sid), before = await snap();
+  const over = await fsSale(sid, { bid: rec.id, cart: [{ id: 'w3', qty: 8.91 }], pay: { m: 'cash' } });
+  assert.equal(over.status, 409);
+  const od = await over.json();
+  assert.deepEqual([od.error, od.short], ['stock', [{ id: 'w3', avail: 8.9 }]]);
+  assert.equal(await snap(), before, 'после отказа ничего не изменилось');
+  // ровно весь остаток
+  assert.equal((await fsSale(sid, { bid: rec.id, cart: [{ id: 'w3', qty: 8.9 }], pay: { m: 'cash' } })).status, 200);
+  const e = await stOf(sid, 'w3');
+  assert.deepEqual([e.q, e.r], [0, 0]);
+  // отмена возвращает без хвоста: 1 − 0,2 − 0,1 = 0,7, вернули 0,1 → ровно 0,8
+  await fsStock(sid, 'w3', 1);
+  await fsSale(sid, { bid: rec.id, cart: [{ id: 'w3', qty: 0.2 }], pay: { m: 'cash' } });
+  const o2 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w3', qty: 0.1 }], pay: { m: 'cash' } }));
+  assert.equal((await stOf(sid, 'w3')).q, 0.7);
+  assert.equal((await svVoid(sid, { id: o2.order.id })).status, 200);
+  assert.equal((await stOf(sid, 'w3')).q, 0.8, 'ровно 0,8, а не 0.7999999999999999');
+  // заказ покупателя держит в резерве 1 кг: после продажи 0,13 кг резерв по-прежнему ровно 1 (1 + 0,13 − 0,13 в числах с запятой даёт 0.9999999999999999)
+  await fsStock(sid, 'w1', 100);
+  const c = newUser();
+  const ro = await callS(sid, 'POST', '/api/order', { init: c.init(), body: ob([{ id: 'w1', qty: 1 }], { expectTotal: undefined }) });
+  assert.equal(ro.status, 200, JSON.stringify(await ro.clone().json()));
+  assert.deepEqual([(await stOf(sid, 'w1')).q, (await stOf(sid, 'w1')).r], [100, 1]);
+  assert.equal((await fsSale(sid, { bid: rec.id, cart: [{ id: 'w1', qty: 0.13 }], pay: { m: 'cash' } })).status, 200);
+  const w1 = await stOf(sid, 'w1');
+  assert.deepEqual([w1.q, w1.r], [99.87, 1], 'резерв 1 не поплыл после продажи 0,13');
+});
+
+await t('дробный вес: что нельзя — больше двух знаков, ноль, минус, строка, дробь у штучного товара и в обычном заказе; после отказа ничего не меняется', async () => {
+  const { sid, rec } = await wtWorld();
+  await dwarm(sid, rec);
+  const snap = dsnap(sid), before = await snap();
+  const bad = [[{ id: 'w1', qty: 9.875 }, 'три знака'], [{ id: 'w1', qty: 0.004 }, 'меньше 10 г'], [{ id: 'w1', qty: 0 }, 'ноль'], [{ id: 'w1', qty: -1 }, 'минус'],
+    [{ id: 'w1', qty: '9.87' }, 'строка'], [{ id: 'w1', qty: null }, 'пусто'], [{ id: 'w1', qty: 10001 }, 'больше предела'], [{ id: 'p2', qty: 2.5 }, 'мешок 25 кг — штучный'],
+    [{ id: 'p4', qty: 1.5 }, 'пачка 400 г — штучный'], [{ id: 'p1', qty: 0.5 }, 'бутыль 5 л — штучный']];
+  for (const [line, why] of bad) {
+    const r = await fsSale(sid, { bid: rec.id, cart: [line], pay: { m: 'cash' } });
+    assert.equal(r.status, 400, why);
+    assert.equal(await snap(), before, 'ничего не записано: ' + why);
+  }
+  // в обычном заказе покупателя дробного веса нет: только целые
+  const c = newUser();
+  assert.equal((await callS(sid, 'POST', '/api/order', { init: c.init(), body: ob([{ id: 'w1', qty: 2.5 }], { expectTotal: undefined }) })).status, 400);
+  assert.equal(await snap(), before, 'обычный заказ с дробью ничего не записал');
+  assert.equal((await callS(sid, 'POST', '/api/order', { init: c.init(), body: ob([{ id: 'w1', qty: 2 }], { expectTotal: undefined }) })).status, 200, 'тот же заказ целым весом проходит');
+  // скидка доставщика у дробного веса: цена за кг, итог по строке
+  assert.equal((await dmPut(sid, { dm: 10 })).status, 200);
+  const dsc = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w1', qty: 9.87, price: 60000 }], pay: { m: 'cash' }, expectTotal: 592200 }));
+  const dso = await shopSt(sid).get('o:' + dsc.order.id);
+  assert.deepEqual([dso.total, dso.md, dso.items[0].bp, dso.items[0].price, dso.items[0].qty], [592200, 49350, 65000, 60000, 9.87], '641 550 − 592 200 = 49 350');
+});
+
+await t('дробный вес: отмена и «в корзину» возвращают на склад ровно столько же; отчёт и касса уходят в ноль без хвостов', async () => {
+  const { sid, rec, cid } = await svWorld();
+  const prod = await shopSt(sid).get('prod');
+  prod.items.push(...wtItems());
+  await shopSt(sid).put('prod', prod);
+  await fsStock(sid, 'w1', 100);
+  const base = await svState(sid, rec, cid);
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w1', qty: 9.87 }], pay: { m: 'cash' } }));
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w1', qty: 3.33 }], pay: { m: 'cash' } }));
+  assert.equal((await stOf(sid, 'w1')).q, 86.8);
+  assert.equal((await svVoid(sid, { id: a.order.id })).status, 200);
+  assert.equal((await stOf(sid, 'w1')).q, 96.67, 'вернулось ровно 9,87');
+  assert.deepEqual((await wtJr(sid, a.order.id)).sort(), [['w1', 'out', -9.87, 90.13], ['w1', 'ret', 9.87, 96.67]].sort(), 'в журнале склада списано и возвращено 9,87');
+  assert.equal((await svVoid(sid, { id: b.order.id })).status, 200);
+  const st = JSON.parse(await svState(sid, rec, cid)), b0 = JSON.parse(base);
+  assert.deepEqual(st.stk.w1, [100, 0], 'склад как до продаж');
+  assert.deepEqual([st.rp.n, st.rp.sum, st.rp.items.find(i => i[0] === 'w1').slice(1, 3)], [0, 0, [0, 0]], 'отчёт дня: ноль');
+  assert.deepEqual(st.cash, [0, 0]);
+  // «в корзину» (стереть) отменённой тоже ничего не ломает; копия в корзине хранит дробный вес
+  const c2 = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'w1', qty: 9.87 }], pay: { m: 'cash' } }));
+  await svOwner(sid);
+  const er = await svAdm(sid, { id: c2.order.id, mode: 'erase' }, iS());
+  assert.equal(er.status, 200, JSON.stringify(await er.clone().json()));
+  assert.equal((await stOf(sid, 'w1')).q, 100, 'после стирания остаток прежний');
+  const tr = await jsonOf(await callS(sid, 'GET', '/api/admin/trash', { init: iS() }));
+  const det = (await jsonOf(await callS(sid, 'GET', '/api/admin/trash/' + tr.items[0].id, { init: iS() }))).item;
+  assert.deepEqual([det.d.items[0].qty, det.d.total], [9.87, 641550], 'в корзине вес 9,87 и сумма');
+});
+
+await t('дробный вес: числа на экране без округления вниз — 9,87 а не 10; в накладной «9,87 кг × 65 000 = 641 550»', async () => {
+  assert.equal(S.numQ(9.87), '9,87');
+  S.setLang('ru');
+  assert.equal(nb(S.numQ(1000)), '1 000');
+  assert.equal(S.numQ(0.1 + 0.2), '0,3');
+  assert.equal(S.r2(0.1 + 0.2), 0.3);
+  assert.equal(S.lineSum(65000, 9.87), 641550);
+  assert.equal(S.lineSum(63333, 9.87), 625097);
+  assert.equal(S.lineSum(65000, 7), 455000, 'целые как раньше');
+  assert.equal(S.lineSum(5, 0.1), 1, 'пол-сума округляется вверх');
+  const kg = { amount: 1, unit: 'kg' }, bag = { amount: 25, unit: 'kg' };
+  assert.deepEqual([S.isWt(kg), S.isWt(bag), S.isWt({ amount: 1, unit: 'l' }), S.isWt({ amount: 400, unit: 'g' })], [true, false, true, false]);
+  assert.equal(S.qtyStr(kg, 9.87), '9,87 кг');
+  assert.equal(S.qtyStr(kg, 10), '10 кг');
+  assert.equal(S.qtyStr(bag, 3), '3');
+  S.setLang('uz'); assert.equal(S.qtyTa(kg, 90.13), '90,13 kg', 'узбекская подпись остатка с запятой'); assert.equal(S.qtyTa(kg, 8), '8 kg'); S.setLang('ru');
+  assert.equal(S.qtyStr(kg, '1 000'), '1 000 кг', 'уже готовая строка проходит как раньше');
+  const { mkIn } = invBox();
+  const w = mkIn({ agent: {} }, { name: 'VIVA KITCHEN' });
+  const o = invOrder({ total: 641550, items: [{ id: 'w1', name: 'Окорочка копчёные', uz: 'Dudlangan oyoq', amount: 1, unit: 'kg', price: 65000, bp: 65000, qty: 9.87 }] });
+  assert.ok(nb(w.onsInv(o, 'ru')).includes('9,87 кг × 65 000 = 641 550 сум'), nb(w.onsInv(o, 'ru')));
+  assert.ok(nb(w.onsInv(o, 'uz')).includes('9,87 kg × 65 000 = 641 550 soʻm'), nb(w.onsInv(o, 'uz')));
+  assert.ok(!/Скидка/.test(w.onsInv(o, 'ru')), 'без скидки строки нет');
+  const o2 = invOrder({ total: 592200, items: [{ id: 'w1', name: 'Окорочка копчёные', uz: 'Dudlangan oyoq', amount: 1, unit: 'kg', price: 60000, bp: 65000, qty: 9.87 }] });
+  assert.ok(nb(w.onsInv(o2, 'ru')).includes('Скидка: −49 350 сум') && nb(w.onsInv(o2, 'ru')).includes('9,87 кг × 65 000 = 641 550 сум'), nb(w.onsInv(o2, 'ru')));
+  const o3 = invOrder({ total: 455000 });
+  assert.ok(nb(w.onsInv(o3, 'ru')).includes('7 кг × 65 000 = 455 000 сум'), 'целый вес как раньше');
+});
+
+await t('дробный вес на экране: поле «Вес» с запятой и точкой, шаг, потолок по остатку, итог; у штучных всё как раньше', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), shared = fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8');
+  const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i > 0, a); const j = html.indexOf(b, i + a.length); assert.ok(j > i, b); return html.slice(i, j); };
+  const code = [cut('const maxQty=', '\n'), cut('const soldOut=', '\n'), cut('const onsLines=', '/* товары, которые можно продать'), cut('function onsSet(', '/* строка с весом, ценой'),
+    cut('function onsInfo(', '/* подсказка под полем цены')].join('\n');
+  const rowSrc = cut('function onsPbtn(', 'function onsPeLive');
+  const mk = (lang, items, cart, courier) => {
+    const S2 = { courier: courier || { dm: 0 }, ons: { cart: cart || {}, pr: {}, pe: '' }, prod: { items }, cfg: { shop: { discounts: [] } } };
+    const toasts = [];
+    const f = new Function('S', 'toast', 'apr', 'MAX_LINES', 'onsRowPaint', 'onsBarPaint', 'onsPeHTML',
+      'const MAX_QTY = 10000;' + shared + ';setLang(' + JSON.stringify(lang) + ');' + code + '\n' + rowSrc + '\nreturn { onsSet, onsStep, onsRowHTML, onsSub, onsMd, onsTotal, onsInfo, maxQty };')(S2, x => toasts.push(x), () => true, 30, () => {}, () => {}, () => '');
+    return Object.assign(f, { S: S2, toasts });
+  };
+  const w1 = { id: 'w1', name: 'Окорочка', amount: 1, unit: 'kg', price: 65000, tiers: [{ n: 10, price: 60000 }], av: 90.13 }, p4 = { id: 'p4', name: 'Макароны', amount: 400, unit: 'g', price: 7500, av: 50 };
+  const f = mk('ru', [w1, p4]);
+  // ввод: 9,87 и 9.87 одинаково (разбор текста — в обработчике change), округление до сотых, меньше 10 г — убирает строку
+  assert.equal(f.onsSet('w1', 9.87), 9.87);
+  assert.equal(f.onsSet('w1', 9.873), 9.87);
+  assert.equal(f.onsSet('w1', 0.004), 0, 'меньше пяти тысячных кг — строки нет');
+  assert.equal(f.S.ons.cart.w1, undefined);
+  assert.equal(f.onsSet('w1', 0.005), 0.01);
+  assert.equal(f.onsSet('w1', NaN), 0);
+  // потолок — остаток 90,13, а не 90 и не 91
+  f.toasts.length = 0;
+  assert.equal(f.onsSet('w1', 120), 90.13);
+  assert.ok(/90,13 кг/.test(nb(f.toasts.join(' '))), 'подсказка с точным остатком: ' + f.toasts.join('|'));
+  // штучный товар: целые, как раньше (2,7 → 2)
+  assert.equal(f.onsSet('p4', 2.7), 2);
+  assert.equal(f.onsSet('p4', 60), 50);
+  // шаг кнопок: +1 кг и −1 кг, дробный вес сохраняется; меньше килограмма «−» убирает строку
+  f.S.ons.cart = { w1: 9.87 };
+  f.onsStep('onsplus', 'w1'); assert.equal(f.S.ons.cart.w1, 10.87);
+  f.onsStep('onsminus', 'w1'); f.onsStep('onsminus', 'w1'); assert.equal(f.S.ons.cart.w1, 8.87);
+  f.S.ons.cart = { w1: 0.5 };
+  f.onsStep('onsminus', 'w1'); assert.equal(f.S.ons.cart.w1, undefined);
+  f.S.ons.cart = { p4: 3 };
+  f.onsStep('onsplus', 'p4'); assert.equal(f.S.ons.cart.p4, 4, 'штучный товар: шаг 1 как раньше');
+  // итог: 9,87 × 65 000, со ступенью 10,5 × 60 000, с целыми штуками рядом
+  f.S.ons.cart = { w1: 9.87 };
+  assert.equal(f.onsSub(), 641550);
+  f.S.ons.cart = { w1: 10.5, p4: 2 };
+  assert.deepEqual([f.onsSub(), f.onsMd(), f.onsTotal()], [645000, 0, 645000]);
+  // цена с «хвостом»: 63 333 × 9,87 = 625 096,71 → строка 625 097
+  const w2 = { id: 'w2', name: 'Сыр', amount: 1, unit: 'kg', price: 63333, av: 10 };
+  const h2 = mk('ru', [w2], { w2: 9.87 });
+  assert.deepEqual([h2.onsSub(), h2.onsTotal()], [625097, 625097]);
+  // скидка доставщика: предел 10%, цена 60 000 за кг при 9,87 кг
+  const g = mk('ru', [w1, p4], { w1: 9.87 }, { dm: 10 });
+  g.S.ons.pr.w1 = '60000';
+  assert.deepEqual([g.onsSub(), g.onsMd(), g.onsTotal()], [592200, 49350, 592200]);
+  // строка товара: у товара на вес текстовое поле с десятичной клавиатурой, у штучного число; кнопки «−» и «＋» на месте у обоих
+  const wrow = f.onsRowHTML(w1), prow = f.onsRowHTML(p4);
+  assert.ok(/<input class="qty" type="text" inputmode="decimal"[^>]*data-onsqty="w1"/.test(wrow), wrow);
+  assert.ok(/data-act="onsminus"/.test(wrow) && /data-act="onsplus"/.test(wrow), 'у веса есть кнопки − и ＋');
+  assert.ok(/<input class="qty" type="number" inputmode="numeric"[^>]*data-onsqty="p4"/.test(prow) && /data-act="onsplus"/.test(prow));
+  f.S.ons.cart = { w1: 9.87 };
+  assert.ok(/value="9,87"/.test(f.onsRowHTML(w1)), 'в поле стоит 9,87');
+  f.S.ons.cart = {};
+  assert.ok(/value=""/.test(f.onsRowHTML(w1)), 'пустое поле, а не 0');
+  assert.ok(/осталось 90,13 кг/.test(nb(f.onsInfo(w1, 0))), 'в строке товара точный остаток: ' + f.onsInfo(w1, 0));
+  // обработчик ввода разбирает запятую и точку
+  assert.ok(html.includes("onsSet(id,Number(String(t.value).replace(/\\s/g,'').replace(',','.')))"), 'в поле «Вес» запятая — десятичный знак');
+  // обычная корзина покупателя остаётся целой: потолок — целая часть остатка
+  assert.equal(f.maxQty(w1), 90, 'обычная корзина: 90');
+  assert.equal(f.maxQty(w1, true), 90.13, 'продажа на месте: 90,13');
+  assert.equal(f.maxQty(p4, true), 50);
+  // на склад-экране остаток и журнал показываются с сотыми
+  for (const [x, n] of [["qtyStr(p,numQ(s.q))", 1], ["qtyStr(p,numQ(stkAvail(s)))", 2], ["qs(numQ(x.q))", 2], ["numQ(c.qty)", 2], ["numQ(p.qty)", 2], ["numQ(x.qty)", 1]]) assert.equal(html.split(x).length - 1, n, x);
+  assert.ok(!/[^a-zA-Z]num\([a-z]\.qty\)/.test(html), 'продано в отчётах без округления до целого (ru и uz)');
+  assert.ok(!/qtyStr\(p,num\(s\.q\)\)/.test(html) && !/qs\(num\(/.test(html), 'остаток не округляется до целого');
+  assert.ok(html.includes("money(lineSum(it.price,it.qty))"), 'в карточке заказа сумма строки по весу');
+  // «О нас»: сказано про вес, на двух языках, без запрещённых слов
+  assert.ok(html.includes('вес можно вписать с точностью до 10 г') && html.includes('ogʻirlikni 10 g aniqlikda yozish mumkin'), 'в «О нас» про вес на двух языках');
 });
 
 /* ---------- итог ---------- */
