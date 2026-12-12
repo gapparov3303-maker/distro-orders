@@ -313,6 +313,32 @@ button.lrow[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .dvs.wait{background:var(--warn-soft);color:var(--warn)}
 .dvcash{font-size:14px;color:var(--ink-2)}
 .dvcash b{color:var(--ink);font-variant-numeric:tabular-nums}
+.dvblks{display:grid;gap:8px}
+.dvlead{font-size:13px;line-height:1.45;margin:14px 2px 0}
+.dvblk{background:var(--bg);border:1.5px solid var(--edge);border-radius:14px;overflow:hidden}
+.dvbh{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:10px 14px;background:none;border:0;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.dvbh .dvbt{display:grid;gap:2px;min-width:0}
+.dvbh .dvbt b{font:700 17px/1.2 var(--f-display)}
+.dvbh .dvbt small{font-size:14px;font-weight:400;color:var(--ink-2);overflow-wrap:anywhere}
+.dvbh[aria-expanded="true"] .sbc{transform:rotate(-135deg);margin-bottom:-3px}
+.dvbb{padding:0 14px 12px}
+.dvbb[hidden]{display:none}
+.dvr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1.5px solid var(--edge)}
+.dvr .dvrt{display:grid;gap:2px;min-width:0}
+.dvr .dvrt b{font:700 15px/1.25 var(--f-display)}
+.dvr .dvrt small{font-size:13px;color:var(--ink-2);line-height:1.3}
+.dvr>.btn,.dvr>.ibtn,.dvr>.tgl{flex:none}
+.dvr.col{display:block}
+.dvr.col .pyrow{margin-top:8px}
+.tgl{appearance:none;position:relative;width:52px;height:30px;padding:0;border-radius:999px;border:1.5px solid var(--edge);background:var(--surface-2);cursor:pointer;transition:background .15s,border-color .15s}
+.tgl::after{content:"";position:absolute;top:3px;left:3px;width:21px;height:21px;border-radius:50%;background:var(--ink-2);transition:transform .15s,background .15s}
+.tgl[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
+.tgl[aria-checked="true"]::after{transform:translateX(22px);background:var(--accent-ink)}
+.tgl[disabled]{opacity:.5;cursor:default}
+.dvaddh{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:10px 14px;background:none;border:0;color:var(--ink);font:700 17px var(--f-display);text-align:left;cursor:pointer}
+.dvaddh .dvplus{font-size:22px;font-weight:800;margin-right:6px}
+#dv-addb .hint{margin:8px 0 10px}
+.dvaddh[aria-expanded="true"] .sbc{transform:rotate(-135deg);margin-bottom:-3px}
 .cfl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:0 0 10px}
 .cfs{display:flex;flex-wrap:wrap;gap:4px 6px;flex-basis:100%}
 .cfc{display:inline-block;font-size:12px;font-weight:700;line-height:1.35;padding:2px 9px;border-radius:999px;background:var(--mute-soft);color:var(--mute)}
@@ -940,6 +966,9 @@ button.sgn{cursor:pointer}
 .ibtn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .ibtn.ok{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .ibtn[disabled]{opacity:.5;cursor:default}
+.ibtn.bad{color:var(--bad);border-color:var(--bad)}
+.ibtn.cap{width:auto;gap:7px;padding:0 13px;font:700 14px var(--f-display)}
+.ibtn.cap svg{flex:none}
 html.sh-open,html.sh-open body{overflow:hidden}
 .fs-bg{position:fixed;inset:0;z-index:44;background:rgba(10,20,18,.5)}
 .fs{position:fixed;left:0;right:0;bottom:0;z-index:45;background:var(--surface);border-radius:22px 22px 0 0;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 -8px 30px rgba(10,20,18,.25);max-width:560px;margin:0 auto}
@@ -2642,7 +2671,7 @@ function sellerOpen(tab){
   if(tab==='stock'){loadStock();if(S.jrOpen)loadJournal()}
   if(tab==='reports')loadReport();
   if(tab==='debts')loadDebts();
-  if(tab==='dlv'){S.dv.open=null;S.dv.det=null;loadCouriers()}
+  if(tab==='dlv'){S.dv.open=null;S.dv.det=null;S.dv.blk={};S.dv.add=false;loadCouriers()}
   if(tab==='trash'){S.tr.open='';loadTrash()}
   if(tab==='calls')loadSellerCalls();
   if(tab==='dstat')loadCrStats();
@@ -3416,7 +3445,7 @@ async function crHandAns(n,ok){
    сервер отвечает цифрами и шторка просит подтвердить ещё раз. S.sv: via — откуда (courier|admin), mode — cancel|erase, only — заказ уже отменён, можно только стереть. */
 const svCanErase=()=>isOwner()&&S.admin;
 function svBtn(o,via){
-  const b=(label)=>'<button type="button" class="btn ghost sm dangerbtn" data-act="svopen" data-id="'+esc(o.id)+'" data-via="'+via+'">'+label+'</button>';
+  const b=(label)=>trashBtn('svopen',o.id,label,' data-via="'+via+'"');
   if(!o.fs)return '';
   if(o.status==='done'&&(via==='admin'||o.mine))return b(L('Удалить продажу','Sotuvni oʻchirish'));
   if(o.status==='cancelled'&&o.vd&&svCanErase())return b(L('В корзину','Oʻchirilganlarga'));
@@ -3966,7 +3995,7 @@ function crcCardHTML(x,seller){
     +(x.note?'<div class="note">'+esc(x.note)+'</div>':'')
     +(seller?'':'<div class="row-btns"><button type="button" class="btn sm" data-act="crcsell" data-id="'+id+'">'+L('Продать','Sotish')+'</button>'
       +(onsCan()?'<button type="button" class="btn ghost sm" data-act="crcedit" data-id="'+id+'">'+L('Изменить','Oʻzgartirish')+'</button>':'')
-      +'<button type="button" class="btn ghost sm crc-del" data-act="crcdel" data-id="'+id+'">'+L('Удалить','Oʻchirish')+'</button></div>')+'</div>';
+      +trashBtn('crcdel',id,L('Удалить запись','Yozuvni oʻchirish'))+'</div>')+'</div>';
 }
 /* записи по дням: просроченные первыми, дальше сегодня, завтра и так далее */
 function crcGroups(list,today,seller){
@@ -4221,7 +4250,7 @@ function crStatsHTML(){
 }
 
 /* ---------- продавец: доставщики ---------- */
-function newDv(){return {ok:false,list:[],name:'',phone:'',busy:false,open:null,mode:'',det:null,amount:'',hv:0,hr:0,why:'',note:''}}
+function newDv(){return {ok:false,list:[],name:'',phone:'',busy:false,open:null,mode:'',det:null,amount:'',hv:0,hr:0,why:'',note:'',blk:{},add:false}}
 async function loadCouriers(){
   if(!S.admin||!S.did)return;
   const r=await api('GET','/api/admin/couriers');
@@ -4236,26 +4265,76 @@ async function loadCouriers(){
 /* Сколько доставщиков требуют внимания: просрочили сдачу или есть сдачи без ответа или спорные. */
 const dvAlerts=()=>S.dv.list.filter(c=>c.late>0||c.hf>0).length;
 function dvState(c){return !c.joined?['wait',L('Ждёт входа по ссылке','Havola orqali kirishni kutmoqda')]:c.on?['ok',L('Работает','Ishlayapti')]:['off',L('Отключён','Oʻchirilgan')]}
+/* Красная иконка-корзина вместо текстовой кнопки «Удалить»: слово остаётся в подписи для экранного чтения и в подсказке. */
+/* Второе нажатие на корзину товара: кнопка раскрывается подписью «Точно удалить?» (первое только спрашивает). */
+const pdelAsk=id=>'<button type="button" class="ibtn bad cap" data-act="pdel" data-id="'+esc(id)+'" aria-label="'+esc(L('Точно удалить?','Aniq oʻchirilsinmi?'))+'">'+ICO.del+'<span>'+L('Точно удалить?','Aniq oʻchirilsinmi?')+'</span></button>';
+const trashBtn=(act,id,label,extra)=>'<button type="button" class="ibtn bad" data-act="'+act+'"'+(id?' data-id="'+esc(id)+'"':'')+' aria-label="'+esc(label)+'" title="'+esc(label)+'"'+(extra||'')+'>'+ICO.del+'</button>';
+/* Раздел «Доставщики»: сверху предупреждения, потом карточки, потом свёрнутое «Добавить доставщика», внизу пояснение. */
+function dvAddHTML(forced){
+  const d=S.dv,open=forced||d.add;
+  return '<div class="card sblk" style="margin-top:8px"><button type="button" class="dvaddh" data-act="dvaddt" aria-expanded="'+open+'" aria-controls="dv-addb"><span><span class="dvplus" aria-hidden="true">＋</span>'+L('Добавить доставщика','Yetkazuvchi qoʻshish')+'</span><span class="sbc" aria-hidden="true"></span></button>'
+    +'<div class="sbb" id="dv-addb"'+(open?'':' hidden')+'>'
+    +'<div class="pyrow"><input type="text" id="dv-name" maxlength="40" value="'+esc(d.name)+'" placeholder="'+esc(L('Имя','Ism'))+'"><input type="tel" id="dv-phone" maxlength="25" value="'+esc(d.phone)+'" placeholder="'+esc(L('Телефон (необязательно)','Telefon (ixtiyoriy)'))+'"></div>'+hintD('Имя нужно, чтобы отличать доставщиков в списке. Телефон можно не указывать. Пример: Рустам, +998 90 123 45 67.','Ism yetkazuvchilarni roʻyxatda ajratish uchun kerak. Telefonni yozmasa ham boʻladi. Masalan: Rustam, +998 90 123 45 67.')+''
+    +'<div class="pyrow"><button type="button" class="btn sm" data-act="dvadd"'+(d.busy?' disabled':'')+'>'+L('Получить ссылку','Havolani olish')+'</button></div>'
+    +'</div></div>';
+}
 function couriersHTML(){
   const d=S.dv;
-  let h='<p class="lead">'+L('Доставщики возят заказы с доставкой и принимают наличные. Когда вы отметите заказ «Готов к отправке», он придёт всем доставщикам в Telegram с кнопкой «Взял», и первый нажавший его возьмёт. Добавьте человека и отправьте ему ссылку: нажав её, он станет вашим доставщиком.','Yetkazuvchilar yetkazib berish buyurtmalarini olib boradi va naqd pul qabul qiladi. Buyurtmani «Joʻnatishga tayyor» deb belgilasangiz, u hamma yetkazuvchilarga Telegramda «Oldim» tugmasi bilan boradi, birinchi bosgan oladi. Odamni qoʻshing va unga havola yuboring: uni bosib, u yetkazuvchingiz boʻladi.')+'</p>';
-  h+='<div class="payb"><div class="pt">'+L('Добавить доставщика','Yetkazuvchi qoʻshish')+'</div>'
-    +'<div class="pyrow"><input type="text" id="dv-name" maxlength="40" value="'+esc(d.name)+'" placeholder="'+esc(L('Имя','Ism'))+'"><input type="tel" id="dv-phone" maxlength="25" value="'+esc(d.phone)+'" placeholder="'+esc(L('Телефон (необязательно)','Telefon (ixtiyoriy)'))+'"></div>'+hintD('Имя нужно, чтобы отличать доставщиков в списке. Телефон можно не указывать. Пример: Рустам, +998 90 123 45 67.','Ism yetkazuvchilarni roʻyxatda ajratish uchun kerak. Telefonni yozmasa ham boʻladi. Masalan: Rustam, +998 90 123 45 67.')+''
-    +'<div class="pyrow"><button type="button" class="btn sm" data-act="dvadd"'+(d.busy?' disabled':'')+'>'+L('Получить ссылку','Havolani olish')+'</button></div></div>';
-  if(!d.ok)return h+loadingHTML();
-  if(!d.list.length)return h+'<div class="empty"><b>'+L('Доставщиков пока нет','Yetkazuvchilar hozircha yoʻq')+'</b>'+L('Если возите заказы сами, этот раздел не нужен.','Buyurtmalarni oʻzingiz olib borsangiz, bu boʻlim kerak emas.')+'</div>';
-  const total=d.list.reduce((t,c)=>t+(c.cash||0),0);
-  if(total>0)h+='<div class="note warnnote" style="margin-top:8px">'+L('Наличные у доставщиков: ','Yetkazuvchilardagi naqd pul: ')+money(total)+'</div>';
-  const lateN=d.list.filter(c=>c.late>0).length;
-  if(lateN>0)h+='<div class="note warnnote" style="margin-top:8px">'+L('Не сдали деньги в срок: '+lateN+'. Они выделены ниже.','Pulni muddatida topshirmaganlar: '+lateN+'. Ular quyida belgilangan.')+'</div>';
-  return h+'<div class="dlist" style="margin-top:8px">'+d.list.map(dvCardHTML).join('')+'</div>';
+  let h='';
+  if(!d.ok)h+=loadingHTML();
+  else if(!d.list.length)h+='<div class="empty"><b>'+L('Доставщиков пока нет','Yetkazuvchilar hozircha yoʻq')+'</b>'+L('Если возите заказы сами, этот раздел не нужен.','Buyurtmalarni oʻzingiz olib borsangiz, bu boʻlim kerak emas.')+'</div>';
+  else{
+    const total=d.list.reduce((t,c)=>t+(c.cash||0),0);
+    if(total>0)h+='<div class="note warnnote">'+L('Наличные у доставщиков: ','Yetkazuvchilardagi naqd pul: ')+money(total)+'</div>';
+    const lateN=d.list.filter(c=>c.late>0).length;
+    if(lateN>0)h+='<div class="note warnnote" style="margin-top:8px">'+L('Не сдали деньги в срок: '+lateN+'. Они выделены ниже.','Pulni muddatida topshirmaganlar: '+lateN+'. Ular quyida belgilangan.')+'</div>';
+    h+='<div class="dlist" style="margin-top:8px">'+d.list.map(dvCardHTML).join('')+'</div>';
+  }
+  h+=dvAddHTML(d.ok&&!d.list.length);
+  return h+'<p class="lead dvlead">'+L('Доставщики возят заказы с доставкой и принимают наличные. Когда вы отметите заказ «Готов к отправке», он придёт всем доставщикам в Telegram с кнопкой «Взял», и первый нажавший его возьмёт. Добавьте человека и отправьте ему ссылку: нажав её, он станет вашим доставщиком.','Yetkazuvchilar yetkazib berish buyurtmalarini olib boradi va naqd pul qabul qiladi. Buyurtmani «Joʻnatishga tayyor» deb belgilasangiz, u hamma yetkazuvchilarga Telegramda «Oldim» tugmasi bilan boradi, birinchi bosgan oladi. Odamni qoʻshing va unga havola yuboring: uni bosib, u yetkazuvchingiz boʻladi.')+'</p>';
 }
+/* Один сворачиваемый блок карточки доставщика: заголовок, серая строка с нынешним значением, тело. */
+function dvBlkHTML(c,k,title,sum,inner,forced){
+  const open=!!S.dv.blk[c.id+':'+k]||!!forced,bid='dvb-'+c.id+'-'+k;
+  return '<div class="dvblk"><button type="button" class="dvbh" data-act="dvblk" data-id="'+esc(c.id)+'" data-k="'+k+'" aria-expanded="'+open+'" aria-controls="'+esc(bid)+'"><span class="dvbt"><b>'+esc(title)+'</b><small>'+esc(sum)+'</small></span><span class="sbc" aria-hidden="true"></span></button>'
+    +'<div class="dvbb" id="'+esc(bid)+'"'+(open?'':' hidden')+'>'+inner+'</div></div>';
+}
+const dvRow=(title,hint,ctl)=>'<div class="dvr"><div class="dvrt"><b>'+title+'</b>'+(hint?'<small>'+hint+'</small>':'')+'</div>'+ctl+'</div>';
 function dvCardHTML(c){
   const d=S.dv,st=dvState(c),open=d.open===c.id,dis=d.busy?' disabled':'';
   const btn=(act,label,cls,extra)=>'<button type="button" class="btn ghost sm'+(cls?' '+cls:'')+'" data-act="'+act+'" data-id="'+esc(c.id)+'"'+(extra||'')+dis+'>'+label+'</button>';
+  let fHand='',fNv='',fLim='',fDl='',fHist='';
+  if(open&&d.mode==='hand'){
+    fHand+='<div class="payb"><div class="pt">'+L('Доставщик сдал вам наличные','Yetkazuvchi sizga naqd pul topshirdi')+'</div>'
+      +'<div class="pyrow"><label for="dv-amount">'+L('Сумма','Summa')+'</label><input type="number" id="dv-amount" inputmode="numeric" min="1" step="1" value="'+esc(d.amount)+'" placeholder="0"'+dis+'><button type="button" class="chip" data-act="dvall">'+L('Всё','Hammasi')+'</button></div>'+hintD('Сколько наличных доставщик отдал вам, в сумах. «Всё» подставит всю сумму, что у него на руках.','Yetkazuvchi sizga qancha naqd pul berdi, soʻmda. «Hammasi» uning qoʻlidagi butun summani qoʻyadi.')+''
+      +'<div class="pyrow"><button type="button" class="btn sm" data-act="dvgo"'+dis+'>'+L('Записать','Yozish')+'</button><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div></div>';
+  }
+  if(open&&d.mode==='nv'){
+    fNv+='<h3 class="dsub">'+L('Не сверено','Tekshirilmagan')+'</h3><p class="rnote">'+L('Проверьте в банке, что деньги пришли, и нажмите «Деньги пришли». Пока вы не отметили, оплата числится за доставщиком.','Bankda pul tushganini tekshiring va «Pul tushdi»ni bosing. Belgilamaguncha toʻlov yetkazuvchi hisobida turadi.')+'</p>';
+    fNv+=!d.det?loadingHTML():d.det.nv&&d.det.nv.length?'<div class="lbox">'+d.det.nv.map(x=>nvRowHTML(x,c.id)).join('')+'</div>':'<div class="empty">'+L('Всё сверено.','Hammasi tekshirilgan.')+'</div>';
+    fNv+='<div class="pyrow" style="margin-top:8px"><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div>';
+  }
+  if(open&&d.mode==='lim'){
+    fLim+='<div class="payb"><div class="pt">'+L('Лимит наличных','Naqd limiti')+'</div>'
+      +'<div class="pmute">'+L('Если у доставщика на руках столько наличных или больше, он не может взять новый заказ и принять наличные оплаты долга, пока не сдаст деньги вам. Ноль — без лимита.','Yetkazuvchining qoʻlida shuncha yoki undan koʻp naqd pul boʻlsa, pulni sizga topshirmaguncha yangi buyurtma ola olmaydi va qarzning naqd toʻlovini qabul qila olmaydi. Nol — limitsiz.')+'</div>'
+      +'<div class="pyrow"><label for="dv-lim">'+L('Сумма','Summa')+'</label><input type="number" id="dv-lim" inputmode="numeric" min="0" step="1" value="'+esc(d.amount)+'" placeholder="0"'+dis+'><button type="button" class="chip" data-act="dvlimoff">'+L('Без лимита','Limitsiz')+'</button></div>'+hintD('Сумма в сумах. Пример: 5000000. Ноль — без лимита.','Summa soʻmda. Masalan: 5000000. Nol — limitsiz.')+''
+      +'<div class="pyrow"><button type="button" class="btn sm" data-act="dvlimgo"'+dis+'>'+L('Сохранить','Saqlash')+'</button><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div></div>';
+  }
+  if(open&&d.mode==='dl'){
+    const opts=[[0,L('В тот же день','Shu kuni')],[1,L('1 день','1 kun')],[3,L('3 дня','3 kun')],[-1,L('Без срока','Muddatsiz')]];
+    if(!opts.some(x=>x[0]===c.dl))opts.splice(1,0,[c.dl,dlName(c.dl)]);
+    fDl+='<div class="payb"><div class="pt">'+L('Срок сдачи наличных','Naqd pulni topshirish muddati')+'</div>'
+      +'<div class="pmute">'+L('Сколько доставщик может держать наличные, не сдав их вам. Если срок прошёл, он не может взять новый заказ и принять наличные оплаты долга, пока не сдаст деньги. Безналичные оплаты принимать может.','Yetkazuvchi naqd pulni sizga topshirmay qancha ushlab turishi mumkin. Muddat oʻtsa, u pulni topshirmaguncha yangi buyurtma ola olmaydi va qarzning naqd toʻlovini qabul qila olmaydi. Naqdsiz toʻlovlarni qabul qila oladi.')+'</div>'
+      +'<div class="pyrow">'+opts.map(x=>'<button type="button" class="chip" data-act="dvdlgo" data-v="'+x[0]+'" aria-pressed="'+(c.dl===x[0])+'"'+dis+'>'+x[1]+'</button>').join('')+'</div>'
+      +'<div class="pyrow"><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div></div>';
+  }
+  if(open&&d.mode==='hist'){
+    fHist+=!d.det?loadingHTML():d.det.rows.length?'<div class="lbox">'+d.det.rows.map(r=>crRowHTML(r,c.id)).join('')+'</div>':'<div class="empty">'+L('Записей пока нет.','Yozuvlar hozircha yoʻq.')+'</div>';
+    if(d.det&&d.det.rows.length&&isOwner())fHist+=dvRow(L('Убрать записи в корзину','Yozuvlarni oʻchirilganlarga oʻtkazish'),L('История станет пустой, деньги на руках не изменятся.','Tarix boʻsh boʻladi, qoʻldagi pul oʻzgarmaydi.'),trashBtn('dvtrash',c.id,L('Убрать записи в корзину','Yozuvlarni oʻchirilganlarga oʻtkazish'),dis));
+  }
   let h='<div class="dvc"><div class="dvh"><div class="dn"><b>'+esc(c.name)+'</b><small>'+esc(c.phone||L('телефон не указан','telefon koʻrsatilmagan'))+'</small></div><span class="dvs '+st[0]+'">'+st[1]+'</span></div>'
-    +'<div class="dvcash">'+L('Наличные на руках: ','Qoʻldagi naqd pul: ')+'<b>'+money(c.cash)+'</b>'+(c.lim>0?' · '+L('лимит ','limit ')+money(c.lim)+(c.cash>=c.lim?' · <b class="bad">'+L('достигнут','yetdi')+'</b>':''):'')+'</div>'
-    +'<div class="dvcash">'+L('Срок сдачи: ','Topshirish muddati: ')+'<b>'+dlName(c.dl)+'</b>'+(c.cash>0&&c.cs?' · '+L('самые старые деньги с ','eng eski pul ')+esc(jrDate(c.cs)):'')+(c.late>0?' · <b class="bad">'+L('просрочка '+c.late+' дн.','kechikish '+c.late+' kun')+'</b>':'')+'</div>'
+    +'<div class="dvcash">'+L('Наличные на руках: ','Qoʻldagi naqd pul: ')+'<b>'+money(c.cash)+'</b>'+(c.lim>0&&c.cash>=c.lim?' · <b class="bad">'+L('лимит достигнут','limit yetdi')+'</b>':'')+'</div>'
+    +(c.cash>0&&c.cs?'<div class="dvcash">'+L('Самые старые деньги с ','Eng eski pul ')+esc(jrDate(c.cs))+(c.late>0?' · <b class="bad">'+L('просрочка '+c.late+' дн.','kechikish '+c.late+' kun')+'</b>':'')+'</div>':'')
     +(c.late>0?'<div class="note warnnote">'+L('Доставщик не сдал деньги в срок. Новые заказы и наличные оплаты долга ему закрыты, пока не сдаст. Безналичные оплаты принимать может.','Yetkazuvchi pulni muddatida topshirmadi. Topshirmaguncha unga yangi buyurtma va qarzning naqd toʻlovi yopiq. Naqdsiz toʻlovlarni qabul qila oladi.')+'</div>':'')
     +(c.hf>0?'<div class="note warnnote">'+L('Сдач без подтверждения: '+c.hf+'. Доставщик ответил «Не так», не получил сообщение или молчит больше суток. Откройте «История» и закройте вопрос с комментарием.','Tasdiqlanmagan topshirishlar: '+c.hf+'. Yetkazuvchi «Notoʻgʻri» dedi, xabarni olmadi yoki bir sutkadan ortiq jim. «Tarix»ni oching va savolni izoh bilan yoping.')+'</div>':'')
     +(c.hw>0?'<div class="dvcash">'+L('Ждём ответа доставщика на сдачу: ','Yetkazuvchining topshirishga javobi kutilmoqda: ')+'<b>'+c.hw+'</b></div>':'')
@@ -4266,55 +4345,32 @@ function dvCardHTML(c){
       +'<div class="pyrow"><button type="button" class="btn sm" data-act="copy" data-v="'+esc(c.link)+'">'+L('Копировать ссылку','Havolani nusxalash')+'</button>'
       +'<a class="btn ghost sm" data-act="contact" href="https://t.me/share/url?url='+encodeURIComponent(c.link)+'&amp;text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener">'+L('Отправить в Telegram','Telegramga yuborish')+'</a></div>';
   }
-  h+='<div class="pyrow">'
+  if(c.cash>0||c.nvn>0)h+='<div class="pyrow">'
     +(c.cash>0?btn('dvhand',L('Принял деньги','Pulni qabul qildim'),'',open&&d.mode==='hand'?' aria-pressed="true"':''):'')
-    +(c.nvn>0?btn('dvnv',L('Не сверено · ','Tekshirilmagan · ')+c.nvn,'',open&&d.mode==='nv'?' aria-pressed="true"':''):'')
-    +(c.joined?btn('dvlim',L('Лимит наличных','Naqd limiti'),'',open&&d.mode==='lim'?' aria-pressed="true"':''):'')
-    +btn('dvdl',L('Срок сдачи','Topshirish muddati'),'',open&&d.mode==='dl'?' aria-pressed="true"':'')
-    +(c.joined?btn('dvdm',c.dm>0?L('Скидка: до '+c.dm+'%','Chegirma: '+c.dm+'% gacha'):L('Скидка: нет','Chegirma: yoʻq'),'',open&&d.mode==='dm'?' aria-pressed="true"':''):'')
-    +btn('dvhist',L('История','Tarix'))
-    +(c.joined?btn('dvflag',c.credit?L('Долг: разрешён','Qarz: ruxsat'):L('Долг: запрещён','Qarz: taqiqlangan'),'',' data-k="credit"'):'')
-    +(c.joined?btn('dvflag',c.on?L('Отключить','Oʻchirib qoʻyish'):L('Включить','Yoqish'),'',' data-k="on"'):'')
-    +btn('dvlink',c.joined?L('Новая ссылка','Yangi havola'):L('Обновить ссылку','Havolani yangilash'))
-    +btn('dvdel',L('Удалить','Oʻchirish'),'dangerbtn')+'</div>';
-  if(open&&d.mode==='hand'){
-    h+='<div class="payb"><div class="pt">'+L('Доставщик сдал вам наличные','Yetkazuvchi sizga naqd pul topshirdi')+'</div>'
-      +'<div class="pyrow"><label for="dv-amount">'+L('Сумма','Summa')+'</label><input type="number" id="dv-amount" inputmode="numeric" min="1" step="1" value="'+esc(d.amount)+'" placeholder="0"'+dis+'><button type="button" class="chip" data-act="dvall">'+L('Всё','Hammasi')+'</button></div>'+hintD('Сколько наличных доставщик отдал вам, в сумах. «Всё» подставит всю сумму, что у него на руках.','Yetkazuvchi sizga qancha naqd pul berdi, soʻmda. «Hammasi» uning qoʻlidagi butun summani qoʻyadi.')+''
-      +'<div class="pyrow"><button type="button" class="btn sm" data-act="dvgo"'+dis+'>'+L('Записать','Yozish')+'</button><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div></div>';
+    +(c.nvn>0?btn('dvnv',L('Не сверено · ','Tekshirilmagan · ')+c.nvn,'',open&&d.mode==='nv'?' aria-pressed="true"':''):'')+'</div>';
+  h+=fHand+fNv;
+  // «Деньги»: лимит наличных и срок сдачи; «Изменить» открывает форму внутри блока
+  const moneyBlk=(c.joined?dvRow(L('Лимит наличных','Naqd limiti'),c.lim>0?money(c.lim):L('не задан','belgilanmagan'),btn('dvlim',L('Изменить','Oʻzgartirish'),'',open&&d.mode==='lim'?' aria-pressed="true"':''))+(fLim||''):'')
+    +dvRow(L('Срок сдачи','Topshirish muddati'),dlName(c.dl),btn('dvdl',L('Изменить','Oʻzgartirish'),'',open&&d.mode==='dl'?' aria-pressed="true"':''))+fDl;
+  const sumMoney=(c.joined?(c.lim>0?L('лимит ','limit ')+money(c.lim):L('лимит не задан','limit belgilanmagan'))+' · ':'')+L('срок ','muddat ')+dlName(c.dl);
+  h+='<div class="dvblks">'+dvBlkHTML(c,'money',L('Деньги','Pul'),sumMoney,moneyBlk,open&&(d.mode==='lim'||d.mode==='dl'));
+  // «Условия»: скидка и продажа в долг; только у того, кто уже вошёл
+  if(c.joined){
+    const dmOpts=[[0,L('Нельзя','Mumkin emas')],[3,'3%'],[5,'5%'],[10,'10%'],[15,'15%'],[20,'20%'],[30,'30%']];
+    if(!dmOpts.some(x=>x[0]===c.dm))dmOpts.push([c.dm,c.dm+'%']);
+    const cond='<div class="dvr col"><div class="dvrt"><b>'+L('Скидка доставщика','Yetkazuvchi chegirmasi')+'</b><small>'+L('Если доставщик ещё и агент, в «Продаже на месте» он может назвать свою цену за единицу, но не ниже этого предела.','Yetkazuvchi agent ham boʻlsa, «Joyida sotuv»da birlik narxini oʻzi aytishi mumkin, lekin bu chegaradan past emas.')+'</small></div>'
+      +'<div class="pyrow">'+dmOpts.map(x=>'<button type="button" class="chip" data-act="dvdmgo" data-id="'+esc(c.id)+'" data-v="'+x[0]+'" aria-pressed="'+(c.dm===x[0])+'"'+dis+'>'+x[1]+'</button>').join('')+'</div></div>'
+      +dvRow(L('Продажа в долг','Qarzga sotish'),L('Доставщик может записать оплату «в долг».','Yetkazuvchi toʻlovni «qarzga» yozishi mumkin.'),'<button type="button" class="tgl" role="switch" aria-checked="'+!!c.credit+'" aria-label="'+esc(L('Продажа в долг','Qarzga sotish'))+'" data-act="dvflag" data-id="'+esc(c.id)+'" data-k="credit"'+dis+'></button>');
+    const sumCond=(c.dm>0?L('скидка до '+c.dm+'%','chegirma '+c.dm+'% gacha'):L('скидки нет','chegirma yoʻq'))+' · '+(c.credit?L('долг разрешён','qarz ruxsat'):L('долг запрещён','qarz taqiqlangan'));
+    h+=dvBlkHTML(c,'terms',L('Условия','Shartlar'),sumCond,cond);
   }
-  if(open&&d.mode==='nv'){
-    h+='<h3 class="dsub">'+L('Не сверено','Tekshirilmagan')+'</h3><p class="rnote">'+L('Проверьте в банке, что деньги пришли, и нажмите «Деньги пришли». Пока вы не отметили, оплата числится за доставщиком.','Bankda pul tushganini tekshiring va «Pul tushdi»ni bosing. Belgilamaguncha toʻlov yetkazuvchi hisobida turadi.')+'</p>';
-    h+=!d.det?loadingHTML():d.det.nv&&d.det.nv.length?'<div class="lbox">'+d.det.nv.map(x=>nvRowHTML(x,c.id)).join('')+'</div>':'<div class="empty">'+L('Всё сверено.','Hammasi tekshirilgan.')+'</div>';
-    h+='<div class="pyrow" style="margin-top:8px"><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div>';
-  }
-  if(open&&d.mode==='lim'){
-    h+='<div class="payb"><div class="pt">'+L('Лимит наличных','Naqd limiti')+'</div>'
-      +'<div class="pmute">'+L('Если у доставщика на руках столько наличных или больше, он не может взять новый заказ и принять наличные оплаты долга, пока не сдаст деньги вам. Ноль — без лимита.','Yetkazuvchining qoʻlida shuncha yoki undan koʻp naqd pul boʻlsa, pulni sizga topshirmaguncha yangi buyurtma ola olmaydi va qarzning naqd toʻlovini qabul qila olmaydi. Nol — limitsiz.')+'</div>'
-      +'<div class="pyrow"><label for="dv-lim">'+L('Сумма','Summa')+'</label><input type="number" id="dv-lim" inputmode="numeric" min="0" step="1" value="'+esc(d.amount)+'" placeholder="0"'+dis+'><button type="button" class="chip" data-act="dvlimoff">'+L('Без лимита','Limitsiz')+'</button></div>'+hintD('Сумма в сумах. Пример: 5000000. Ноль — без лимита.','Summa soʻmda. Masalan: 5000000. Nol — limitsiz.')+''
-      +'<div class="pyrow"><button type="button" class="btn sm" data-act="dvlimgo"'+dis+'>'+L('Сохранить','Saqlash')+'</button><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div></div>';
-  }
-  if(open&&d.mode==='dl'){
-    const opts=[[0,L('В тот же день','Shu kuni')],[1,L('1 день','1 kun')],[3,L('3 дня','3 kun')],[-1,L('Без срока','Muddatsiz')]];
-    if(!opts.some(x=>x[0]===c.dl))opts.splice(1,0,[c.dl,dlName(c.dl)]);
-    h+='<div class="payb"><div class="pt">'+L('Срок сдачи наличных','Naqd pulni topshirish muddati')+'</div>'
-      +'<div class="pmute">'+L('Сколько доставщик может держать наличные, не сдав их вам. Если срок прошёл, он не может взять новый заказ и принять наличные оплаты долга, пока не сдаст деньги. Безналичные оплаты принимать может.','Yetkazuvchi naqd pulni sizga topshirmay qancha ushlab turishi mumkin. Muddat oʻtsa, u pulni topshirmaguncha yangi buyurtma ola olmaydi va qarzning naqd toʻlovini qabul qila olmaydi. Naqdsiz toʻlovlarni qabul qila oladi.')+'</div>'
-      +'<div class="pyrow">'+opts.map(x=>'<button type="button" class="chip" data-act="dvdlgo" data-v="'+x[0]+'" aria-pressed="'+(c.dl===x[0])+'"'+dis+'>'+x[1]+'</button>').join('')+'</div>'
-      +'<div class="pyrow"><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div></div>';
-  }
-  if(open&&d.mode==='dm'){
-    const opts=[[0,L('Нельзя','Mumkin emas')],[3,'3%'],[5,'5%'],[10,'10%'],[15,'15%'],[20,'20%'],[30,'30%']];
-    if(!opts.some(x=>x[0]===c.dm))opts.push([c.dm,c.dm+'%']);
-    h+='<div class="payb"><div class="pt">'+L('Скидка доставщика','Yetkazuvchi chegirmasi')+'</div>'
-      +'<div class="pmute">'+L('Если доставщик ещё и агент, в «Продаже на месте» он может назвать свою цену за единицу, но не ниже этого предела. В заказе вы увидите обычную цену, новую и кто скинул. Скидка компании по сумме заказа на такой заказ не накладывается. «Нельзя» — скидка выключена.','Agar yetkazuvchi agent ham boʻlsa, «Joyida sotuv»da birligi uchun oʻz narxini ayta oladi, lekin bu chegaradan past emas. Buyurtmada odatiy narx, yangi narx va kim tushirgani koʻrinadi. Buyurtma summasiga qarab beriladigan kompaniya chegirmasi bunday buyurtmaga qoʻshilmaydi. «Mumkin emas» — chegirma oʻchirilgan.')+'</div>'
-      +'<div class="pyrow">'+opts.map(x=>'<button type="button" class="chip" data-act="dvdmgo" data-v="'+x[0]+'" aria-pressed="'+(c.dm===x[0])+'"'+dis+'>'+x[1]+'</button>').join('')+'</div>'
-      +'<div class="pyrow"><button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div></div>';
-  }
-  if(open&&d.mode==='hist'){
-    h+='<h3 class="dsub">'+L('Касса доставщика','Yetkazuvchi kassasi')+'</h3>';
-    h+=!d.det?loadingHTML():d.det.rows.length?'<div class="lbox">'+d.det.rows.map(r=>crRowHTML(r,c.id)).join('')+'</div>':'<div class="empty">'+L('Записей пока нет.','Yozuvlar hozircha yoʻq.')+'</div>';
-    h+='<div class="pyrow" style="margin-top:8px">'+(d.det&&d.det.rows.length&&isOwner()?'<button type="button" class="btn ghost sm dangerbtn" data-act="dvtrash" data-id="'+esc(c.id)+'"'+dis+'>'+L('Убрать записи в корзину','Yozuvlarni oʻchirilganlarga oʻtkazish')+'</button>':'')+'<button type="button" class="btn ghost sm" data-act="dvclose">'+L('Закрыть','Yopish')+'</button></div>';
-  }
-  return h+'</div>';
+  h+=dvBlkHTML(c,'hist',L('История','Tarix'),L('записи кассы доставщика','yetkazuvchi kassasi yozuvlari'),fHist,open&&d.mode==='hist');
+  // «Доступ»: включить или отключить, новая ссылка, удаление
+  const acc=(c.joined?dvRow(L('Доступ в приложение','Ilovaga kirish'),c.on?L('сейчас работает','hozir ishlayapti'):L('сейчас отключён','hozir oʻchirilgan'),btn('dvflag',c.on?L('Отключить','Oʻchirib qoʻyish'):L('Включить','Yoqish'),'',' data-k="on"')):'')
+    +dvRow(L('Ссылка для входа','Kirish havolasi'),L('прежняя перестанет работать','eskisi ishlamay qoladi'),btn('dvlink',c.joined?L('Новая ссылка','Yangi havola'):L('Обновить ссылку','Havolani yangilash')))
+    +dvRow(L('Удалить доставщика','Yetkazuvchini oʻchirish'),L('его заказы вернутся к другим доставщикам','uning buyurtmalari boshqa yetkazuvchilarga qaytadi'),trashBtn('dvdel',c.id,L('Удалить доставщика','Yetkazuvchini oʻchirish'),dis));
+  h+=dvBlkHTML(c,'access',L('Доступ','Kirish'),st[1].toLowerCase(),acc);
+  return h+'</div></div>';
 }
 const dvErr=er=>({bad_dl:L('Срок — от 0 до 30 дней или «без срока»','Muddat — 0 dan 30 kungacha yoki «muddatsiz»'),has_hq:L('У доставщика есть сдачи без ответа или спорные. Сначала закройте их.','Yetkazuvchida javobsiz yoki bahsli topshirishlar bor. Avval ularni yoping.'),bad_reason:L('Напишите причину (от 3 букв)','Sababni yozing (kamida 3 ta harf)'),bad_note:L('Напишите комментарий (от 3 букв)','Izoh yozing (kamida 3 ta harf)'),already:L('Эта запись уже обработана','Bu yozuv allaqachon qayta ishlangan'),not_flagged:L('Эта запись ещё не спорная','Bu yozuv hali bahsli emas'),has_nv:L('У доставщика есть неподтверждённые оплаты картой или переводом. Сначала сверьте их.','Yetkazuvchida tasdiqlanmagan karta yoki oʻtkazma toʻlovlari bor. Avval ularni tekshiring.'),bad_lim:L('Лимит — целое число сум, 0 — без лимита','Limit — butun son, 0 — limitsiz'),bad_dm:L('Скидка — целое число процентов от 0 до 50','Chegirma — 0 dan 50 gacha butun foiz'),bad_name:L('Введите имя (от 2 букв)','Ismni kiriting (kamida 2 harf)'),bad_phone:L('Проверьте номер телефона','Telefon raqamini tekshiring'),too_many:L('Слишком много доставщиков','Yetkazuvchilar juda koʻp'),has_cash:L('У доставщика есть наличные. Сначала отметьте, что он их сдал.','Yetkazuvchida naqd pul bor. Avval uni topshirganini belgilang.'),bad_amount:L('Сумма больше, чем у доставщика на руках','Summa yetkazuvchi qoʻlidagidan katta')}[er]||L('Не получилось. Проверьте соединение.','Muvaffaqiyatsiz. Ulanishni tekshiring.'));
 async function dvAdd(){
@@ -4326,7 +4382,7 @@ async function dvAdd(){
   const r=await api('POST','/api/admin/couriers',{name:d.name.trim(),phone:d.phone.trim()});
   d.busy=false;
   if(!r.ok||!r.data||!r.data.courier){toast(dvErr(r.data&&r.data.error));paintSeller();return}
-  d.name='';d.phone='';
+  d.name='';d.phone='';d.add=false;
   toast(L('Готово. Отправьте доставщику ссылку.','Tayyor. Yetkazuvchiga havolani yuboring.'));
   await loadCouriers();paintSeller();
 }
@@ -4340,6 +4396,20 @@ async function dvOpen(id,mode){
   if(d.open!==id)return;
   if(r.ok&&r.data&&r.data.courier)d.det=r.data;
   paintSeller();
+}
+/* Блоки карточки: «История» живёт в d.open/d.mode (туда грузятся записи), «Деньги» открыты и пока открыта форма лимита или срока; остальные просто запоминаются в d.blk. */
+function dvBlk(id,k){
+  const d=S.dv;
+  if(k==='hist'){dvOpen(id,'hist');return}
+  const key=id+':'+k,forced=k==='money'&&d.open===id&&(d.mode==='lim'||d.mode==='dl');
+  if(d.blk[key]||forced){d.blk[key]=false;if(forced){d.open=null;d.det=null}}
+  else d.blk[key]=true;
+  paintSeller();
+}
+function dvAddToggle(){
+  const d=S.dv;
+  d.add=!d.add;paintSeller();
+  const n=d.add&&$('#dv-name');if(n)n.focus();
 }
 async function dvVerify(id,nv){
   const d=S.dv;if(d.busy)return;
@@ -4402,15 +4472,14 @@ async function dvSetLim(v){
   toast(lim>0?L('Лимит наличных: '+money(lim),'Naqd limiti: '+money(lim)):L('Лимит снят','Limit olib tashlandi'));
   await loadCouriers();paintSeller();
 }
-async function dvSetDm(v){
-  const d=S.dv,c=d.list.find(x=>x.id===d.open);
+async function dvSetDm(id,v){
+  const d=S.dv,c=d.list.find(x=>x.id===id);
   if(!c||d.busy)return;
   if(!Number.isInteger(v)||v<0||v>50){toast(dvErr('bad_dm'));return}
   d.busy=true;paintSeller();
   const r=await api('PUT','/api/admin/couriers/'+c.id,{dm:v});
   d.busy=false;
   if(!r.ok||!r.data||!r.data.courier){toast(dvErr(r.data&&r.data.error));paintSeller();return}
-  d.open=null;d.det=null;
   toast(v>0?L('Скидка доставщика: до '+v+'%','Yetkazuvchi chegirmasi: '+v+'% gacha'):L('Скидка выключена','Chegirma oʻchirildi'));
   await loadCouriers();paintSeller();
 }
@@ -4499,7 +4568,7 @@ function trRowHTML(x){
   let h='<button type="button" class="lrow" data-act="tropen" data-id="'+esc(x.id)+'" aria-expanded="'+on+'"><span class="lt"><b>'+t+'</b><small>'+esc(jrDate(new Date(x.t).toISOString()))+'</small></span><span class="lsum">'+sum+'</span><span class="lchev">'+ICO.chev+'</span></button>';
   if(on){
     h+='<div class="trd">'+(!det?loadingHTML():'<div class="trl"><span>'+L('Убрал','Olib tashladi')+'</span><b>'+esc(det.bn||'')+' · '+esc(jrDate(det.t))+'</b></div>'+(det.k==='sale'?trSaleHTML(det):trCashHTML(det))
-      +'<div class="pyrow" style="margin-top:8px"><button type="button" class="btn ghost sm dangerbtn" data-act="trdel" data-id="'+esc(x.id)+'"'+(S.tr.busy?' disabled':'')+'>'+L('Удалить навсегда','Butunlay oʻchirish')+'</button></div>')+'</div>';
+      +'<div class="pyrow" style="margin-top:8px">'+trashBtn('trdel',x.id,L('Удалить навсегда','Butunlay oʻchirish'),S.tr.busy?' disabled':'')+'</div>')+'</div>';
   }
   return h;
 }
@@ -4509,7 +4578,7 @@ function trashHTML(){
   if(!t.ok)return h+loadingHTML();
   if(!t.items.length)return h+'<div class="empty"><b>'+L('Корзина пуста','Oʻchirilganlar boʻsh')+'</b></div>';
   h+='<div class="note'+(full?' warnnote':'')+'">'+L('В корзине: ','Oʻchirilganlarda: ')+'<b>'+t.items.length+' '+L('из','/')+' '+t.max+'</b>'+(full?'. '+L('Корзина полна: пока её не очистите, новые продажи в неё не уйдут.','Toʻla: uni tozalamaguncha yangi sotuvlar unga tushmaydi.'):'')+'</div>';
-  h+='<div class="pyrow" style="margin:8px 0"><button type="button" class="btn ghost sm dangerbtn" data-act="trall"'+(t.busy?' disabled':'')+'>'+L('Очистить корзину','Hammasini tozalash')+'</button></div>';
+  h+='<div class="pyrow" style="margin:8px 0"><button type="button" class="ibtn bad cap" data-act="trall" aria-label="'+esc(L('Очистить корзину','Oʻchirilganlarni tozalash'))+'" title="'+esc(L('Очистить корзину','Oʻchirilganlarni tozalash'))+'"'+(t.busy?' disabled':'')+'>'+ICO.del+'<span>'+L('Очистить','Tozalash')+'</span></button></div>';
   return h+'<div class="lbox">'+t.items.map(trRowHTML).join('')+'</div>';
 }
 async function trOpen(id){
@@ -4757,7 +4826,7 @@ function modCard(p){
   return '<div class="mcard '+p.ms+'" id="prow-'+id+'"><div class="mtop"><div class="mth">'+th+'</div><div class="mtx"><b>'+esc(nm(p))+'</b><small>'+(w?esc(w)+' · ':'')+money(p.price)+'</small>'+modTag(p)+'</div></div>'
     +(ret?modReasonHTML(p):'<div class="unit" style="margin:8px 0 0">'+L('Отправлено: '+agoTxt(p.mt)+'. Покупатели видят товар серым, без цены, пока площадка не проверит.','Yuborilgan: '+agoTxt(p.mt)+'. Platforma tekshirmaguncha xaridorlar mahsulotni kulrang, narxsiz koʻradi.')+'</div>')
     +'<div class="mact">'+(ret?'<button type="button" class="btn sm" data-act="mfix" data-id="'+id+'">'+L('Исправить','Tuzatish')+'</button><button type="button" class="btn ghost sm" data-act="msub1" data-id="'+id+'"'+(S.msubBusy?' disabled':'')+'>'+L('Отправить снова','Qayta yuborish')+'</button>':'')
-    +'<button type="button" class="btn ghost sm" data-act="pdel" data-id="'+id+'">'+L('Удалить товар','Mahsulotni oʻchirish')+'</button></div></div>';
+    +trashBtn('pdel',id,L('Удалить товар','Mahsulotni oʻchirish'))+'</div></div>';
 }
 /* сервер ведёт статусы сам: после сохранения берём их из ответа (названия, цены и фото на экране не трогаем) */
 function mergeMod(prod){
@@ -4970,7 +5039,7 @@ function prodBody(p){
     +vidHTML(p)
     +psvHTML(p)
     +'<div class="full pact">'
-    +'<button type="button" class="btn ghost sm" data-act="pdel" data-id="'+id+'">'+(S.cd===p.id?L('Точно удалить?','Aniq oʻchirilsinmi?'):L('Удалить товар','Mahsulotni oʻchirish'))+'</button>'
+    +(S.cd===p.id?pdelAsk(id):trashBtn('pdel',id,L('Удалить товар','Mahsulotni oʻchirish')))
     +'<button type="button" class="btn ghost sm pfi pfoldbtn" data-act="pfold" data-id="'+id+'" title="'+esc(L('Свернуть','Yigʻish'))+'" aria-label="'+esc(L('Свернуть','Yigʻish'))+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button></div>'
     +'<div class="full mf" id="mf-'+id+'">'+modFootInner(p)+'</div>'
     +'</div>';
@@ -5076,7 +5145,7 @@ function prodCatHTML(c){
   h+='<div class="plist">'+list.map(prodRow).join('')+'</div>';
   h+='<div style="margin-top:10px"><button type="button" class="btn" data-act="pnew">'+L('+ Добавить товар','+ Mahsulot qoʻshish')+'</button></div>';
   h+='<div class="note" style="margin:10px 0 0">'+L('Фото сжимается на телефоне. Снимите галочку «В наличии», если товара нет: он останется в каталоге серым. Выключите «Показывать покупателям», чтобы убрать товар из каталога совсем; включите, и он вернётся.','Rasm telefonda siqiladi. Mahsulot boʻlmasa, «Mavjud» belgisini olib tashlang: u katalogda kulrang boʻlib qoladi. Mahsulotni katalogdan butunlay olib qoʻyish uchun «Xaridorlarga koʻrsatish» ni oʻchiring; yoqsangiz, u qaytadi.')+'</div>';
-  h+='<div style="margin-top:16px"><button type="button" class="btn ghost sm dangerbtn" data-act="cdel" data-id="'+id+'">'+L('Удалить категорию','Kategoriyani oʻchirish')+'</button></div>';
+  h+='<div style="margin-top:16px">'+trashBtn('cdel',id,L('Удалить категорию','Kategoriyani oʻchirish'))+'</div>';
   return h;
 }
 /* открыть категорию («» — вернуться к списку): стрелка Telegram «Назад» тоже закрывает категорию (navOver) */
@@ -8123,7 +8192,7 @@ function ownBzHTML(){
       +'<div class="full"><label class="lab" for="bze-hu-'+esc(b.id)+'">'+L('Как это работает · по-узбекски','Bu qanday ishlaydi · oʻzbekcha')+' <span class="ltag">UZ</span></label><textarea id="bze-hu-'+esc(b.id)+'" data-bze="howUz" data-bid="'+esc(b.id)+'" rows="6" maxlength="1500">'+esc(e.howUz===undefined?(b.howUz||''):e.howUz)+'</textarea>'+hintD('Первая строка — заголовок, каждая следующая — отдельный шаг с номером. До 9 строк. Пусто — блок на экране базара не показывается.','Birinchi qator — sarlavha, har bir keyingisi — raqamli alohida qadam. 9 qatorgacha. Boʻsh boʻlsa — bozor ekranida blok koʻrsatilmaydi.')+'</div>'
       +'</div><div class="unit" style="margin-top:8px">'+esc(n?L(n+' '+plDistr(n),n+' ta sotuvchi'):L('Пока никого','Hozircha hech kim yoʻq'))+'</div>'
       +'<div class="row-btns" style="margin-top:8px"><button type="button" class="btn ghost sm" data-act="bzsave" data-id="'+esc(b.id)+'"'+(o.busy?' disabled':'')+'>'+L('Сохранить','Saqlash')+'</button>'
-      +'<button type="button" class="btn ghost sm" data-act="bzdel" data-id="'+esc(b.id)+'"'+(o.busy?' disabled':'')+'>'+L('Удалить','Oʻchirish')+'</button></div></div>';
+      +trashBtn('bzdel',b.id,L('Удалить базар','Bozorni oʻchirish'),o.busy?' disabled':'')+'</div></div>';
   }).join('');
 }
 async function bzAdd(){
@@ -8205,7 +8274,7 @@ function ownListHTML(){
         +'<button type="button" class="btn ghost sm" data-act="owntoggle" data-id="'+esc(r.id)+'"'+(o.busy?' disabled':'')+'>'+(r.on?L('Скрыть и закрыть заказы','Yashirish va buyurtmani yopish'):L('Вернуть в список','Roʻyxatga qaytarish'))+'</button>'
         +'<button type="button" class="btn ghost sm" data-act="ownreset" data-id="'+esc(r.id)+'"'+(o.busy?' disabled':'')+'>'+(sure?L('Точно? Вошедшие по прежнему коду потеряют доступ','Aniqmi? Eski kod bilan kirganlar kirolmaydi'):L('Новый код','Yangi kod'))+'</button>'
         +(r.link?'<button type="button" class="btn ghost sm" data-act="copy" data-v="'+esc(r.link)+'" data-ok="'+esc(L('Ссылка скопирована','Havola nusxalandi'))+'" data-lab="">'+L('Ссылка для покупателей','Xaridorlar uchun havola')+'</button>':'')
-        +(r.id!=='main'?'<button type="button" class="btn ghost sm" data-act="owndel" data-id="'+esc(r.id)+'"'+(o.busy?' disabled':'')+'>'+L('Удалить','Oʻchirish')+'</button>':'')
+        +(r.id!=='main'?trashBtn('owndel',r.id,L('Удалить компанию','Kompaniyani oʻchirish'),o.busy?' disabled':''):'')
         +'</div></div></div>';
     }).join('');
   if(!o.shops.length)h+='<div class="empty"><b>'+L('Продавцов пока нет','Sotuvchilar hozircha yoʻq')+'</b>'+L('Добавьте первого: он получит личный код.','Birinchisini qoʻshing: u shaxsiy kod oladi.')+'</div>';
@@ -8649,7 +8718,7 @@ function ownPeopleHTML(part){
   h+=o.perr?'<div class="err" role="alert" style="margin-bottom:10px">'+esc(o.perr)+'</div>':'';
   h+='<div class="card"><h3>'+L('Районы и города','Tuman va shaharlar')+'</h3><div class="unit">'+L('Районы и города, по которым агенты закрепляют покупателей. Например: Навои, Зарафшан, Кармана.','Agentlar xaridorlarni biriktiradigan tuman va shaharlar. Masalan: Navoiy, Zarafshon, Karmana.')+'</div>';
   h+=p.terr.map(t=>'<div class="trow"><input type="text" id="tn-'+esc(t.id)+'" value="'+esc(t.name)+'" maxlength="40" aria-label="'+esc(L('Название территории','Hudud nomi'))+'"><span class="dtag" title="'+esc(L('Покупателей','Xaridorlar'))+'">'+num(t.n)+'</span>'
-    +'<button type="button" class="btn ghost sm" data-act="terrsave" data-id="'+esc(t.id)+'"'+dis+' aria-label="'+esc(L('Сохранить название','Nomini saqlash'))+'" title="'+esc(L('Сохранить название','Nomini saqlash'))+'">✓</button><button type="button" class="btn ghost sm" data-act="terrdel" data-id="'+esc(t.id)+'"'+dis+' aria-label="'+esc(L('Удалить территорию','Hududni oʻchirish'))+'" title="'+esc(L('Удалить территорию','Hududni oʻchirish'))+'">✕</button></div>').join('');
+    +'<button type="button" class="btn ghost sm" data-act="terrsave" data-id="'+esc(t.id)+'"'+dis+' aria-label="'+esc(L('Сохранить название','Nomini saqlash'))+'" title="'+esc(L('Сохранить название','Nomini saqlash'))+'">✓</button>'+trashBtn('terrdel',t.id,L('Удалить территорию','Hududni oʻchirish'),dis)+'</div>').join('');
   h+='<div class="trow"><input type="text" id="o-tname" data-own="tname" maxlength="40" value="'+esc(o.tname)+'" placeholder="'+esc(L('Новая территория','Yangi hudud'))+'" autocomplete="off" aria-label="'+esc(L('Новая территория','Yangi hudud'))+'"><button type="button" class="btn sm" data-act="terradd"'+dis+'>'+L('Добавить','Qoʻshish')+'</button></div>'+hintD('Название района или города. Пример: Кармана.','Tuman yoki shahar nomi. Masalan: Karmana.')+''
     +'<div class="row-btns"><button type="button" class="btn ghost sm" data-act="terrpreset"'+dis+'>'+L('Добавить районы и города Навоийской области','Navoiy viloyati tumanlari va shaharlarini qoʻshish')+'</button></div></div>';
   }
@@ -8673,7 +8742,7 @@ function ownPeopleHTML(part){
     +'<label class="lab" for="whbz-'+esc(w.id)+'">'+L('Какой базар принимает','Qaysi bozorni qabul qiladi')+'</label><select id="whbz-'+esc(w.id)+'" data-whbz="'+esc(w.id)+'"'+dis+'>'+bzOpts(w.bz||'')+'</select>'
     +'<div class="row-btns" style="margin-top:10px"><button type="button" class="btn ghost sm" data-act="whon" data-id="'+esc(w.id)+'"'+dis+'>'+(w.on?L('Отключить','Oʻchirib qoʻyish'):L('Включить','Yoqish'))+'</button>'
     +'<button type="button" class="btn ghost sm" data-act="whcode" data-id="'+esc(w.id)+'"'+dis+'>'+L('Новый код','Yangi kod')+'</button>'
-    +'<button type="button" class="btn ghost sm" data-act="whdel" data-id="'+esc(w.id)+'"'+dis+'>'+L('Удалить','Oʻchirish')+'</button></div></div>').join('');
+    +trashBtn('whdel',w.id,L('Удалить кладовщика','Omborchini oʻchirish'),dis)+'</div></div>').join('');
   h+='<div class="form" style="margin-top:8px"><div><label class="lab" for="o-wname">'+L('Имя кладовщика','Omborchi ismi')+'</label><input type="text" id="o-wname" data-own="wname" maxlength="60" value="'+esc(o.wname)+'" autocomplete="off">'+hintD('Как вы зовёте кладовщика. Пример: Салим.','Omborchini qanday chaqirasiz. Masalan: Salim.')+'</div>'
     +'<div><label class="lab" for="o-wcode">'+L('Свой код (от 12 символов) или пусто','Oʻz kodingiz (12 belgidan) yoki boʻsh')+'</label><input type="text" id="o-wcode" data-own="wcode" maxlength="64" value="'+esc(o.wcode)+'" autocomplete="off" autocapitalize="off" spellcheck="false">'+hintD('Кладовщик отправит этот код боту командой «/sklad КОД». Если оставить пустым, бот придумает код сам.','Omborchi bu kodni botga «/sklad KOD» buyrugʻi bilan yuboradi. Boʻsh qoldirsangiz, bot kodni oʻzi yaratadi.')+'</div>'
     +(bzList().length?'<div class="full"><label class="lab" for="o-wbz">'+L('Какой базар принимает','Qaysi bozorni qabul qiladi')+'</label><select id="o-wbz" data-own="wbz">'+bzOpts(o.wbz)+'</select></div>':'')+'</div>'
@@ -8712,7 +8781,7 @@ function ownPeopleHTML(part){
       :'<div class="tline"><div class="t"><small>'+esc(L('Территории','Hududlar'))+'</small><b>'+esc(sum)+'</b></div><button type="button" class="btn ghost sm" data-act="agtopen" data-id="'+esc(a.id)+'">'+L('Изменить','Oʻzgartirish')+'</button></div>'):'')
     +'<div class="row-btns"><button type="button" class="btn ghost sm" data-act="agenton" data-id="'+esc(a.id)+'"'+dis+'>'+(a.on?L('Отключить','Oʻchirib qoʻyish'):L('Включить','Yoqish'))+'</button>'
     +'<button type="button" class="btn ghost sm" data-act="agentcode" data-id="'+esc(a.id)+'"'+dis+'>'+L('Новый код','Yangi kod')+'</button>'
-    +'<button type="button" class="btn ghost sm" data-act="agentdel" data-id="'+esc(a.id)+'"'+dis+'>'+L('Удалить','Oʻchirish')+'</button>'
+    +trashBtn('agentdel',a.id,L('Удалить агента','Agentni oʻchirish'),dis)
     +(a.link?'<button type="button" class="btn ghost sm" data-act="copy" data-v="'+esc(a.link)+'" data-ok="'+esc(L('Ссылка скопирована','Havola nusxalandi'))+'" data-lab="">'+L('Ссылка агента','Agent havolasi')+'</button>':'')+'</div></div>';
   }).join('');
   }
@@ -9092,8 +9161,8 @@ document.addEventListener('click',e=>{
       S.prod.items=S.prod.items.filter(p=>p.id!==id);delete S.pxo[id];delete S.cart[id];delete S.stk[id];saveCart();
       queueSave('prod');paintSeller();
     }else{
-      S.cd=id;t.textContent=L('Точно удалить?','Aniq oʻchirilsinmi?');
-      setTimeout(()=>{if(S.cd===id){S.cd=null;t.textContent=L('Удалить товар','Mahsulotni oʻchirish')}},4000);
+      S.cd=id;t.classList.add('cap');t.innerHTML=ICO.del+'<span>'+L('Точно удалить?','Aniq oʻchirilsinmi?')+'</span>';
+      setTimeout(()=>{if(S.cd===id){S.cd=null;t.classList.remove('cap');t.innerHTML=ICO.del}},4000);
     }
   }
   else if(a==='pmove'){
@@ -9304,7 +9373,6 @@ document.addEventListener('click',e=>{
   else if(a==='dvlink')dvLink(t.dataset.id)
   else if(a==='dvdel')dvDel(t.dataset.id)
   else if(a==='dvflag')dvFlag(t.dataset.id,t.dataset.k)
-  else if(a==='dvhist')dvOpen(t.dataset.id,'hist')
   else if(a==='dvtrash')dvTrash(t.dataset.id)
   else if(a==='tropen')trOpen(t.dataset.id)
   else if(a==='trdel')trPurge(t.dataset.id)
@@ -9314,8 +9382,9 @@ document.addEventListener('click',e=>{
   else if(a==='dvlimgo')dvSetLim()
   else if(a==='dvlimoff')dvSetLim(0)
   else if(a==='dvdl')dvOpen(t.dataset.id,'dl')
-  else if(a==='dvdm')dvOpen(t.dataset.id,'dm')
-  else if(a==='dvdmgo')dvSetDm(Number(t.dataset.v))
+  else if(a==='dvdmgo')dvSetDm(t.dataset.id,Number(t.dataset.v))
+  else if(a==='dvblk')dvBlk(t.dataset.id,t.dataset.k)
+  else if(a==='dvaddt')dvAddToggle()
   else if(a==='dvdlgo')dvSetDl(Number(t.dataset.v))
   else if(a==='dhvoid')dvHVoid(Number(t.dataset.n))
   else if(a==='dhvgo')dvHGo('void')

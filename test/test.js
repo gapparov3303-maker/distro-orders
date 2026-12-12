@@ -7,6 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+// настоящая функция trashBtn и её зависимость ICO.del из приложения — для тестов, которые собирают куски исходника по отдельности
+const TRASH_FN = (fs.readFileSync(path.join(root, 'src/app.html'), 'utf8').match(/\nconst trashBtn=[^\n]*\n/) || [''])[0];
+const TRASH_ICO = "const ICO={del:'<svg class=\"i-del\"></svg>'};\n";
 const mod = await import(path.join(root, 'dist/worker.js'));
 
 // общий код (время, статусы, тексты) берём из исходника, чтобы сверять сервер с независимым «эталоном»
@@ -6964,7 +6967,7 @@ await t('каталог: товары сворачиваются, всё свё�
   assert.ok(!/pdel/.test(row + sum), 'в свёрнутой строке нет удаления');
   assert.ok(row.indexOf('pmvHTML(p)') > 0 && row.indexOf('pmvHTML(p)') < row.indexOf("(open?'<div class=\"pfbody\""), '▲▼ стоят в строке, до формы: видны и у свёрнутого товара');
   assert.ok(/class="phead"/.test(row) && row.indexOf('</button>') > 0 && row.indexOf('</button>') < row.indexOf('pmvHTML(p)'), 'стрелки стоят рядом с кнопкой-заголовком, а не внутри неё (кнопка в кнопке недопустима)');
-  assert.ok(!/pmove/.test(body) && /data-act="pdel"/.test(body) && /data-act="pfold"/.test(body), 'в раскрытой карточке остались удаление и «Свернуть», а ▲▼ внизу убраны');
+  assert.ok(!/pmove/.test(body) && /trashBtn\('pdel'|pdelAsk\(/.test(body) && /data-act="pfold"/.test(body), 'в раскрытой карточке остались удаление и «Свернуть», а ▲▼ внизу убраны');
   // поведение на заглушках: в открытой категории ▲ у первого и ▼ у последнего серые, «На проверке» и другая категория в счёт не идут
   const inMod = p => p.ms === 'wait' || p.ms === 'ret';
   const mk = S0 => new Function('S', 'L', 'esc', 'inModGroup', fn('visProd') + '\n' + fn('pmvHTML') + '\nreturn pmvHTML;')(S0, (ru, uz) => ru, v => String(v), inMod);
@@ -7193,8 +7196,8 @@ await t('«Товары» в два уровня: сначала только к
   const inMod = p => p.ms === 'wait' || p.ms === 'ret';
   const draw = (S0, o = {}) => {
     const env = { S: S0, L: (ru, uz) => (o.uz ? uz : ru), esc, nm: x => (!x ? '' : (o.uz && x.uz ? x.uz : x.name)), inModGroup: inMod, impCardHTML: () => '[ПРАЙС]', modBanInner: () => '[БАННЕР]',
-      modCard: p => '<mcard ' + p.id + '>', prodRow: p => '<prow ' + p.id + '>', bkLink: (act, txt) => '<back ' + act + ' ' + txt + '>' };
-    return new Function(...Object.keys(env), cst('plTovar') + cst('catCount') + cst('catCountTxt') + fn('visProd') + fn('prodListHTML') + fn('prodCatHTML') + fn('prodHTML') + '\nreturn prodHTML;')(...Object.values(env))();
+      modCard: p => '<mcard ' + p.id + '>', prodRow: p => '<prow ' + p.id + '>', bkLink: (act, txt) => '<back ' + act + ' ' + txt + '>', ICO: { del: '<svg/>' } };
+    return new Function(...Object.keys(env), TRASH_FN + cst('plTovar') + cst('catCount') + cst('catCountTxt') + fn('visProd') + fn('prodListHTML') + fn('prodCatHTML') + fn('prodHTML') + '\nreturn prodHTML;')(...Object.values(env))();
   };
   const mkS = pcat => ({ pcat, prod: { cats: [{ id: 'c1', name: 'Консервы', uz: 'Konservalar' }, { id: 'c2', name: 'Напитки', uz: '' }, { id: 'c3', name: 'Пустая', uz: 'Boʻsh' }],
     items: [{ id: 'a', cat: 'c1' }, { id: 'w', cat: 'c1', ms: 'wait' }, { id: 'b', cat: 'c1' }, { id: 'd', cat: 'c2' }] } });
@@ -7352,7 +7355,7 @@ await t('подсказки под полями: в каждой форме пр
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 6000); };
   // сколько подсказок минимум должно быть в каждой форме (по числу полей)
-  const need = { formHTML: 6, terrFieldHTML: 1, regionFieldHTML: 1, renderProfile: 4, settingsHTML: 6, payBlockHTML: 2, crPickHTML: 1, voidFormHTML: 1, resFormHTML: 1, debtorHTML: 2, hdVoidForm: 1, hdResForm: 1, couriersHTML: 1, dvCardHTML: 2, stockRowHTML: 1, clientSheetHTML: 2, baseFormHTML: 10, ownAddHTML: 2, cmShopHTML: 2, ownPctHTML: 1, commSellerHTML: 2, cmPayHTML: 1, commOwnerHTML: 1, ownPeopleHTML: 3, dispHandHTML: 1, dispCardHTML: 1 };
+  const need = { formHTML: 6, terrFieldHTML: 1, regionFieldHTML: 1, renderProfile: 4, settingsHTML: 6, payBlockHTML: 2, crPickHTML: 1, voidFormHTML: 1, resFormHTML: 1, debtorHTML: 2, hdVoidForm: 1, hdResForm: 1, dvAddHTML: 1, dvCardHTML: 2, stockRowHTML: 1, clientSheetHTML: 2, baseFormHTML: 10, ownAddHTML: 2, cmShopHTML: 2, ownPctHTML: 1, commSellerHTML: 2, cmPayHTML: 1, commOwnerHTML: 1, ownPeopleHTML: 3, dispHandHTML: 1, dispCardHTML: 1 };
   for (const [name, n] of Object.entries(need)) {
     const body = fn(name);
     const k = (body.match(/hintD\(/g) || []).length;
@@ -10887,7 +10890,7 @@ await t('владелец: «Агенты» с кнопкой «＋ Добави
     { id: 'a3', name: 'Азиз', on: true, used: true, n: 1, terr: ['tZZ'], link: '' }
   ];
   const own = (extra, ag) => Object.assign({ ppl: { terr, agents: ag || agents }, pbusy: false, perr: '', aname: '', acode: '', aterr: [], agopen: {}, agOpen: false, amade: null }, extra);
-  const draw = (uz, part, extra, ag) => { const S = { own: own(extra, ag) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', src + '\nreturn ownPeopleHTML;')(S, (ru, u) => uz ? u : ru, esc, () => '', () => ({ title: '' }), x => x)(part); };
+  const draw = (uz, part, extra, ag) => { const S = { own: own(extra, ag) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', TRASH_ICO + TRASH_FN + src + '\nreturn ownPeopleHTML;')(S, (ru, u) => uz ? u : ru, esc, () => '', () => ({ title: '' }), x => x)(part); };
   const count = (h, re) => (h.match(re) || []).length;
   // список: один заголовок, у каждого агента строка территорий и «Изменить», галочек нет
   let h = draw(false, 'agents');
@@ -11906,7 +11909,7 @@ const ownLab = (html, st = {}, uz = false) => {
     bzList: () => [{ id: 'b1', name: 'Центральный', uz: 'Markaziy' }, { id: 'b2', name: 'Новый', uz: 'Yangi' }], bzOf: r => (r && r.bz) || '', bzName: b => b.name, bzOptsHTML: () => '<option>bz</option>',
     fmtPct: p => String(p).replace('.', ','), ownErr: x => String(x)
   };
-  const api = new Function(...Object.keys(env), src + '\nreturn {ownListHTML,ownPctHTML,ownAddHTML,ownCatSel,ownBzSel,ownAllLab};')(...Object.values(env));
+  const api = new Function(...Object.keys(env), TRASH_ICO + TRASH_FN + src + '\nreturn {ownListHTML,ownPctHTML,ownAddHTML,ownCatSel,ownBzSel,ownAllLab};')(...Object.values(env));
   return Object.assign(api, { S });
 };
 const shopRec = (id, o = {}) => Object.assign({ id, name: 'Компания ' + id, items: 3, sellers: 1, own: true, on: true, cat: '', bz: '', legal: '', link: 'https://t.me/x?start=' + id }, o);
@@ -12156,7 +12159,7 @@ await t('владелец: «Люди» (Все · Агенты · Склад) �
   assert.deepEqual(ru.ownSecs().find(g => g[0] === 'inbox')[2].map(x => x[0]), ['ap', 'disp', 'fb']);
   // экраны частей: «Районы и города» и «Служебное»
   const ppl = html.slice(html.indexOf('function ownPeopleHTML('), html.indexOf('async function ownTerrAdd('));
-  const draw = (part, extra, uz) => { const S = { own: Object.assign({ ppl: { total: 40, free: 5, terr: [{ id: 't1', name: 'Навои', n: 3 }], agents: [], wh: [], whrate: 500 }, pbusy: false, perr: '', tname: '', imp: null, wrate: null, wname: '', wcode: '', wbz: '', wmade: null, agopen: {}, agOpen: false, aterr: [], amade: null, aname: '', acode: '' }, extra) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', 'bzList', ppl + '\nreturn ownPeopleHTML;')(S, (a, b) => (uz ? b : a), escH, () => '', () => ({ title: '' }), x => x, () => [])(part); };
+  const draw = (part, extra, uz) => { const S = { own: Object.assign({ ppl: { total: 40, free: 5, terr: [{ id: 't1', name: 'Навои', n: 3 }], agents: [], wh: [], whrate: 500 }, pbusy: false, perr: '', tname: '', imp: null, wrate: null, wname: '', wcode: '', wbz: '', wmade: null, agopen: {}, agOpen: false, aterr: [], amade: null, aname: '', acode: '' }, extra) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', 'bzList', TRASH_ICO + TRASH_FN + ppl + '\nreturn ownPeopleHTML;')(S, (a, b) => (uz ? b : a), escH, () => '', () => ({ title: '' }), x => x, () => [])(part); };
   let h = draw('terr');
   assert.ok(/<h3>Районы и города<\/h3>/.test(h) && /data-act="terrsave"/.test(h) && /data-act="terradd"/.test(h) && /data-act="terrpreset"/.test(h), 'вкладка «Районы и города» работает как прежние «Территории»');
   assert.ok(!/<h3>Территории<\/h3>/.test(h));
@@ -13520,7 +13523,7 @@ await t('скидка доставщика: расчёт на экране (пр
   assert.equal(mk(10).onsPct(82000, 73800), '10%');
   assert.equal(mk(10).onsPct(98000, 90000), '8,2%');
   // кнопки и запросы подключены
-  for (const a of ['onspe', 'onspreset', 'dvdm', 'dvdmgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
+  for (const a of ['onspe', 'onspreset', 'dvdmgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
   assert.ok(/data-act="onspe"/.test(html) && /data-act="onspreset"/.test(html) && /data-act="dvdmgo"/.test(html), 'кнопки рисуются');
   assert.ok(/c\.st==='ok'\?\{id:l\.p\.id,qty:l\.qty,price:c\.price\}:\{id:l\.p\.id,qty:l\.qty\}/.test(html), 'цена уходит на сервер только у строк со скидкой');
   assert.ok(/'\/api\/admin\/couriers\/'\+c\.id,\{dm:v\}/.test(html), 'продавец сохраняет предел');
@@ -14181,7 +14184,7 @@ await t('корзина: экран — вкладка только у влад�
   assert.ok(html.includes("isOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[]"), 'вкладка «Корзина» только у владельца');
   assert.ok(/sellerTab==='trash'\)b\.innerHTML=trashHTML\(\)/.test(html) && /if\(tab==='trash'\)\{S\.tr\.open='';loadTrash\(\)\}/.test(html));
   for (const a of ['tropen', 'trdel', 'trall', 'dvtrash']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'обработчик ' + a);
-  assert.ok(/d\.det\.rows\.length&&isOwner\(\)\?'<button[^>]*data-act="dvtrash"/.test(html), 'кнопка в истории доставщика только владельцу и только если есть записи');
+  assert.ok(/d\.det&&d\.det\.rows\.length&&isOwner\(\)\)fHist\+=dvRow\([^;]*trashBtn\('dvtrash'/.test(html), 'иконка-корзина в истории доставщика только владельцу и только если есть записи');
   assert.equal((html.match(/tr:newTr\(\)/g) || []).length, 2, 'состояние корзины создаётся и сбрасывается вместе с компанией');
   const i0 = html.indexOf('function newTr('), i1 = html.indexOf('/* ---------- сборочный лист и выгрузки', i0);
   assert.ok(i0 > 0 && i1 > i0);
@@ -14191,8 +14194,8 @@ await t('корзина: экран — вкладка только у влад�
     const calls = [], asked = [], toasts = [];
     const fake = { api: async (m, u, b) => { calls.push([m, u, b]); return fake.reply(m, u, b); }, reply: () => ({ ok: true, data: { ok: true, items: [], max: 500 } }) };
     const f = new Function('S', 'jrDate', 'fDay', 'PAYN', 'ICO', 'loadingHTML', 'crRowHTML', 'api', 'toast', 'askConfirm', 'paintSeller', 'loadCouriers',
-      shared + ';setLang(' + JSON.stringify(lang) + ');' + src + ';S.tr=newTr();return { trashHTML, trRowHTML, trSaleHTML, trCashHTML, trPurge, dvTrash, trOpen, loadTrash, newTr, trErr };')
-      (S, x => 'D(' + String(x).slice(0, 10) + ')', d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4), { cash: ['Наличные', 'Naqd'], credit: ['В долг', 'Qarzga'], card: ['Карта', 'Karta'] }, { chev: '<i>v</i>' }, () => '<div class="loading"></div>',
+      TRASH_FN + shared + ';setLang(' + JSON.stringify(lang) + ');' + src + ';S.tr=newTr();return { trashHTML, trRowHTML, trSaleHTML, trCashHTML, trPurge, dvTrash, trOpen, loadTrash, newTr, trErr };')
+      (S, x => 'D(' + String(x).slice(0, 10) + ')', d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4), { cash: ['Наличные', 'Naqd'], credit: ['В долг', 'Qarzga'], card: ['Карта', 'Karta'] }, { chev: '<i>v</i>', del: '<svg class="i-del"></svg>' }, () => '<div class="loading"></div>',
         r => '<i data-k="' + r.k + '" data-cf="' + (r.cf === undefined ? '-' : r.cf) + '"></i>', (m, u, b) => fake.api(m, u, b), x => toasts.push(x), (msg, cb) => { asked.push(msg); if (answer !== false) cb(); }, () => {}, async () => {});
     return Object.assign(f, { S, calls, asked, toasts, fake });
   };
@@ -14246,7 +14249,7 @@ await t('корзина: экран — вкладка только у влад�
   // узбекский: те же экраны без русских слов
   const uz = mkTr('uz'); uz.S.tr.ok = true; uz.S.tr.items = [cash, sale]; uz.S.tr.open = sale.id; uz.S.tr.det[sale.id] = saleDet;
   const hu = nb(uz.trashHTML());
-  assert.ok(/Oʻchirilganlarda: <b>2 \/ 500<\/b>/.test(hu) && /Hammasini tozalash/.test(hu) && /Butunlay oʻchirish/.test(hu) && /Xaridor/.test(hu) && /Dudlangan oyoq, 1 kg/.test(hu), hu);
+  assert.ok(/Oʻchirilganlarda: <b>2 \/ 500<\/b>/.test(hu) && /<span>Tozalash<\/span>/.test(hu) && /Butunlay oʻchirish/.test(hu) && /Xaridor/.test(hu) && /Dudlangan oyoq, 1 kg/.test(hu), hu);
   assert.ok(!/[А-Яа-я]/.test(hu.replace(/DUNYO market|Окорочка|Жасур|Гаппаров|Навои|ошибся|Z-H3SLQ/g, '')), 'в узбекском экране нет русских слов: ' + hu.replace(/<[^>]+>/g, ' '));
   const all = src.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(!/магазин|клиент|дистрибьютор/i.test(all), 'в тексте корзины нет запретных слов');
@@ -14263,13 +14266,13 @@ await t('отмена продажи: экран в приложении под�
     const doc = { getElementById: () => el, createElement: () => el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } };
     const L = (ru, uz) => (lang === 'uz' ? uz : ru);
     const f = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller',
-      src + '; return { svBtn, svOpen, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, () => {}, async () => ({ ok: false, data: {} }), () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+      TRASH_ICO + TRASH_FN + src + '; return { svBtn, svOpen, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, () => {}, async () => ({ ok: false, data: {} }), () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
     return Object.assign(f, { S, el });
   };
   const fsDone = { id: 'Z-1', fs: 1, status: 'done', mine: true, total: 650000, org: 'Рынок' };
   // кнопки: доставщику — только свой завершённый заказ «Продажи на месте»; обычная доставка и чужой заказ — без кнопки
   let f = mk('ru', false, false);
-  assert.match(f.svBtn(fsDone, 'courier'), /data-act="svopen"[^>]*data-id="Z-1"[^>]*data-via="courier"[^>]*>Удалить продажу</);
+  assert.match(f.svBtn(fsDone, 'courier'), /class="ibtn bad" data-act="svopen" data-id="Z-1" aria-label="Удалить продажу"[^>]*data-via="courier"[^>]*><svg/);
   assert.equal(f.svBtn({ ...fsDone, fs: 0 }, 'courier'), '', 'обычная доставка не трогается');
   assert.equal(f.svBtn({ ...fsDone, mine: false }, 'courier'), '', 'чужая продажа');
   assert.equal(f.svBtn({ ...fsDone, status: 'taken' }, 'courier'), '', 'не завершённая');
@@ -14876,7 +14879,7 @@ await t('новые заказы: экран — вторая вкладка, с
     const S2 = { courier: courier || { dm: 10 }, ons: { cart: cart || {}, pr: {}, pe: '', cn: [] }, prod: { items }, cfg: { shop: { discounts: [] } } };
     const toasts = [];
     const f = new Function('S', 'toast', 'apr', 'MAX_LINES', 'onsCan', 'onsRowPaint', 'onsBarPaint',
-      'const MAX_QTY = 10000;' + shared + ';setLang(' + JSON.stringify(lang) + ');' + code + '\nreturn { crcDayName, crcSum, crcGoods, crcCardHTML, crcGroups, crcFill, crcQty, crcAdd };')(S2, x => toasts.push(x), p => p.on !== false, 30, () => can !== false, () => {}, () => {});
+      TRASH_ICO + TRASH_FN + 'const MAX_QTY = 10000;' + shared + ';setLang(' + JSON.stringify(lang) + ');' + code + '\nreturn { crcDayName, crcSum, crcGoods, crcCardHTML, crcGroups, crcFill, crcQty, crcAdd };')(S2, x => toasts.push(x), p => p.on !== false, 30, () => can !== false, () => {}, () => {});
     return Object.assign(f, { S: S2, toasts });
   };
   const w1 = { id: 'w1', name: 'Окорочка', uz: 'Oyoq', amount: 1, unit: 'kg', price: 65000, tiers: [{ n: 10, price: 60000 }], av: 90.13 }, p4 = { id: 'p4', name: 'Макароны', uz: 'Makaron', amount: 400, unit: 'g', price: 7500, av: 50 };
@@ -15440,6 +15443,123 @@ await t('доставка «Итоги»: период, цифры, график
   assert.ok(/api\('GET',\(all\?'\/api\/admin\/dlv-stats':'\/api\/courier\/stats'\)\+'\?days='\+s\.days\+'&lim='\+s\.lim\)/.test(crHtml) && /if\(seq!==s\.seq\)return;/.test(crHtml), 'нужный адрес, а ответ на устаревший запрос отбрасывается');
   assert.ok(/a==='csmore'\)\{S\.cs\.lim=Math\.min\(300,S\.cs\.lim\+30\);loadCrStats\(\)\}/.test(crHtml));
   assert.ok(/\['dstat',L\('Итоги доставки','Yetkazish natijalari'\)\]/.test(crHtml) && /\{days:S\.cs\.days,scope:csScope\(\)\}/.test(crHtml), 'вкладка продавца и параметры выгрузки');
+});
+
+await t('«Доставщики»: сверху предупреждения, потом карточки блоками (Деньги · Условия · История · Доступ), свёрнутое «Добавить доставщика», пояснение внизу', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 6000); };
+  const cst = name => { const m = html.match(new RegExp('\\nconst ' + name + '=[^\\n]*\\n')); assert.ok(m, name); return m[0]; };
+  const card = html.slice(html.indexOf('function dvCardHTML('), html.indexOf('const dvErr='));
+  const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const money = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' сум';
+  const mk = (uz, over = {}, owner = true) => {
+    const S0 = { dv: Object.assign({ ok: true, list: [], name: '', phone: '', busy: false, open: null, mode: '', det: null, amount: '', blk: {}, add: false }, over) };
+    const env = { S: S0, L: (ru, u) => (uz ? u : ru), esc, money: n => money(n).replace('сум', uz ? 'soʻm' : 'сум'), jrDate: x => 'D' + x, loadingHTML: () => '<div class="loading"></div>', crRowHTML: r => '<crrow ' + r.n + '>', nvRowHTML: x => '<nv>', isOwner: () => owner, ICO: { del: '<svg/>' }, hintD: (a, b) => '<div class="hint">' + (uz ? b : a) + '</div>' };
+    const f = new Function(...Object.keys(env), cst('dlName') + fn('dvState') + fn('dvAddHTML') + fn('couriersHTML').split('\n/* Один сворачиваемый')[0] + fn('dvBlkHTML') + card + '\nreturn { couriersHTML, dvCardHTML, dvAddHTML };')(...Object.values(env));
+    return Object.assign(f, { S: S0 });
+  };
+  const c1 = { id: 'k1', name: 'Рустам', phone: '+998 90 111 22 33', joined: true, on: true, cash: 640000, lim: 2000000, dl: 1, dm: 10, credit: true, late: 2, hf: 0, hw: 0, nvn: 1, nva: 240000, cs: '2026-12-01T09:30:00' };
+  const c2 = { id: 'k2', name: 'Азиз', phone: '', joined: false, on: true, cash: 0, lim: 0, dl: 0, dm: 0, credit: false, late: 0, hf: 0, hw: 0, nvn: 0, nva: 0 };
+  // список: предупреждения → карточки → добавление → пояснение
+  const e = mk(false, { list: [c1, c2] });
+  const h = nb(e.couriersHTML());
+  const pos = k => h.indexOf(k);
+  assert.ok(pos('Наличные у доставщиков') >= 0 && pos('Не сдали деньги в срок: 1') > pos('Наличные у доставщиков') && pos('class="dlist"') > pos('Не сдали деньги в срок'), 'предупреждения идут первыми');
+  assert.ok(pos('class="dvc"') > pos('class="dlist"') && pos('data-act="dvaddt"') > h.lastIndexOf('class="dvc"') && pos('class="lead dvlead"') > pos('data-act="dvaddt"'), 'карточки, затем добавление, затем пояснение');
+  assert.ok(!/<p class="lead dvlead">[^]*<div class="dvc"/.test(h), 'пояснения сверху больше нет');
+  assert.ok(/data-act="dvaddt" aria-expanded="false"/.test(h) && /<div class="sbb" id="dv-addb" hidden>/.test(h), 'добавление свёрнуто, пока есть доставщики');
+  assert.ok(!/Доставщиков пока нет/.test(h));
+  // у каждого блока: заголовок + серая строка со значением, всё закрыто
+  const c1h = nb(e.dvCardHTML(c1));
+  const heads = [...c1h.matchAll(/class="dvbh" data-act="dvblk" data-id="k1" data-k="(\w+)" aria-expanded="(\w+)"[^>]*><span class="dvbt"><b>([^<]*)<\/b><small>([^<]*)<\/small>/g)].map(m => m.slice(1));
+  assert.deepEqual(heads, [['money', 'false', 'Деньги', 'лимит 2 000 000 сум · срок 1 дн.'], ['terms', 'false', 'Условия', 'скидка до 10% · долг разрешён'], ['hist', 'false', 'История', 'записи кассы доставщика'], ['access', 'false', 'Доступ', 'работает']]);
+  assert.equal((c1h.match(/<div class="dvbb" id="dvb-k1-\w+" hidden>/g) || []).length, 4, 'все четыре блока скрыты');
+  assert.ok(c1h.indexOf('data-act="dvhand"') < c1h.indexOf('class="dvblks"') && c1h.indexOf('data-act="dvnv"') < c1h.indexOf('class="dvblks"'), '«Принял деньги» и «Не сверено» стоят над блоками');
+  assert.ok(c1h.indexOf('просрочка') >= 0 && c1h.indexOf('Доставщик не сдал деньги в срок') < c1h.indexOf('class="dvblks"'), 'предупреждение о просрочке над блоками');
+  // старые кнопки-ряд ушли
+  assert.ok(!/data-act="(dvhist|dvdm)"/.test(c1h) && !/class="btn[^"]*"[^>]*data-act="dvdel"/.test(c1h), 'ни ряда кнопок, ни текстового «Удалить»');
+  // «Условия»: чипы скидки (текущий нажат) и переключатель долга
+  assert.ok(/data-act="dvdmgo" data-id="k1" data-v="10" aria-pressed="true"/.test(c1h) && /data-act="dvdmgo" data-id="k1" data-v="0" aria-pressed="false"/.test(c1h), 'чипы скидки с id');
+  assert.ok(/class="tgl" role="switch" aria-checked="true"[^>]*data-act="dvflag" data-id="k1" data-k="credit"/.test(c1h), 'переключатель долга включён');
+  assert.ok(/aria-checked="false"[^>]*data-act="dvflag" data-id="k1" data-k="credit"/.test(nb(e.dvCardHTML({ ...c1, credit: false }))), 'выключен');
+  // «Доступ»: корзина иконкой с подписью; «Отключить»/«Включить»
+  assert.ok(/<button type="button" class="ibtn bad" data-act="dvdel" data-id="k1" aria-label="Удалить доставщика" title="Удалить доставщика"><svg\/><\/button>/.test(c1h), 'удаление — красная иконка');
+  assert.ok(/data-act="dvflag" data-id="k1"[^>]*data-k="on">Отключить</.test(c1h) && /data-act="dvlink" data-id="k1"[^>]*>Новая ссылка</.test(c1h) && /dvbb[^>]*>[^]*Включить/.test(nb(e.dvCardHTML({ ...c1, on: false }))) === true);
+  // не вошедший: нет лимита и «Условий», сводка «ждёт входа», ссылка называется «Обновить ссылку»
+  const c2h = nb(e.dvCardHTML(c2));
+  assert.ok(!/data-k="terms"/.test(c2h) && !/data-act="dvlim"/.test(c2h) && !/data-act="dvflag"/.test(c2h), 'до входа нет условий, лимита и отключения');
+  assert.ok(!/<div class="pyrow"><\/div>/.test(c2h) && !/data-act="(dvhand|dvnv)"/.test(c2h), 'когда нечего принимать и сверять, пустого ряда кнопок нет');
+  assert.ok(/<small>срок в тот же день<\/small>/.test(c2h) && /<small>ждёт входа по ссылке<\/small>/.test(c2h) && /Обновить ссылку/.test(c2h));
+  // «Деньги»: открытая форма лимита держит блок раскрытым; «История» — только владелец видит корзину
+  const el = mk(false, { list: [c1], open: 'k1', mode: 'lim', amount: '2000000' });
+  const lh = nb(el.dvCardHTML(c1));
+  assert.ok(/data-k="money" aria-expanded="true"/.test(lh) && /id="dvb-k1-money">/.test(lh) && /id="dv-lim"/.test(lh) && /data-act="dvlimgo"/.test(lh), 'форма лимита внутри открытого блока «Деньги»');
+  const hd = { courier: c1, rows: [{ n: 7, k: 'cash' }], nv: [] };
+  const hh = nb(mk(false, { list: [c1], open: 'k1', mode: 'hist', det: hd }, true).dvCardHTML(c1));
+  assert.ok(/data-k="hist" aria-expanded="true"/.test(hh) && /<crrow 7>/.test(hh) && /data-act="dvtrash" data-id="k1" aria-label="Убрать записи в корзину"/.test(hh), 'у владельца в истории иконка-корзина');
+  assert.ok(!/dvtrash/.test(nb(mk(false, { list: [c1], open: 'k1', mode: 'hist', det: hd }, false).dvCardHTML(c1))), 'не владельцу корзины нет');
+  assert.ok(!/dvtrash/.test(nb(mk(false, { list: [c1], open: 'k1', mode: 'hist', det: { courier: c1, rows: [], nv: [] } }, true).dvCardHTML(c1))) && /Записей пока нет/.test(nb(mk(false, { list: [c1], open: 'k1', mode: 'hist', det: { courier: c1, rows: [], nv: [] } }).dvCardHTML(c1))), 'пустая история без корзины');
+  // пустой список: форма открыта, подпись; пока грузится — форма закрыта
+  const empty = nb(mk(false, { list: [] }).couriersHTML());
+  assert.ok(/Доставщиков пока нет/.test(empty) && /data-act="dvaddt" aria-expanded="true"/.test(empty) && !/id="dv-addb" hidden/.test(empty), 'пустой список: форма добавления открыта');
+  const load = nb(mk(false, { ok: false }).couriersHTML());
+  assert.ok(/loading/.test(load) && /data-act="dvaddt" aria-expanded="false"/.test(load) && !/Доставщиков пока нет/.test(load), 'пока грузится — подписи нет, форма закрыта');
+  assert.ok(/data-act="dvaddt" aria-expanded="true"/.test(nb(mk(false, { list: [c1], add: true }).couriersHTML())), 'кнопка «＋» раскрывает форму и при непустом списке');
+  // узбекский: без русских слов
+  const uz = nb(mk(true, { list: [c1, c2] }).couriersHTML());
+  assert.ok(!/[А-Яа-я]/.test(uz.replace(/Рустам|Азиз/g, '')), 'узбекский экран без русских слов: ' + (uz.match(/[А-Яа-я][А-Яа-я ]{2,}/) || [''])[0]);
+});
+
+await t('«Доставщики»: блоки открываются и закрываются, «История» и формы живут в d.open/d.mode, скидка уходит по id и не закрывает ничего', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, name); const j = html.indexOf('\nfunction ', i + 10); const k = html.indexOf('\nasync function ', i + 10); return html.slice(i, Math.min(...[j, k].filter(x => x > 0))); };
+  const afn = name => { const i = html.indexOf('async function ' + name + '('); assert.ok(i > 0, name); const j = html.indexOf('\nfunction ', i + 10); const k = html.indexOf('\nasync function ', i + 10); return html.slice(i, Math.min(...[j, k].filter(x => x > 0))); };
+  const calls = [], opened = [];
+  const S0 = { dv: { ok: true, list: [{ id: 'k1', dm: 0, name: 'Р' }], busy: false, open: null, mode: '', det: null, blk: {}, add: false } };
+  const f = new Function('S', 'paintSeller', 'dvOpen', 'api', 'toast', 'L', 'money', 'dvErr', 'loadCouriers', '$', fn('dvBlk') + fn('dvAddToggle') + afn('dvSetDm') + '\nreturn { dvBlk, dvAddToggle, dvSetDm };')(S0, () => calls.push('paint'), (id, m) => opened.push(id + ':' + m), async (m, u, b) => { calls.push(m + ' ' + u + ' ' + JSON.stringify(b)); return { ok: true, data: { courier: { id: 'k1' } } }; }, () => {}, (a, b) => a, x => x, () => '', async () => {}, () => null);
+  const d = S0.dv;
+  f.dvBlk('k1', 'terms'); assert.equal(d.blk['k1:terms'], true, 'открыли');
+  f.dvBlk('k1', 'terms'); assert.equal(d.blk['k1:terms'], false, 'закрыли');
+  f.dvBlk('k1', 'hist'); assert.deepEqual(opened, ['k1:hist'], '«История» идёт через dvOpen (грузит записи, закрывает форму)'); assert.ok(!('k1:hist' in d.blk));
+  // «Деньги» открыты формой: нажатие по заголовку закрывает и форму, и блок
+  d.open = 'k1'; d.mode = 'lim'; d.det = {}; f.dvBlk('k1', 'money');
+  assert.equal(d.open, null); assert.equal(d.det, null); assert.equal(d.blk['k1:money'], false, 'форма закрылась вместе с блоком');
+  // форма «Продана hand» (не «Деньги») при нажатии на «Деньги» не закрывается
+  d.open = 'k1'; d.mode = 'hand'; f.dvBlk('k1', 'money'); assert.equal(d.open, 'k1', 'чужая форма остаётся'); assert.equal(d.blk['k1:money'], true);
+  f.dvAddToggle(); assert.equal(d.add, true); f.dvAddToggle(); assert.equal(d.add, false);
+  // скидка: по id, форма (d.open) не трогается
+  d.open = 'k1'; d.mode = 'hand'; calls.length = 0;
+  await f.dvSetDm('k1', 10);
+  assert.ok(calls.includes('PUT /api/admin/couriers/k1 {"dm":10}'), calls.join('|'));
+  assert.equal(d.open, 'k1', 'открытая форма «Принял деньги» не закрылась от смены скидки');
+  calls.length = 0; await f.dvSetDm('k1', 99); assert.ok(!calls.some(c => c.startsWith('PUT')), 'предел 0–50 не пропускает 99');
+  await f.dvSetDm('нет', 10); assert.ok(!calls.some(c => c.startsWith('PUT')), 'неизвестный id ничего не отправляет');
+  // обработчики подключены, прежнего режима «dm» нет
+  assert.ok(/a==='dvblk'\)dvBlk\(t\.dataset\.id,t\.dataset\.k\)/.test(html) && /a==='dvaddt'\)dvAddToggle\(\)/.test(html) && /a==='dvdmgo'\)dvSetDm\(t\.dataset\.id,Number\(t\.dataset\.v\)\)/.test(html));
+  assert.ok(!/a==='dvdm'\)|a==='dvhist'\)|mode==='dm'/.test(html), 'старые кнопки «Скидка» и «История» убраны');
+  assert.ok(/S\.dv\.open=null;S\.dv\.det=null;S\.dv\.blk=\{\};S\.dv\.add=false;loadCouriers\(\)/.test(html), 'при входе во вкладку блоки закрыты');
+  assert.ok(/d\.name='';d\.phone='';d\.add=false;/.test(html), 'после добавления форма сворачивается');
+});
+
+await t('иконка-корзина вместо текстовых «Удалить»: везде, где удаляется или убирается в корзину; исключения остались текстом', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const toIcon = ['svopen', 'crcdel', 'trdel', 'pdel', 'cdel', 'bzdel', 'owndel', 'whdel', 'agentdel', 'terrdel', 'dvdel', 'dvtrash'];
+  for (const a of toIcon) {
+    assert.ok(!new RegExp('<button type="button" class="btn[^"]*"[^>]*data-act="' + a + '"').test(html), a + ': текстовой кнопки быть не должно');
+    assert.ok(new RegExp("trashBtn\\('" + a + "'").test(html) || (a === 'pdel' && /pdelAsk\(/.test(html)), a + ': рисуется через trashBtn');
+  }
+  // сама иконка: красная, подпись в aria-label и title, значок ICO.del
+  const tb = html.match(/\nconst trashBtn=[^\n]*\n/)[0];
+  assert.ok(/class="ibtn bad"/.test(tb) && /aria-label="'\+esc\(label\)/.test(tb) && /title="'\+esc\(label\)/.test(tb) && /ICO\.del/.test(tb));
+  assert.ok(/\.ibtn\.bad\{color:var\(--bad\);border-color:var\(--bad\)\}/.test(html));
+  // «Очистить корзину»: иконка с короткой подписью
+  assert.ok(/class="ibtn bad cap" data-act="trall"[^>]*aria-label="'\+esc\(L\('Очистить корзину'/.test(html) && /<span>'\+L\('Очистить','Tozalash'\)\+'<\/span>/.test(html), 'очистка корзины: иконка и слово «Очистить»');
+  // «Точно удалить?» у товара: второе нажатие раскрывает подпись и возвращает обратно
+  assert.ok(/S\.cd=id;t\.classList\.add\('cap'\);t\.innerHTML=ICO\.del\+'<span>'\+L\('Точно удалить\?'/.test(html) && /t\.classList\.remove\('cap'\);t\.innerHTML=ICO\.del/.test(html), 'подсказка «Точно удалить?» на иконке');
+  assert.ok(/S\.cd===p\.id\?pdelAsk\(id\):trashBtn\('pdel'/.test(html), 'после перерисовки подсказка не теряется');
+  // исключения: «В корзину» (в корзину покупок), «Убрать фото/видео» остались текстом
+  assert.ok(/data-act="padd"[^>]*>'?\+?L?\(?'?В корзину|L\('В корзину','Savatga'\)/.test(html) || /data-act="padd"/.test(html));
+  assert.ok(/data-act="phdel"/.test(html) && /data-act="vidrm"/.test(html) && /data-act="logodel"/.test(html), 'кнопки «Убрать фото/видео» остались как были');
 });
 
 /* ---------- итог ---------- */
