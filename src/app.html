@@ -1272,25 +1272,40 @@ const canBase=()=>!!(S.auth&&S.hub.me&&(isOwner()||isAgent()||S.hub.me.sells.len
 const canList=()=>S.hub.shops.length>1||!!(S.hub.me&&(S.hub.me.owner||S.hub.me.sells.length>1));
 /* ---------- «Назад»: путь по экранам, одна кнопка и для Telegram (стрелка сверху), и для кнопки «Назад» телефона ----------
    S.nav — экраны, куда можно вернуться (последний — ближайший). Текущий экран в нём не хранится.
-   Новый экран кладёт в путь предыдущий; вкладки внутри раздела шагами не считаются; если на экран уже заходили, путь обрезается до него. */
+   Новый экран кладёт в путь предыдущий; если на экран уже заходили, путь обрезается до него (как в браузере). Шагом считается и каждое «окно» внутри экрана:
+   вкладка («Сегодня», «Деньги», «Заказы», «Каталог»…), «Касса/Должники», карточка должника или доставщика, открытая категория. За ними следит navWatch, поэтому
+   путь пополняется сам, из какого бы места ни сменили вкладку или открыли карточку. */
 const NAV_DID=['shop','seller','courier','profile','comm'];   // экраны, которые относятся к открытой компании
 const NAV_MAX=30;
 const navTg=()=>{try{return !!(S.tg&&S.tg.BackButton&&S.tg.isVersionAtLeast&&S.tg.isVersionAtLeast('6.1'))}catch(e){return false}};
 /* где есть стрелка Telegram, надпись «← …» на самом экране не нужна; в старом Telegram и в обычном браузере она остаётся */
 const bkLink=(act,txt)=>navTg()?'':'<button type="button" class="btn ghost sm backlink" data-act="'+act+'">← '+txt+'</button>';
 const backHTML=()=>canList()?bkLink('shops',L('Все продавцы','Barcha sotuvchilar')):'';
-const navKey=e=>e.v+'|'+(e.did||'')+(e.v==='shops'?'|'+(e.cat||'')+'|'+(e.bz||''):e.v==='shop'?'|'+(e.step==='cart'?'c':'l'):'');
-/* снимок текущего экрана: по нему потом можно вернуться */
-function navSnap(){
-  const v=S.view,e={v,did:NAV_DID.includes(v)?(S.navDid||S.did||''):'',y:Math.round(window.scrollY||0)};
+/* ключ «окна» внутри экрана: вкладка и то, что открыто в ней поверх списка */
+const navSubKey=e=>e.v==='seller'?(e.tab||'')+(e.dbt?'|d'+e.dbt:'')+(e.dv?'|c'+e.dv+':'+(e.dvm||''):'')+(e.pcat?'|p'+e.pcat:'')
+  :e.v==='courier'?(e.tab||'')+(e.tab==='money'?'|'+(e.mt||'cash')+(e.dbt?'|d'+e.dbt:''):'')
+  :e.v==='owner'?(e.tab||''):'';
+const NAV_SUB=['seller','courier','owner'];   // экраны с окнами внутри
+const navKey=e=>e.v+'|'+(e.did||'')+(e.v==='shops'?'|'+(e.cat||'')+'|'+(e.bz||''):e.v==='shop'?'|'+(e.step==='cart'?'c':'l'):'|'+navSubKey(e));
+/* снимок экрана: по нему потом можно вернуться. Без аргумента — то, что на экране сейчас; с аргументом — экран v, каким он станет (для go()) */
+function navSnap(view){
+  const v=view||S.view,e={v,did:NAV_DID.includes(v)?((view?S.did:(S.navDid||S.did))||''):'',y:view?0:Math.round(window.scrollY||0)};
   if(v==='shops'){e.cat=S.shopsCat||'';e.bz=S.shopsBz||''}
   else if(v==='shop')e.step=S.shopStep==='cart'?'cart':'list';
-  else if(v==='seller')e.tab=S.sellerTab;
-  else if(v==='courier')e.tab=S.cr.tab;
-  else if(v==='owner')e.tab=S.own.sec;
+  else if(v==='seller'){
+    e.tab=S.sellerTab;
+    if(e.tab==='debts'&&S.dbt.open)e.dbt=S.dbt.open;
+    else if(e.tab==='dlv'&&S.dv.open){e.dv=S.dv.open;e.dvm=S.dv.mode||''}
+    else if(e.tab==='prod'&&S.pcat)e.pcat=S.pcat;
+  }else if(v==='courier'){
+    e.tab=S.cr.tab;
+    if(e.tab==='money'){e.mt=S.cr.mt||'cash';if(S.cr.dbt.open)e.dbt=S.cr.dbt.open}
+  }else if(v==='owner')e.tab=S.own.sec;
   return e;
 }
 /* шаг вперёд на экран to: предыдущий кладём в путь; на тот, где уже были, возвращаемся, не растя путь */
+/* экран v, каким он откроется (для go()): на список категорий и продавцов заходим с самого начала */
+const navTo=v=>{const e=navSnap(v);if(v==='shops'){e.cat='';e.bz=''}return e};
 function navPush(to){
   const from=navSnap(),k=navKey(to),i=S.nav.findIndex(x=>navKey(x)===k);
   if(i>=0){S.nav.length=i;return}
@@ -1310,6 +1325,35 @@ function navSettle(){
   const k=navKey(navSnap());
   while(S.nav.length&&navKey(S.nav[S.nav.length-1])===k)S.nav.pop();
 }
+/* шаг внутри экрана: сменили вкладку, переключили «Касса/Должники», открыли карточку должника или доставщика. Сравниваем с тем, что было при прошлой проверке:
+   новое окно — прежнее кладём в путь (вместе с положением прокрутки); в окне, где уже были, — путь обрезается до него; открытое «Назад» состояние (navRestore) не считается */
+function navWatch(){
+  const now=navSnap(),last=S.navLast;
+  S.navLast=now;
+  if(!last||S.navNo||S.navBusy||!NAV_SUB.includes(now.v)||last.v!==now.v||last.did!==now.did)return;
+  const k=navKey(now);
+  if(navKey(last)===k)return;
+  const i=S.nav.findIndex(x=>navKey(x)===k);
+  if(i>=0){S.nav.length=i;return}
+  S.nav.push(last);
+  if(S.nav.length>NAV_MAX)S.nav.shift();
+}
+/* пока окно то же, помним, как далеко пролистали: при возврате встанем на то же место (после смены окна прокрутка сбрасывается, её не записываем) */
+function navScrollTrack(){
+  const l=S.navLast;
+  if(l&&navKey(navSnap())===navKey(l))l.y=Math.round(window.scrollY||0);
+}
+/* встать на место y; список мог ещё не загрузиться и быть коротким: пробуем ещё немного, пока он не дорастёт */
+function navScroll(y){
+  window.scrollTo(0,y||0);
+  if(!y)return;
+  let n=0;
+  const tm=setInterval(()=>{
+    const h=document.documentElement.scrollHeight-window.innerHeight;
+    if(++n>12||Math.abs((window.scrollY||0)-y)<3||S.navNo){clearInterval(tm);return}
+    if(h>=y)window.scrollTo(0,y);
+  },100);
+}
 const navQuiet=f=>{S.navNo=true;try{return f()}finally{S.navNo=false}};   // открыть экран без записи в путь
 /* куда ведёт «Назад», если путь пуст (открыли по ссылке): на уровень выше; null — это первый экран */
 function navParent(){
@@ -1325,12 +1369,17 @@ function navOver(){
   const bg=document.querySelector('.fs-bg');if(bg)return ()=>bg.click();
   const pv=document.getElementById('pov');if(pv&&!pv.hidden)return closePick;
   if(menuIsOpen())return ()=>menuSet(false);
+  if(S.sv)return svClose;   // окно «Удалить продажу»: пока идёт запрос, «Назад» ничего не делает, а не уводит с экрана
+  if(S.view==='seller'&&(S.pay||S.cp))return ()=>{S.pay=null;S.cp=null;paintSeller()};   // «Как оплатил покупатель?», «Кто повезёт?»
+  if(S.view==='courier'&&S.cr.pay)return ()=>{S.cr.pay=null;paintCourier()};
   if(S.view==='seller'&&S.sellerTab==='prod'&&S.pcat)return ()=>pcatSet('');
   if(S.view==='courier'&&S.ons.open)return onsBack;   // продажа на месте: «Назад» возвращает на шаг раньше
   return null;
 }
 /* стрелка «←» в Telegram видна, если есть куда вернуться; на первом экране её нет, и «Назад» телефона закрывает приложение */
 function navSync(){
+  if(S.navBusy||S.navNo)return;   // идёт возврат «Назад» или тихое открытие: на полпути состояние не то, что нужно; итог проверим, когда закончится
+  navWatch();
   navSettle();
   if(!navTg())return;
   try{
@@ -1340,6 +1389,7 @@ function navSync(){
   }catch(e){}
 }
 async function navBack(){
+  navWatch();
   navSettle();
   const c=navOver();
   if(c){c();navSync();return}
@@ -1364,14 +1414,26 @@ async function navRestore(e){
   const i=S.nav.indexOf(e);if(i>=0)S.nav.length=i;
   if(e.v==='shops'){S.shopsCat=e.cat||'';S.shopsBz=e.bz||''}
   if(e.v==='shop'){S.shopPlaced=null;S.shopStep=e.step==='cart'&&cartCount()>0?'cart':'list'}
-  if(same){render();window.scrollTo(0,e.y||0);return}
+  if(same&&!NAV_SUB.includes(e.v)){render();window.scrollTo(0,e.y||0);return}
   navQuiet(()=>{
-    if(e.v==='seller'&&S.admin)sellerOpen(e.tab||'orders');
-    else if(e.v==='courier'&&S.courier)courierOpen(e.tab||'today');
+    if(e.v==='seller'&&S.admin){sellerOpen(e.tab||'orders');navSubRestore(e)}
+    else if(e.v==='courier'&&S.courier){courierOpen(e.tab||'today');navSubRestore(e)}
     else if(e.v==='owner'&&isOwner())ownOpen(e.tab||S.own.sec);
     else go(e.v,{back:true});
   });
-  window.scrollTo(0,e.y||0);
+  S.navLast=navSnap();   // состояние вернули сами: это не новый шаг
+  navScroll(e.y);
+}
+/* что было открыто в окне поверх списка: категория, карточка должника, карточка доставщика, «Касса/Должники» */
+function navSubRestore(e){
+  if(e.v==='seller'){
+    if(e.pcat)pcatSet(e.pcat);
+    if(e.dbt)debtOpen(e.dbt);
+    if(e.dv)dvOpen(e.dv,e.dvm||'');
+  }else if(e.v==='courier'&&e.tab==='money'){
+    if(e.mt&&e.mt!==S.cr.mt)crMt(e.mt);
+    if(e.dbt)debtOpen(e.dbt);
+  }
 }
 const offTxt=()=>L('Этот продавец сейчас не принимает заказы.','Bu sotuvchi hozir buyurtma qabul qilmayapti.');
 const offHTML=()=>S.off?'<div class="bannerbad" role="alert" style="margin-bottom:8px">'+esc(offTxt())+'</div>':'';
@@ -3204,6 +3266,13 @@ function courierOpen(tab){
   if(tab==='money'){loadCrDebts();loadCrCash()}
   if(tab==='calls'){loadCfg();loadCrCalls()}
   if(tab==='stats')loadCrStats();
+}
+/* переключатель «Касса / Должники» на вкладке «Деньги» */
+function crMt(v){
+  if(S.cr.mt===v)return;
+  S.cr.mt=v;S.cr.dbt.open=null;S.cr.dbt.det=null;
+  paintCourier();
+  if(v==='debts')loadCrDebts();else loadCrCash();
 }
 function renderCourier(){
   if(!S.courier){view.innerHTML='<div class="wrap page"><div class="empty"><b>'+L('Раздел для доставщика','Yetkazuvchi boʻlimi')+'</b>'+L('Попросите продавца прислать вам ссылку-приглашение.','Sotuvchidan taklif havolasini yuborishni soʻrang.')+'</div></div>';return}
@@ -6842,7 +6911,7 @@ function go(v,o){
   if(v==='analytics'&&!isOwner())v='shops';
   if(v==='comm'&&!(isOwner()||(S.admin&&S.did)))v='shops';
   const was=S.view,back=!!(o&&o.back);
-  if(!back&&!S.navNo)navPush({v,did:NAV_DID.includes(v)?S.did:'',step:S.shopStep==='cart'?'cart':'list',cat:'',bz:''});
+  if(!back&&!S.navNo)navPush(navTo(v));
   S.navNo=false;
   if(was==='comm'&&v!=='comm')S.cm.nb=0;
   if(v==='comm'&&was!=='comm')S.cm.fo={};   // при входе на экран все карточки продавцов свёрнуты
@@ -9260,7 +9329,7 @@ document.addEventListener('click',e=>{
   else if(a==='crtab')courierOpen(t.dataset.v)
   else if(a==='crdone'){S.cr.dx[t.dataset.id]=!S.cr.dx[t.dataset.id];paintCourier()}
   else if(a==='crother'){S.cr.oth=!S.cr.oth;paintCourier()}
-  else if(a==='crmt'){if(S.cr.mt!==t.dataset.v){S.cr.mt=t.dataset.v;S.cr.dbt.open=null;S.cr.dbt.det=null;paintCourier();if(S.cr.mt==='debts')loadCrDebts();else loadCrCash()}}
+  else if(a==='crmt')crMt(t.dataset.v)
   else if(a==='csdays'){const n=Number(t.dataset.v);if(CS_DAYS.includes(n)&&S.cs.days!==n){S.cs.days=n;csReset();loadCrStats()}}
   else if(a==='cssc'){if(S.admin&&S.cs.scope!==t.dataset.v){S.cs.scope=t.dataset.v==='all'?'all':'mine';csReset();loadCrStats()}}
   else if(a==='csmore'){S.cs.lim=Math.min(300,S.cs.lim+30);loadCrStats()}
@@ -9733,6 +9802,7 @@ function tick(){
     let navQ=0;
     new MutationObserver(()=>{if(navQ)return;navQ=1;setTimeout(()=>{navQ=0;navSync()},0)}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
   }
+  window.addEventListener('scroll',navScrollTrack,{passive:true});
   navSync();
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState!=='visible')return;
