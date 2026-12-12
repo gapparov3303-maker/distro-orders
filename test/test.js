@@ -9526,7 +9526,7 @@ await t('разрешение отправки на экране: кнопка �
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const oc = html.slice(html.indexOf('function orderCard('), html.indexOf('function renderMine('));
   assert.ok(/shipBtn=m==='seller'&&o\.wh&&!o\.ship&&NEXT_LIVE\.includes\(o\.status\)/.test(oc), 'кнопка: свой заказ продавца, принят на складе, ещё не разрешён, не закрыт');
-  assert.ok(/m==='seller'\?\(shipOpen\?payBlockHTML\(o\):sellerActs\(o\)\+shipBtn\+unshipBtn\)/.test(oc), 'окно оплаты заменяет кнопки заказа');
+  assert.ok(/m==='seller'\?\(shipOpen\?payBlockHTML\(o\):sellerActs\(o\)\+shipBtn\+unshipBtn\+erBtn\)/.test(oc), 'окно оплаты заменяет кнопки заказа');
   assert.ok(/Разрешить отправку/.test(oc) && /Joʻnatishga ruxsat/.test(oc), 'надпись на двух языках');
   assert.ok(/o\.ship\?'<div class="note">✅/.test(oc), 'в карточке видно, что отправка разрешена');
   const pb = html.slice(html.indexOf('function payBlockHTML('), html.indexOf('function payRestTxt('));
@@ -12636,11 +12636,11 @@ await t('заказы продавца: карточка свёрнута до �
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('function orderCard('), i1 = html.indexOf('function renderMine(');
   assert.ok(i0 > 0 && i1 > i0, 'orderCard найдена');
-  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent'];
+  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn'];
   const make = (S, acts) => new Function(...names, html.slice(i0, i1) + '\nreturn {orderCard,ordSyncOpen};')(
     (id, d) => d + '|' + id, S, x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), (ru, uz) => ru,
     () => '<div class="thx">T</div>', o => '<span class="st">' + o.status + '</span>', () => 'вс, 13:00', () => false, () => '', it => it.name, () => '', x => x + ' сум', () => '', () => '', x => x, { chev: '<i c>', copy: '<i copy>', pin: '<i pin>' },
-    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false);
+    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '');
   const S0 = o => Object.assign({ did: 'd1', ox: {}, oo: {}, crs: [], pay: null }, o);
   const ord = o => Object.assign({ id: 'N-1', status: 'new', name: 'Шахло', org: 'Малика', phone: '+998900000000', mode: 'pickup', total: 100, items: [{ name: 'Рис' }] }, o);
   const prim = '<button type="button" class="btn sm" data-act="status">Принять</button>', ghost = '<button type="button" class="btn ghost sm" data-act="scancel">Отменить</button><button type="button" class="btn ghost sm" data-act="pick1">Лист</button>';
@@ -15591,6 +15591,393 @@ await t('иконка-корзина вместо текстовых «Удал�
   // исключения: «В корзину» (в корзину покупок), «Убрать фото/видео» остались текстом
   assert.ok(/data-act="padd"[^>]*>'?\+?L?\(?'?В корзину|L\('В корзину','Savatga'\)/.test(html) || /data-act="padd"/.test(html));
   assert.ok(/data-act="phdel"/.test(html) && /data-act="vidrm"/.test(html) && /data-act="logodel"/.test(html), 'кнопки «Убрать фото/видео» остались как были');
+});
+
+/* ---------- «В корзину» для любых заказов компании (не только продажи на месте) ---------- */
+/* числа, по которым видно, что стирание вернуло всё как до заказа (uid — покупатель, cid — доставщик) */
+async function ordState(sid, uid, cid) {
+  const st = shopSt(sid), rp = await st.get('rp:' + svDay()), cl = await st.get('c:' + uid), c = cid ? await st.get('cr:' + cid) : null;
+  const lg = await st.get('lg:' + uid), lh = await st.get('lh:' + uid), stk = await st.get('stk');
+  return JSON.stringify({
+    stk: Object.fromEntries(Object.entries(stk || {}).map(([k, v]) => [k, [v.q, v.r]])),
+    stats: (await st.get('stats')) || { doneSum: 0, doneCount: 0 }, ctot: (await st.get('ctot')) || 0,
+    rp: rp ? { n: rp.n, sum: rp.sum, cm: rp.cm || 0, cb: rp.cb || 0, items: rp.items.map(i => [i.id, i.qty, i.sum, i.n]).sort(), cl: rp.cl.map(x => [x.n, x.sum]) } : { n: 0, sum: 0, cm: 0, cb: 0, items: [], cl: [] },
+    cl: cl ? [cl.n, cl.ds, cl.sum] : [0, 0, 0], cash: c ? [c.cash, (c.nv || []).length] : null, lg: lg ? [lg.rows.length, lh ? lh.bal : 0] : [0, 0]
+  });
+}
+const erAdm = (sid, id, extra) => svAdm(sid, Object.assign({ id, mode: 'erase' }, extra || {}), iS());
+async function erWorld() {
+  const w = await svWorld();
+  await svOwner(w.sid);
+  return w;
+}
+/* самовывоз: заказ проходит нужные шаги у продавца; to — до какого статуса довести */
+async function placePick(sid, c, cart, to, pay) {
+  const r = await crq(sid, 'POST', '/api/order', c.init(), ob(cart || CART, {}, 'pickup'));
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const o = (await jsonOf(r)).order;
+  const steps = to === 'new' ? [] : to === 'accepted' ? ['accepted'] : to === 'ready' ? ['accepted', 'ready'] : to === 'cancelled' ? ['cancelled'] : ['accepted', 'ready', 'done'];
+  for (const x of steps) {
+    const res = await crq(sid, 'POST', '/api/admin/status', iD(), x === 'done' ? { id: o.id, to: x, pay: pay || { m: 'cash' } } : { id: o.id, to: x });
+    assert.equal(res.status, 200, x + ' ' + JSON.stringify(await res.clone().json()));
+  }
+  return o;
+}
+const trashList = async sid => (await jsonOf(await callS(sid, 'GET', '/api/admin/trash', { init: iS() }))).items;
+
+await t('«В корзину» для любого заказа: доставка, выдал доставщик за наличные — всё как до заказа: касса, склад, комиссия, отчёт, итоги доставки, счётчики; копия в корзине', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid);
+  const base = await ordState(sid, uid, cid);
+  const o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200);
+  assert.notEqual(await ordState(sid, uid, cid), base);
+  assert.ok((await st.get('dl:' + svDay())).some(x => x.id === o.id), 'заказ есть в итогах доставки');
+  assert.equal((await st.get('o:' + o.id)).pay.m, 'cash');
+  // чужие не стирают: продавец без прав владельца, доставщик, покупатель
+  assert.equal((await svAdm(sid, { id: o.id, mode: 'erase' })).status, 403);
+  assert.equal((await svVoid(sid, { id: o.id, mode: 'erase' })).status, 403);
+  assert.equal((await crq(sid, 'POST', '/api/admin/sale-void', c.init(), { id: o.id, mode: 'erase' })).status, 403);
+  // у обычного заказа «Отменить» этой кнопкой нет: это только для продажи на месте
+  assert.equal((await svAdm(sid, { id: o.id })).status, 400);
+  assert.ok(await st.get('o:' + o.id), 'отказы ничего не стёрли');
+  tgLog = [];
+  const r = await erAdm(sid, o.id);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const j = await jsonOf(r);
+  assert.deepEqual([j.ok, j.erased, j.order], [true, true, undefined]);
+  assert.equal(await ordState(sid, uid, cid), base, 'всё как до заказа');
+  assert.equal(await st.get('o:' + o.id), undefined);
+  assert.deepEqual([((await st.get('hist')) || []), ((await st.get('act')) || []), ((await st.get('m:' + uid)) || [])].map(x => x.length), [0, 0, 0]);
+  assert.ok(!((await st.get('dl:' + svDay())) || []).some(x => x.id === o.id), 'из итогов доставки ушёл');
+  assert.equal(((await st.get('cc:' + cid)) || { rows: [] }).rows.length, 0, 'в кассе доставщика нет строк');
+  assert.equal(((await st.get('jr')) || []).filter(x => x.ref === o.id).length, 0, 'в журнале склада нет строк');
+  assert.equal((await drvCash(iR(), sid)).cash, 0);
+  assert.ok(!tgAll('sendMessage', p => p.chat_id === uid).length, 'выданный заказ: покупателю ничего не пишем');
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.some(x => x.id === o.id), false);
+  assert.equal((await jsonOf(await crq(sid, 'GET', '/api/my-orders', c.init()))).orders.length, 0, 'у покупателя заказа тоже нет');
+  // копия в корзине
+  const tr = await trashList(sid);
+  assert.deepEqual([tr.length, tr[0].k, tr[0].a, tr[0].n], [1, 'order', 1394000, 2]);
+  const det = (await jsonOf(await callS(sid, 'GET', '/api/admin/trash/' + tr[0].id, { init: iS() }))).item;
+  assert.deepEqual([det.d.id, det.d.was, det.d.status, det.d.mode, det.d.total, det.d.pay.m, det.d.items.length, det.d.crn], [o.id, 'done', 'done', 'delivery', 1394000, 'cash', 2, 'Рустам']);
+  assert.deepEqual([det.bn, det.k], ['Jasur', 'order']);
+  // повторно: заказа нет
+  assert.equal((await erAdm(sid, o.id)).status, 404);
+});
+
+await t('«В корзину» для любого заказа: выдан в долг с оплатой части; долг, оплата и список должников возвращаются', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid);
+  const base = await ordState(sid, uid, cid);
+  const o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'credit', days: 5, paid: 100000, pm: 'cash' }, iR(), sid)).status, 200);
+  assert.deepEqual((await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }))).debtors.map(x => x.bal), [1294000]);
+  assert.equal((await drvCash(iR(), sid)).cash, 100000);
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base);
+  assert.equal(((await st.get('lg:' + uid)) || { rows: [] }).rows.length, 0, 'в журнале долга нет записей');
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }))).debtors.length, 0, 'должников нет');
+  assert.deepEqual((await st.get('dbi')) || [], []);
+  assert.equal((await drvCash(iR(), sid)).cash, 0);
+});
+
+await t('«В корзину» для любого заказа: выдал сам продавец (самовывоз) — касса доставщика не трогается; нет следов в складе даже если журнал склада уже обрезан', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid), c2 = newUser();
+  // другой заказ, выданный доставщиком: его деньги в кассе должны остаться как есть
+  const keep = await readyDelivery(c2, [{ id: 'p2', qty: 1 }], sid);
+  assert.equal((await drvTake(keep.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(keep.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const base = await ordState(sid, uid, cid);
+  const baseOther = JSON.parse(base).cash;
+  const o = await placePick(sid, c, CART, 'done', { m: 'cash' });
+  assert.equal((await drvCash(iR(), sid)).cash, 410000, 'продавец принял деньги сам: у доставщика они не появились');
+  const mid = JSON.parse(await ordState(sid, uid, cid));
+  assert.ok(mid.stats.doneCount === 2 && mid.cl[1] === 1);
+  // журнал склада обрезан: по записям вернуть нельзя, возвращаем по составу заказа
+  await st.put('jr', ((await st.get('jr')) || []).filter(x => x.ref !== o.id));
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base, 'цифры как до самовывоза, чужой заказ не тронут');
+  assert.deepEqual(JSON.parse(await ordState(sid, uid, cid)).cash, baseOther);
+  assert.equal((await drvCash(iR(), sid)).cash, 410000, 'деньги чужого заказа остались');
+  assert.equal(((await st.get('stk')).p1.q), 20, 'товар вернулся');
+});
+
+await t('«В корзину» для любого заказа: уже отменённый заказ уходит без изменения цифр', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid);
+  const base = await ordState(sid, uid, cid);
+  const o = await placePick(sid, c, CART, 'cancelled');
+  assert.equal((await st.get('o:' + o.id)).status, 'cancelled');
+  assert.equal(await ordState(sid, uid, cid), base, 'отмена уже вернула товар и счётчики');
+  tgLog = [];
+  const r = await erAdm(sid, o.id);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal(await st.get('o:' + o.id), undefined);
+  assert.equal(await ordState(sid, uid, cid), base);
+  assert.deepEqual([((await st.get('hist')) || []).length, ((await st.get('m:' + uid)) || []).length], [0, 0]);
+  assert.ok(!tgAll('sendMessage', p => p.chat_id === uid).length, 'отменённый ранее: второго сообщения покупателю нет');
+  assert.deepEqual((await trashList(sid)).map(x => [x.k, x.a]), [['order', 1394000]]);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/trash/' + (await trashList(sid))[0].id, { init: iS() }))).item.d.was, 'cancelled');
+});
+
+await t('«В корзину» для заказа в работе (новый, принят, готов): сначала отмена с сообщением покупателю и возвратом товара, потом стирание', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid);
+  for (const to of ['new', 'accepted', 'ready']) {
+    const c = newUser(), uid = c.u.id;
+    const base = await ordState(sid, uid, cid);
+    const o = await placePick(sid, c, CART, to);
+    assert.equal((await st.get('stk')).p1.r, 2, to + ': товар отложен под заказ');
+    assert.equal((await st.get('o:' + o.id)).status, to);
+    tgLog = [];
+    const r = await erAdm(sid, o.id);
+    assert.equal(r.status, 200, to + ' ' + JSON.stringify(await r.clone().json()));
+    assert.deepEqual([(await jsonOf(r)).erased, await st.get('o:' + o.id)], [true, undefined]);
+    assert.equal(await ordState(sid, uid, cid), base, to + ': цифры как до заказа, резерв снят');
+    assert.deepEqual([((await st.get('act')) || []).length, ((await st.get('hist')) || []).length, ((await st.get('m:' + uid)) || []).length], [0, 0, 0]);
+    const msg = lastTg('sendMessage', p => p.chat_id === uid);
+    assert.ok(msg && msg.payload.text.includes(o.id) && /отмен/i.test(msg.payload.text), to + ': покупатель получил сообщение об отмене: ' + (msg && msg.payload.text));
+    assert.ok(tgAll('deleteMessage').length >= 1, to + ': карточки заказа убраны из чатов продавцов');
+    const tr = (await trashList(sid)).find(x => x.ti.startsWith(o.id));
+    assert.ok(tr && tr.k === 'order', 'копия в корзине');
+    assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/trash/' + tr.id, { init: iS() }))).item.d.was, to, 'в копии видно, в каком статусе его застали');
+  }
+  // доставка, готов, назначен доставщику: у доставщика заказ пропадает
+  const c = newUser(), o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.some(x => x.id === o.id), true);
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.some(x => x.id === o.id), false, 'у доставщика заказа нет');
+  assert.equal((await st.get('stk')).p1.r, 0);
+});
+
+await t('«В корзину» для любого заказа: Базар, склад Sarbon и дальняя доставка не стираются (с пояснением), корзина полна — заказ в работе не отменяется зря', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid);
+  const mk = async (to, patch) => {
+    const c = newUser(), o = await placePick(sid, c, [{ id: 'p1', qty: 1 }], to);
+    const raw = await st.get('o:' + o.id);
+    await st.put('o:' + o.id, Object.assign(raw, patch));
+    return { c, id: o.id };
+  };
+  const cases = [['far', { far: { w: 5, fp: 'in' } }], ['ship', { ship: { m: 'later' } }], ['sent', { sent: 1 }], ['bazaar', { pickupAt: '' }]];
+  for (const [nm, patch] of cases) for (const to of ['new', 'done']) {
+    const x = await mk(to, patch);
+    const before = JSON.stringify(await st.get('o:' + x.id));
+    const r = await erAdm(sid, x.id);
+    assert.equal(r.status, 409, nm + ' ' + to);
+    assert.equal((await r.json()).error, 'special', nm + ' ' + to);
+    assert.equal(JSON.stringify(await st.get('o:' + x.id)), before, nm + ' ' + to + ': заказ не тронут, не отменён');
+  }
+  assert.equal((await trashList(sid)).length, 0);
+  // корзина полна: заказ в работе остаётся в работе, покупателю ничего не пришло
+  const fill = Array.from({ length: 500 }, (_, i) => ({ id: 'x' + String(1000000 + i), k: 'sale', t: Date.now(), ti: 'z', a: 0, n: 0 }));
+  await st.put('trx', fill);
+  const c = newUser(), o = await placePick(sid, c, [{ id: 'p1', qty: 1 }], 'accepted');
+  tgLog = [];
+  const r = await erAdm(sid, o.id);
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).error, 'trash_full');
+  assert.equal((await st.get('o:' + o.id)).status, 'accepted', 'заказ не отменён');
+  assert.ok(!tgAll('sendMessage', p => p.chat_id === c.u.id).length, 'покупателю не писали');
+  assert.equal((await st.get('stk')).p1.r > 0, true, 'резерв товара на месте');
+});
+
+await t('«В корзину» для любого заказа: деньги уже сданы продавцу — сначала вопрос, с подтверждением стирается и сдача; слишком старая касса не стирается вслепую', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid);
+  const c = newUser(), uid = c.u.id;
+  const base = await ordState(sid, uid, cid);
+  const o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200);
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/handover', { init: iD(), body: { amount: 1394000 } })).status, 200);
+  const snap = async () => JSON.stringify([await st.get('o:' + o.id), await st.get('cr:' + cid), await st.get('cc:' + cid)]);
+  const b0 = await snap();
+  const f = await erAdm(sid, o.id);
+  assert.equal(f.status, 409);
+  const fj = await f.json();
+  assert.deepEqual([fj.error, fj.warn], ['need_ack', { hand: { a: 1394000 } }]);
+  assert.equal(await snap(), b0, 'без подтверждения ничего не записано');
+  assert.equal((await erAdm(sid, o.id, { ack: true })).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base, 'сдача стёрта вместе с заказом, касса не в минусе');
+  assert.equal(((await st.get('cc:' + cid)) || { rows: [] }).rows.length, 0);
+  // касса доставщика хранит последние 200 записей: заказ старше них не стереть, не зная, ушли ли его деньги в кассу
+  const c2 = newUser();
+  const o2 = await readyDelivery(c2, CART, sid);
+  assert.equal((await drvTake(o2.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o2.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const lg = await st.get('cc:' + cid), late = new Date(Date.now() + 60000).toISOString();
+  lg.rows = Array.from({ length: 200 }, (_, i) => ({ n: 100 + i, t: late, k: 'in', d: 0, a: 0, o: 'Z-FILL' }));
+  await st.put('cc:' + cid, lg);
+  const r2 = await erAdm(sid, o2.id);
+  assert.equal(r2.status, 409);
+  assert.equal((await r2.json()).error, 'old_cash');
+  assert.ok(await st.get('o:' + o2.id), 'заказ остался');
+});
+
+await t('«В корзину» для любого заказа: карта и долг — несверенная карта уходит из списка сверки; сверенная карта и оплаченный долг сначала спрашивают', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid);
+  // карта: пока не сверена, стирается без вопросов, из списка сверки уходит
+  let c = newUser(), uid = c.u.id;
+  const base = await ordState(sid, uid, cid);
+  let o = await readyDelivery(c, [{ id: 'p1', qty: 1 }], sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'card' }, iR(), sid)).status, 200);
+  assert.deepEqual((await drvCash(iR(), sid)).nv.map(x => x.o), [o.id]);
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base);
+  assert.deepEqual((await drvCash(iR(), sid)).nv, [], 'список сверки пуст');
+  // карта уже сверена продавцом: деньги у него, стирание спрашивает
+  o = await readyDelivery(c, [{ id: 'p1', qty: 1 }], sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'card' }, iR(), sid)).status, 200);
+  const nv = (await drvCash(iR(), sid)).nv;
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/verify', { init: iD(), body: { id: nv[0].id } })).status, 200);
+  let f = await erAdm(sid, o.id);
+  assert.equal(f.status, 409);
+  let fj = await f.json();
+  assert.deepEqual([fj.error, fj.warn], ['need_ack', { bank: { a: 82000 } }]);
+  assert.ok(await st.get('o:' + o.id), 'без подтверждения заказ на месте');
+  assert.equal((await erAdm(sid, o.id, { ack: true })).status, 200);
+  assert.equal(await st.get('o:' + o.id), undefined);
+  // долг уже оплачен отдельной оплатой: после стирания у покупателя переплата
+  c = newUser(); uid = c.u.id;
+  o = await readyDelivery(c, [{ id: 'p1', qty: 1 }], sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'credit', days: 5 }, iR(), sid)).status, 200);
+  assert.equal((await callS(sid, 'POST', '/api/courier/debts/' + uid + '/pay', { init: iR(), body: { amount: 82000, m: 'cash' } })).status, 200);
+  f = await erAdm(sid, o.id);
+  assert.equal(f.status, 409);
+  fj = await f.json();
+  assert.deepEqual([fj.error, fj.warn], ['need_ack', { bal: { before: 0, after: -82000 } }]);
+  assert.equal((await erAdm(sid, o.id, { ack: true })).status, 200);
+  assert.deepEqual((await callS(sid, 'GET', '/api/admin/debts', { init: iD() }).then(jsonOf)).debtors.map(x => x.bal), [-82000], 'долг стёрт, оплата осталась: у покупателя переплата');
+});
+
+await t('«В корзину» у обычного заказа на экране: значок только владельцу и только у подходящих заказов, окно объясняет, что будет, тексты на двух языках, «Корзина» показывает такие записи', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const i0 = html.indexOf('const svCanErase='), i1 = html.indexOf('async function crTake', i0);
+  const src = html.slice(i0, i1);
+  const mk = (lang, owner, admin) => {
+    const S = { admin: !!admin, hub: { me: { owner: !!owner } }, sv: null, cr: { orders: [] }, allOrders: [] };
+    const el = { id: 'svsheet', innerHTML: '', remove() {} };
+    const doc = { getElementById: () => el, createElement: () => el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } };
+    const L = (ru, uz) => (lang === 'uz' ? uz : ru);
+    const calls = [];
+    const api = async (m, u, b) => { calls.push([m, u, b]); return { ok: true, data: { ok: true, erased: true } }; };
+    const f = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller', 'noWhen', 'NEXT_LIVE',
+      TRASH_ICO + TRASH_FN + src + '; return { svBtn, svOpen, svPlainOk, svPlainNote, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, m => calls.push(['toast', m]), api, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, o => !o.pickupAt, ['new', 'accepted', 'ready']);
+    return Object.assign(f, { S, el, calls });
+  };
+  const od = (over) => ({ id: 'N-5', status: 'done', mode: 'delivery', pickupAt: '2026-12-13T10:00:00Z', total: 1394000, name: 'Шахло', ...over });
+  // значок: владельцу в панели продавца, у любого статуса; не продавцу без прав владельца, не доставщику, не Базару, складу и дальней доставке
+  const own = mk('ru', true, true);
+  for (const st of ['new', 'accepted', 'ready', 'done', 'cancelled']) assert.match(own.svBtn(od({ status: st }), 'admin'), /class="ibtn bad" data-act="svopen" data-id="N-5" aria-label="В корзину"[^>]*data-via="admin"/, st);
+  assert.equal(mk('ru', false, true).svBtn(od(), 'admin'), '', 'продавец без прав владельца');
+  assert.equal(mk('ru', true, false).svBtn(od(), 'admin'), '', 'владелец вне панели продавца этой компании');
+  assert.equal(own.svBtn(od(), 'courier'), '', 'доставщик');
+  for (const patch of [{ far: { w: 1 } }, { ship: { m: 'later' } }, { sent: { at: 'x' } }, { pickupAt: '' }]) assert.equal(own.svBtn(od(patch), 'admin'), '', JSON.stringify(patch));
+  // продажа на месте работает как раньше
+  assert.match(own.svBtn({ id: 'Z-1', fs: 1, status: 'done', mine: true, total: 1 }, 'admin'), /Удалить продажу/);
+  // окно у выданного, отменённого и заказа в работе: нет выбора «Отменить / В корзину», нет поля причины; разный текст
+  const note = {};
+  for (const st of ['done', 'cancelled', 'accepted']) {
+    const f = mk('ru', true, true); f.S.allOrders = [od({ status: st })]; f.svOpen('N-5', 'admin');
+    assert.deepEqual([f.S.sv.plain, f.S.sv.mode, f.S.sv.only, f.S.sv.work, f.S.sv.st], [true, 'erase', true, st === 'accepted', st], st);
+    assert.ok(!/data-act="svmode"/.test(f.el.innerHTML) && !/id="sv-why"/.test(f.el.innerHTML), st + ': без выбора и причины');
+    assert.ok(/<h2>Удалить заказ<\/h2>/.test(f.el.innerHTML) && /aria-label="Удалить заказ"/.test(f.el.innerHTML) && !/Удалить продажу/.test(f.el.innerHTML), st + ': заголовок «Удалить заказ»');
+    assert.match(f.el.innerHTML, /class="btn sv-go"[^>]*>В корзину</);
+    note[st] = f.el.innerHTML;
+  }
+  assert.ok(/Сначала он будет отменён: покупатель получит сообщение «Заказ отменён»/.test(note.accepted) && /товар вернётся в продажу/.test(note.accepted), 'в работе: сначала отмена с сообщением');
+  assert.ok(/уже отменён/.test(note.cancelled) && !/получит сообщение/.test(note.cancelled));
+  assert.ok(/Покупателю сообщение не придёт/.test(note.done) && /итогов доставки/.test(note.done) && /вернуть заказ нельзя/.test(note.done), 'выданный: что пропадёт, без сообщения');
+  // чужой и особый заказ окно не открывает
+  let f = mk('ru', true, true); f.S.allOrders = [od({ far: { w: 1 } })]; f.svOpen('N-5', 'admin'); assert.equal(f.S.sv, null);
+  f = mk('ru', false, true); f.S.allOrders = [od()]; f.svOpen('N-5', 'admin'); assert.equal(f.S.sv, null);
+  f = mk('ru', true, true); f.S.cr.orders = [od()]; f.svOpen('N-5', 'courier'); assert.equal(f.S.sv, null);
+  // предупреждение про деньги называет заказ
+  f = mk('ru', true, true); f.S.allOrders = [od()]; f.svOpen('N-5', 'admin'); f.S.sv.warn = { bank: { a: 70000 } }; f.paintSv();
+  assert.ok(/Деньги по этому заказу уже ушли дальше/.test(f.el.innerHTML) && /Всё равно в корзину/.test(f.el.innerHTML) && !/по этой продаже/.test(f.el.innerHTML));
+  // запрос: стирание, без причины; после успеха заказ уходит из списка, сообщение про заказ
+  f = mk('ru', true, true); f.S.allOrders = [od(), od({ id: 'N-6' })]; f.svOpen('N-5', 'admin');
+  await f.svGo();
+  assert.deepEqual(f.calls[0], ['POST', '/api/admin/sale-void', { id: 'N-5', mode: 'erase' }]);
+  assert.deepEqual(f.S.allOrders.map(x => x.id), ['N-6']);
+  assert.ok(f.calls.some(c => c[0] === 'toast' && c[1] === 'Заказ в корзине'), 'сообщение «Заказ в корзине»');
+  // ответы сервера понятны на двух языках
+  const E = f.SV_ERR(), U = mk('uz', true, true).SV_ERR();
+  for (const k of ['special', 'old_cash', 'trash_full']) { assert.ok(E[k] && U[k] && E[k] !== U[k], k); assert.ok(!/[А-Яа-я]/.test(U[k].replace(/«Корзина»/g, '')), 'узбекский без русских слов: ' + k); }
+  assert.ok(/^Заказы Базара, склада Sarbon и дальней доставки/.test(E.special) && /можно отменить/.test(E.special));
+  // узбекский текст окна
+  const u = mk('uz', true, true); u.S.allOrders = [od({ status: 'accepted' })]; u.svOpen('N-5', 'admin');
+  assert.ok(/Buyurtmani oʻchirish/.test(u.el.innerHTML) && /Avval u bekor qilinadi/.test(u.el.innerHTML) && !/[А-Яа-я]/.test(u.el.innerHTML.replace(/Шахло|N-5|сум/g, '')), u.el.innerHTML);
+  assert.ok(!/магазин|клиент|дистрибьютор/i.test(src.replace(/\/\*[\s\S]*?\*\//g, '')), 'запретных слов нет');
+  // карточка заказа: значок после остальных кнопок, пока не открыта панель этого заказа
+  assert.ok(/const erBtn=m==='seller'&&!o\.fs&&!shipOpen&&!\(\(S\.pay&&S\.pay\.key===key\)\|\|\(S\.cp&&S\.cp\.key===key\)\|\|\(S\.farp&&S\.farp\.key===key\)\)\?svBtn\(o,'admin'\):''/.test(html), 'значок не рисуется поверх панелей оплаты, доставщика и отправки');
+  // корзина показывает заказы
+  const tr = html.slice(html.indexOf('function trPay('), html.indexOf('async function trOpen('));
+  assert.ok(/x\.k==='order'\?L\('Заказ ','Buyurtma '\)\+esc\(x\.ti\)/.test(tr) && /det\.k==='sale'\|\|det\.k==='order'\?trSaleHTML\(det\)/.test(tr) && /e\.k==='order'/.test(tr), 'запись «Заказ …» открывается как продажа с доп. строками');
+  assert.ok(/заказы и продажи \(«В корзину»\)/.test(html) && /buyurtmalar va sotuvlar/.test(html), 'пояснение вверху «Корзины»');
+  const tg = new Function('L', 'esc', 'money', 'jrDate', 'qtyKind', 'amountStr', 'num', 'UNITS', 'PAYN', 'fDay', 'LANG', tr.slice(0, tr.indexOf('function trCashHTML')) + '; return { trSaleHTML, trPay };')(
+    (ru, uz) => ru, v => String(v), n => n + ' сум', x => x, () => 'pc', () => '', n => n, { g: ['г', 'g'] }, { cash: ['наличные', 'naqd'] }, x => x, 'ru');
+  const dt = tg.trSaleHTML({ k: 'order', d: { id: 'N-5', name: 'Шахло', status: 'cancelled', was: 'accepted', mode: 'delivery', comment: 'позвонить', total: 5, pay: {}, items: [] } });
+  assert.ok(/Как получить<\/span><b>доставка/.test(dt) && /Комментарий<\/span><b>позвонить/.test(dt) && /Статус, когда убрали<\/span><b>принят в работу/.test(dt), dt);
+});
+
+await t('«В корзину» для любого заказа: склад возвращает ровно то, что списали при выдаче (по записи журнала), а не состав заказа', async () => {
+  const { sid, cid } = await erWorld();
+  const st = shopSt(sid), c = newUser();
+  const o = await placePick(sid, c, CART, 'done', { m: 'cash' });
+  // при выдаче на складе было меньше, чем в заказе: списалась только часть (запись журнала это хранит)
+  const stk = await st.get('stk');
+  const jr = await st.get('jr');
+  const row = jr.find(x => x.ref === o.id && x.id === 'p1' && x.kind === 'out');
+  assert.equal(row.d, -2);
+  row.d = -1;
+  stk.p1.q = 7;
+  await st.put({ stk, jr });
+  assert.equal((await erAdm(sid, o.id)).status, 200);
+  assert.equal((await st.get('stk')).p1.q, 8, 'вернулось 1, как записано в журнале, а не 2 по составу заказа');
+  assert.equal((await st.get('stk')).p2.q, 20, 'второй товар: списали 3, вернули 3');
+  assert.equal(((await st.get('jr')) || []).filter(x => x.ref === o.id).length, 0, 'записи журнала этого заказа убраны');
+});
+
+await t('«В корзину» для любого заказа: продавец сам выдал заказ, который взял доставщик, — касса доставщика остаётся как есть, «слишком старая касса» не срабатывает зря', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, c2 = newUser();
+  const base = await ordState(sid, uid, cid);
+  // доставщик взял заказ A, но деньги принял и выдал заказ сам продавец: в кассу доставщика они не попали
+  const a = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(a.id, iR(), sid)).status, 200);
+  // пока доставщик отключён, закрыть заказ может сам продавец; потом доставщика включают обратно
+  const st = shopSt(sid), cr0 = await st.get('cr:' + cid);
+  await st.put('cr:' + cid, Object.assign({}, cr0, { on: false }));
+  assert.equal((await crq(sid, 'POST', '/api/admin/status', iD(), { id: a.id, to: 'done', pay: { m: 'cash' } })).status, 200);
+  assert.equal((await st.get('o:' + a.id)).cr, cid, 'заказ остался за доставщиком');
+  await st.put('cr:' + cid, cr0);
+  assert.equal((await drvCash(iR(), sid)).cash, 0, 'у доставщика денег нет');
+  // позже доставщик выдал заказ B за наличные: записи его кассы новее, чем выдача A
+  await new Promise(r => setTimeout(r, 15));
+  const b = await readyDelivery(c2, [{ id: 'p2', qty: 1 }], sid);
+  assert.equal((await drvTake(b.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(b.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const cashB = (await drvCash(iR(), sid)).cash;
+  assert.ok(cashB > 0);
+  const r = await erAdm(sid, a.id);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal((await drvCash(iR(), sid)).cash, cashB, 'касса доставщика не уменьшилась: заказ A денег туда не приносил');
+  assert.ok(!(await trashList(sid)).some(x => x.k !== 'order'));
+  // заказ B стирается как обычно, касса тогда пуста, цифры как до всех заказов
+  assert.equal((await erAdm(sid, b.id)).status, 200);
+  assert.equal(await ordState(sid, uid, cid), base);
+  assert.equal((await drvCash(iR(), sid)).cash, 0);
 });
 
 /* ---------- итог ---------- */

@@ -514,6 +514,8 @@ const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x
 const whOrder = o => ({ id: o.id, createdAt: o.createdAt, status: o.status, mode: o.mode, name: o.name, org: o.org || '', phone: o.phone, items: o.items || [], total: o.total, comment: o.comment || '', wh: o.wh || null, ship: !!o.ship, sent: !!o.sent, sat: o.sent ? o.sent.at : '' });
 /* Отправка разрешена и записана в долг: заказ уже нельзя отменить (долг в журнале расчётов закрывается оплатой, а не отменой заказа). */
 const shipLocked = o => !!(o && o.ship && o.pay && o.pay.m === 'credit');
+/* Заказы, которые «В корзину» не стирает: Базар (без даты), через склад Sarbon, дальняя доставка. Оплата и отправка идут у них мимо кассы доставщика, откатывать их вслепую нельзя. */
+const eraseLocked = o => !!(o && (o.far || o.ship || o.sent || o.whu || o.shu || o.sntu || noWhen(o)));
 const fmtKg = (kg, lang) => String(Math.round(Number(kg) * 100) / 100).replace('.', ',') + (lang === 'uz' ? ' kg' : ' кг');
 
 /* ---------- клиентская база ---------- */
@@ -4416,18 +4418,27 @@ export class Shop {
     await this.ensureClients();
     await this.ensureReports();
     await this.ensureDlv();
-    const o = await this.st.get('o:' + id);
+    let o = await this.st.get('o:' + id);
     if (!o || typeof o !== 'object') return { err: 'not_found' };
-    if (!o.fs) return { err: 'not_field', order: o };
-    const erase = mode === 'erase';
+    const erase = mode === 'erase', plain = !o.fs;   // plain: обычный заказ компании, у него только «В корзину» (владелец)
+    if (plain && !erase) return { err: 'not_field', order: o };
     if (erase && role !== 'owner') return { err: 'forbidden' };
+    if (plain && eraseLocked(o)) return { err: 'special', order: o };
     const nowIso = new Date().toISOString(), today = dayOf(nowIso);
     if (role === 'courier' && (!cour || o.cr !== cour.id)) return { err: 'not_yours', order: o };
+    const work = plain && !!NEXT[o.status], st0 = o.status;
     const done = o.status === 'done', voided = o.status === 'cancelled' && !!o.vd;
     if (!erase && voided) return { order: o, same: true, cid: o.cr };
-    if (!done && !voided) return { err: 'bad_state', order: o };
+    if (!done && !voided && !work && !(plain && o.status === 'cancelled')) return { err: 'bad_state', order: o };
     if (role === 'courier' && dayOf(o.statusAt) !== today) return { err: 'not_today', order: o };
     if (erase && (await this.trashIdx()).length >= TRASH_MAX) return { err: 'trash_full', order: o };
+    // заказ в работе (новый, принят, готов): сначала обычная отмена, покупатель получает сообщение «Заказ отменён», товар возвращается в продажу; потом то же, что у отменённого
+    if (work) {
+      const cr = await this.changeStatus(id, 'cancelled', undefined, null, by);
+      if (cr.err) return { err: cr.err, order: cr.order || o };
+      o = cr.order;
+      try { if (cr.changed) await this.afterChange(o, 'admin'); } catch (e) { console.error('erase cancel notify failed', e && e.message || e); }
+    }
 
     const total = Number(o.total) || 0, pay = o.pay || {}, uid = o.uid;
     const upd = {}, del = [];
@@ -4443,11 +4454,20 @@ export class Shop {
     const payRow = mine.find(r => r.k === 'pay'), paidVoided = !!(payRow && gone.has(payRow.n));
     const paid = pay.m === 'credit' ? Number(pay.paid) || 0 : 0;
     // сколько этот заказ дал в кассу доставщика (наличными) и в список сверки (карта, перечисление); отменённая оплата части уже убрана своей отменой
-    const cashIn = done ? (pay.m === 'cash' ? total : pay.m === 'credit' && pay.pm === 'cash' && !paidVoided ? paid : 0) : 0;
-    const nvIn = done ? (pay.m === 'card' || pay.m === 'bank' ? total : pay.m === 'credit' && paid && pay.pm !== 'cash' && !paidVoided ? paid : 0) : 0;
+    let cashIn = done ? (pay.m === 'cash' ? total : pay.m === 'credit' && pay.pm === 'cash' && !paidVoided ? paid : 0) : 0;
+    let nvIn = done ? (pay.m === 'card' || pay.m === 'bank' ? total : pay.m === 'credit' && paid && pay.pm !== 'cash' && !paidVoided ? paid : 0) : 0;
     const nvE = c ? (c.nv || []).find(x => x.o === o.id) : null;
     // стирание, если касса из-за него уйдёт в минус: сдача, в которую ушли эти деньги, стирается вместе с продажей (отмена сдачу не трогает)
     const ccl = c ? ((await this.st.get('cc:' + c.id)) || { rows: [], seq: 0 }) : null;
+    // обычный заказ: деньги попали в кассу доставщика, только если его закрыл доставщик; сколько именно, видно по записям кассы этого заказа
+    // (продажа на месте всегда идёт через доставщика, там сумма считается по способу оплаты)
+    if (plain && done) {
+      const mineRows = ccl ? ccl.rows.filter(r => r.o === o.id) : [];
+      cashIn = Math.max(0, mineRows.filter(r => r.k === 'in').reduce((t, r) => t + (Number(r.a) || 0), 0) - (paidVoided && pay.pm === 'cash' ? paid : 0));
+      nvIn = mineRows.filter(r => r.k === 'nv').reduce((t, r) => t + (Number(r.a) || 0), 0);
+      // записи кассы хранятся не бесконечно: если этот заказ старше самой ранней сохранённой записи, сказать, ушли ли его деньги в кассу доставщика, уже нельзя
+      if (c && !mineRows.length && ccl.rows.length >= CC_KEEP && String(ccl.rows[0].t) > String(o.statusAt) && (pay.m === 'cash' || pay.m === 'card' || pay.m === 'bank' || paid > 0)) return { err: 'old_cash', order: o };
+    }
     const have = c ? Number(c.cash) || 0 : 0;
     let hp = null;
     if (erase && c) {
@@ -4518,16 +4538,23 @@ export class Shop {
 
     // --- склад: проданное возвращается; при стирании записи журнала этого заказа убираются
     {
-      const stk = await this.getStk(), rows = [];
+      const stk = await this.getStk(), rows = [], jr = (await this.st.get('jr')) || [];
       let touched = false;
-      if (done) for (const it of o.items || []) {
+      // обычный заказ: возвращается ровно то, что при выдаче списали (запись журнала склада этого заказа); товары без учёта и так ничего не списали
+      const outs = plain && done ? jr.filter(r => r.ref === o.id && r.kind === 'out') : [];
+      if (outs.length) for (const r of outs) {
+        const s = stk[r.id], back = -(Number(r.d) || 0);
+        if (!s || !(back > 0)) continue;
+        s.q = r2(s.q + back); touched = true;
+      }
+      else if (done) for (const it of o.items || []) {
         const s = stk[it.id], qty = Number(it.qty) || 0;
         if (!s || !(qty > 0)) continue;
         s.q = r2(s.q + qty); touched = true;
         if (!erase) rows.push({ t: nowIso, id: it.id, name: ruTitle(it), kind: 'ret', d: qty, q: s.q, ref: o.id });
       }
       if (touched) upd.stk = stk;
-      if (erase) { const jr = (await this.st.get('jr')) || [], jr2 = jr.filter(r => r.ref !== o.id); if (jr2.length !== jr.length) upd.jr = jr2; }
+      if (erase) { const jr2 = jr.filter(r => r.ref !== o.id); if (jr2.length !== jr.length) upd.jr = jr2; }
       else if (rows.length) upd.jr = await this.jrWith(rows);
     }
 
@@ -4570,8 +4597,9 @@ export class Shop {
       // копия продажи в корзину: в том же put, что и стирание
       const snap = { id: o.id, name: o.name || '', phone: o.phone || '', address: o.address || '', createdAt: o.createdAt || '', statusAt: o.statusAt || '', status: o.status, total, pay: o.pay || {},
         crn: o.crn || '', crp: o.crp || '', disc: o.disc, sub: o.sub, dpct: o.dpct, vd: o.vd || null, hand: hTot,
+        ...(plain ? { was: st0, mode: o.mode || '', pickupAt: o.pickupAt || '', comment: cleanStr(o.comment || '', 300), org: o.org || '' } : {}),
         items: (o.items || []).slice(0, 100).map(it => ({ id: it.id, name: it.name, uz: it.uz, amount: it.amount, unit: it.unit, price: it.price, bp: it.bp, qty: it.qty })) };
-      await this.trashAdd(upd, { k: 'sale', by, ti: o.id + (o.name ? ' · ' + o.name : ''), a: total, n: (o.items || []).length, d: snap });
+      await this.trashAdd(upd, { k: plain ? 'order' : 'sale', by, ti: o.id + (o.name ? ' · ' + o.name : ''), a: total, n: (o.items || []).length, d: snap });
       del.push('o:' + o.id);
       if (uid) upd['m:' + uid] = ((await this.st.get('m:' + uid)) || []).filter(x => x !== o.id);
       upd.hist = ((await this.st.get('hist')) || []).filter(x => x !== o.id);
