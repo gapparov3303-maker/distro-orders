@@ -8805,7 +8805,7 @@ await t('«Покупатель» вместо «магазин» и «клие�
     /магазин «Зафар»/g, /«Zafar» doʻkoni/g,
     /Организация \(магазин, кафе, компания\)/g, /Tashkilot \(doʻkon, kafe, kompaniya\)/g,
     /Название вашего магазина, кафе или компании/g, /Doʻkon, kafe yoki kompaniyangiz nomi/g,
-    /L\('Магазин', ?'Doʻkon'\)/g, /Например: Магазин/g, /Masalan: Doʻkon/g,
+    /L\('Магазин', ?'Doʻkon'\)/g, /shop:\['Магазин', ?'Doʻkon'\]/g, /Например: Магазин/g, /Masalan: Doʻkon/g,
     /Пример: Магазин, Кафе, Оптовик/g, /Masalan: Doʻkon, Kafe, Ulgurji/g,
     /«Магазин», «Супермаркет»/g, /«Doʻkon», «Supermarket»/g,
     /Кто покупает: магазин, супермаркет/g, /Kim sotib oladi: doʻkon, supermarket/g,
@@ -13251,9 +13251,9 @@ await t('продажа на месте: экран в приложении по
   assert.ok(/if\(onsCan\(\)\)h\+='<div class="ons-card">/.test(html), 'карточка стоит на вкладке «Сегодня»');
   // отправка покупателю: окно «Поделиться» в Telegram через уже существующую ссылку contact, личная ссылка агента, текст на двух языках
   const done = fn('onsDoneHTML');
-  assert.ok(/data-act="contact"/.test(done) && /const onsShareUrl=d=>'https:\/\/t\.me\/share\/url\?url='\+encodeURIComponent\(onsLink\(\)\)/.test(html), 'кнопка «Отправить покупателю» открывает окно выбора контакта');
+  assert.ok(/data-act="contact"/.test(done) && /const onsShareUrl=d=>'https:\/\/t\.me\/share\/url\?url=&text='\+encodeURIComponent\(onsMsg\(d\)\)/.test(html), 'кнопка «Отправить покупателю» открывает окно выбора контакта, ссылка лежит внутри текста');
   const msg = fn('onsMsg');
-  assert.ok(/Здравствуйте/.test(msg) && /Assalomu alaykum/.test(msg), 'сообщение покупателю на русском и узбекском');
+  assert.ok(/onsInv\(o,'ru'\)/.test(msg) && /onsInv\(o,'uz'\)/.test(msg), 'сообщение покупателю: накладная на русском и узбекском');
   // оплата: лишние поля скрываются настоящим display:none (иначе hidden перебивается flex)
   assert.ok(/\.pyrow\[hidden\]\{display:none\}/.test(html), 'строки оплаты с hidden действительно прячутся');
   // мастер закрывается при выходе и не перерисовывается поверх себя
@@ -13264,6 +13264,107 @@ await t('продажа на месте: экран в приложении по
   for (const w of [/магазин/i, /клиент/i, /дистрибьютор/i]) assert.ok(!w.test(src), 'в мастере нет слова ' + w);
 });
 
+
+/* ---------- накладная покупателю после продажи на месте ---------- */
+await t('накладная: с сервера в заказ идут район и тип точки из базы (без заметок, статуса и агента)', async () => {
+  const { sid, rec, terr } = await fieldWorld();
+  assert.equal((await baseSend('PUT', '/' + rec.id, { ty: 'whole', note: 'секрет', ph: ['+998 93 777 11 22'] }, iS())).status, 200);
+  const r = await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 1 }], pay: { m: 'cash' } });
+  assert.equal(r.status, 200);
+  const d = await jsonOf(r);
+  assert.deepEqual([d.order.bs.name, d.order.bs.terr, d.order.bs.ty], ['Ромашка', 'Навои', 'whole']);
+  assert.deepEqual(Object.keys(d.order.bs).sort(), ['addr', 'name', 'ph', 'phone', 'terr', 'ty'], 'наружу только нужное для накладной');
+  assert.ok(!JSON.stringify(d).includes('секрет'), 'личная заметка не уходит');
+  // доставщик видит то же в списке заказов
+  const mine = (await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.find(x => x.id === d.order.id);
+  assert.deepEqual([mine.bs.terr, mine.bs.ty], ['Навои', 'whole']);
+});
+
+/* настоящие функции накладной из app.html, запущенные на заготовке состояния */
+function invBox() {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i > 0, a); const j = html.indexOf(b, i + a.length); assert.ok(j > i, b); return html.slice(i, j); };
+  const code = [cut('const PAYN=', '\n'), cut('const fDay=', '\n'), cut('const INV_TY=', '\n'), cut('const onsDay=', '/* что произошло с деньгами')].join('\n');
+  const mkIn = (me, shop, did) => new Function('S', fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8') + '\n' + code + '\nreturn {onsInv,onsMsg,onsShareUrl,setLang}')({ hub: { me }, cfg: { shop }, did });
+  return { mkIn, html, code };
+}
+const invOrder = over => Object.assign({
+  id: 'F-A1B2C', createdAt: new Date(2026, 11, 12, 0, 17).toISOString(), name: 'DUNYO market', phone: '+998 90 111 22 33', address: 'Навои, ул. Галаба 5',
+  crn: 'Jasur', crp: '+998 91 000 11 22', total: 455000, bs: { name: 'DUNYO market', phone: '+998 90 111 22 33', ph: ['+998 93 777 11 22'], addr: 'Навои, ул. Галаба 5', terr: 'Навои', ty: 'shop' },
+  items: [{ id: 'p1', name: 'Окорочка копчёные', uz: 'Dudlangan oyoq', amount: 1, unit: 'kg', price: 65000, bp: 65000, qty: 7 }], pay: { m: 'cash' }
+}, over || {});
+
+await t('накладная: все строки, цены по базе, оплата наличными, оба языка', async () => {
+  const { mkIn } = invBox(), LINK = 'https://t.me/sarbon_optom_bot?startapp=ag1234';
+  const w = mkIn({ agent: { link: LINK } }, { name: 'VIVA KITCHEN' });
+  const o = invOrder();
+  const ru = nb(w.onsInv(o, 'ru')), uz = nb(w.onsInv(o, 'uz'));
+  for (const s of ['🧾 НАКЛАДНАЯ № F-A1B2C', '12.12.2026, 00:17', 'Продавец: VIVA KITCHEN', 'Отпустил: Jasur, +998 91 000 11 22', 'Покупатель: DUNYO market',
+    'Телефон: +998 90 111 22 33, +998 93 777 11 22', 'Адрес: Навои, ул. Галаба 5', 'Район: Навои · Тип: Магазин', '1. Окорочка копчёные', '7 кг × 65 000 = 455 000 сум', 'ИТОГО: 455 000 сум', 'Оплата: наличные, оплачено полностью'])
+    assert.ok(ru.includes(s), 'RU: ' + s + '\n' + ru);
+  assert.ok(!ru.includes('Скидка'), 'без скидки строки нет');
+  for (const s of ['NAKLADNOY № F-A1B2C', 'Sotuvchi: VIVA KITCHEN', 'Topshirdi: Jasur', 'Xaridor: DUNYO market', 'Telefon: +998 90 111 22 33, +998 93 777 11 22', 'Manzil: Навои, ул. Галаба 5', 'Hudud: Навои · Turi: Doʻkon', '1. Dudlangan oyoq', '7 kg × 65 000 = 455 000 soʻm', 'JAMI: 455 000 soʻm', 'Toʻlov: naqd, toʻliq toʻlangan'])
+    assert.ok(uz.includes(s), 'UZ: ' + s + '\n' + uz);
+  assert.ok(!/Продавец|Покупатель|ИТОГО/.test(uz) && !/Sotuvchi|JAMI|Xaridor/.test(ru), 'языки не смешаны');
+  // одинаковый номер из заказа и базы показывается один раз, даже записанный по-разному
+  const dup = nb(w.onsInv(invOrder({ phone: '998901112233', bs: { name: 'DUNYO market', phone: '+998 90 111 22 33', ph: ['+998 (90) 111-22-33'] } }), 'ru'));
+  assert.equal((dup.match(/Телефон: .*/) || [''])[0].split(',').length, 1, 'номер не повторяется: ' + dup);
+});
+
+await t('накладная: штучный товар, скидка от обычной цены, долг со сроком, неизвестные данные пропускаются', async () => {
+  const { mkIn } = invBox(), w = mkIn({}, { name: 'VIVA KITCHEN' });
+  const items = [
+    { id: 'p1', name: 'Мука', uz: 'Un', amount: 25, unit: 'kg', price: 9000, bp: 10000, qty: 3 },
+    { id: 'p2', name: 'Масло', uz: 'Yogʻ', amount: 5, unit: 'l', price: 50000, bp: 50000, qty: 2 }];
+  // 3 × 10 000 + 2 × 50 000 = 130 000 по обычной цене; продано за 127 000 → скидка 3 000 (не 0)
+  const o = invOrder({ total: 127000, items, pay: { m: 'credit', paid: 27000, pm: 'cash', due: '2026-12-30' }, crn: '', crp: '', phone: '', address: '', bs: { name: 'DUNYO market' } });
+  const ru = nb(w.onsInv(o, 'ru')), uz = nb(w.onsInv(o, 'uz'));
+  assert.ok(ru.includes('1. Мука, 25 кг\n    3 шт × 10 000 = 30 000 сум') && ru.includes('2. Масло, 5 л\n    2 шт × 50 000 = 100 000 сум'), ru);
+  assert.ok(ru.includes('Скидка: −3 000 сум\nИТОГО: 127 000 сум') && ru.includes('Оплачено: наличные 27 000 сум') && ru.includes('В долг: 100 000 сум, срок до 30.12.2026'), ru);
+  assert.ok(uz.includes('Chegirma: −3 000 soʻm') && uz.includes('Toʻlangan: naqd 27 000 soʻm') && uz.includes('Qarzga: 100 000 soʻm, 30.12.2026 gacha') && uz.includes('3 dona × 10 000'), uz);
+  assert.ok(!/Отпустил|Телефон|Адрес|Район|Тип:/.test(ru) && !/Topshirdi|Telefon|Manzil|Hudud|Turi/.test(uz), 'нет данных — нет и строк');
+  // весь долг без предоплаты: строки «Оплачено» нет
+  const full = nb(w.onsInv(invOrder({ pay: { m: 'credit', paid: 0, due: '2026-12-30' } }), 'ru'));
+  assert.ok(!full.includes('Оплачено') && full.includes('В долг: 455 000 сум, срок до 30.12.2026'), full);
+  // нет даты у заказа — строки времени нет, накладная всё равно строится
+  const nodate = nb(w.onsInv(invOrder({ createdAt: '', statusAt: '' }), 'ru'));
+  assert.ok(nodate.startsWith('🧾 НАКЛАДНАЯ № F-A1B2C\n\n') && !/\d\d\.\d\d\.\d{4}, /.test(nodate), nodate);
+  // тип точки из базы: все четыре и незнакомый
+  for (const [ty, ru2, uz2] of [['shop', 'Магазин', 'Doʻkon'], ['super', 'Супермаркет', 'Supermarket'], ['whole', 'Оптом', 'Ulgurji'], ['horeca', 'HoReCa', 'HoReCa']]) {
+    const b = { name: 'X', ty };
+    assert.ok(w.onsInv(invOrder({ bs: b }), 'ru').includes('Тип: ' + ru2) && w.onsInv(invOrder({ bs: b }), 'uz').includes('Turi: ' + uz2), ty);
+  }
+  assert.ok(!/Тип:/.test(w.onsInv(invOrder({ bs: { name: 'X', ty: 'zzz' } }), 'ru')));
+});
+
+await t('накладная: сообщение покупателю — обе накладные, спокойный текст, ссылка одна и в самом низу, пустой url', async () => {
+  const { mkIn } = invBox(), LINK = 'https://t.me/sarbon_optom_bot?startapp=ag1234';
+  const w = mkIn({ agent: { link: LINK } }, { name: 'VIVA KITCHEN' }), d = { order: invOrder() };
+  const m = w.onsMsg(d), ln = '────────────';
+  assert.ok(m.endsWith('\n\n' + LINK), 'ссылка в самом конце');
+  assert.equal(m.split(LINK).length, 2, 'ссылка ровно одна');
+  assert.ok(m.indexOf('🧾 НАКЛАДНАЯ') < m.indexOf('NAKLADNOY') && m.indexOf('NAKLADNOY') < m.indexOf('Спасибо за покупку') && m.indexOf('Спасибо за покупку') < m.indexOf('Xaridingiz uchun rahmat') && m.indexOf('Xaridingiz') < m.indexOf(LINK), 'порядок: RU, UZ, спасибо RU, UZ, ссылка');
+  assert.equal(m.split(ln).length, 3, 'два разделителя между накладными и спасибо');
+  for (const s of ['Спасибо за покупку! Накладную можно сохранить как чек.', 'Заказывать у нас удобно: каталог и цены всегда под рукой, заказ в пару нажатий, без звонков. Ниже ссылка на бот компании VIVA KITCHEN в Telegram.',
+    'Xaridingiz uchun rahmat! Nakladnoyni chek sifatida saqlab qoʻyishingiz mumkin.', 'Bizdan buyurtma berish qulay: katalog va narxlar doim qoʻl ostida, buyurtma bir necha bosishda, qoʻngʻiroqsiz. Quyida «VIVA KITCHEN» kompaniyasining Telegramdagi botiga havola.'])
+    assert.ok(m.includes(s), s);
+  assert.ok(!/Открывать её не обязательно|пароли|коды из СМС|данные карты/.test(m), 'пугающих оговорок нет');
+  assert.ok(!/магазин|клиент|дистрибьютор/i.test(m.replace('Тип: Магазин', '')), 'без запрещённых слов');
+  assert.equal(m.indexOf('http'), m.lastIndexOf('http'), 'других ссылок в тексте нет (карты, чужие адреса)');
+  // окно «Поделиться»: url пустой, текст целиком в text
+  const u = w.onsShareUrl(d);
+  assert.ok(u.startsWith('https://t.me/share/url?url=&text='), u);
+  assert.equal(decodeURIComponent(u.slice('https://t.me/share/url?url=&text='.length)), m);
+  // нет ссылки у агента и компании: накладные и только слова благодарности, без «ниже ссылка»
+  const w2 = mkIn({}, { name: 'VIVA KITCHEN' }), m2 = w2.onsMsg(d);
+  assert.ok(m2.endsWith('qoʻyishingiz mumkin.') && !/http|Ниже ссылка|Quyida/.test(m2), m2.slice(-200));
+  // у компании с личной ссылкой продавца (а не агента) берётся она
+  const w3 = mkIn({ sells: [{ id: 'sh9', link: 'https://t.me/sarbon_optom_bot?startapp=sh9' }] }, { name: 'VIVA KITCHEN' }, 'sh9');
+  assert.ok(w3.onsMsg(d).endsWith('\n\nhttps://t.me/sarbon_optom_bot?startapp=sh9'));
+  // ничего не ломается на заказе без позиций и оплаты
+  const e = w.onsMsg({ order: { id: 'F-0', total: 0, items: [], bs: {} } });
+  assert.ok(e.includes('ИТОГО: 0 сум') && e.endsWith(LINK));
+});
 /* ---------- скидка доставщика на товар в продаже на месте ---------- */
 const dsnap = sid => async () => JSON.stringify([...shopSt(sid).m.entries()].filter(([k]) => /^(o:|m:|stk|act|lg:|cc:|c:|cx|cr:)/.test(k)));
 /* первая же попытка продажи в компании один раз заводит пустой список покупателей: прогреваем отказом, чтобы сравнивать только данные */
@@ -13685,8 +13786,10 @@ await t('стереть совсем: уже отменённую продажу
   assert.equal(f.status, 409);
   assert.equal((await f.json()).error, 'need_ack');
   assert.ok(await shopSt(sid).get('o:' + c.order.id), 'без подтверждения заказ на месте');
+  assert.deepEqual((await jsonOf(await svAdm(sid, { id: c.order.id, mode: 'erase' }, iS()).then(x => x.clone()))).warn, { hand: { a: 15000 } });
   assert.equal((await svAdm(sid, { id: c.order.id, mode: 'erase', ack: true }, iS())).status, 200);
-  assert.equal(((await shopSt(sid).get('cr:' + cid)).cash), -15000);
+  assert.equal(((await shopSt(sid).get('cr:' + cid)).cash), 0, 'сдача стёрта вместе с продажей, касса не в минусе');
+  assert.equal(((await shopSt(sid).get('cc:' + cid)) || { rows: [] }).rows.length, 0, 'в истории кассы следов нет');
 });
 
 await t('отмена продажи: комиссия в «начислено» уходит ровно на сумму заказа даже если процент потом изменили; запись журнала долга не стирается при отмене', async () => {
@@ -13799,6 +13902,123 @@ await t('отмена продажи: оплата части, которую п
   assert.equal((await debtOf2(sid, vu)).bal, 0);
 });
 
+const svHand = (sid, cid, amount) => callS(sid, 'POST', '/api/admin/couriers/' + cid + '/handover', { init: iD(), body: { amount } });
+const svCc = async (sid, cid) => ((await shopSt(sid).get('cc:' + cid)) || { rows: [] }).rows;
+
+await t('стереть после сдачи денег: сдача стирается вместе с продажей, в кассе ровно столько, как будто продажи не было', async () => {
+  const w = await svWorld();
+  const { sid, rec, cid } = w;
+  await svOwner(sid);
+  const base = await svState(sid, rec, cid);
+  // как у владельца: продажа наличными, вся сумма сдана продавцу, продажу стирают
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  assert.equal((await svHand(sid, cid, 1394000)).status, 200);
+  assert.deepEqual((await svCc(sid, cid)).map(r => r.k).sort(), ['in', 'out']);
+  const r0 = await svAdm(sid, { id: a.order.id, mode: 'erase' }, iS());
+  assert.equal(r0.status, 409);
+  const j0 = await r0.json();
+  assert.equal(j0.error, 'need_ack');
+  assert.deepEqual(j0.warn, { hand: { a: 1394000 } }, 'предупреждение про сдачу, минуса в кассе не будет');
+  assert.equal((await shopSt(sid).get('cr:' + cid)).cash, 0);
+  assert.equal((await svCc(sid, cid)).length, 2, 'без подтверждения ничего не стёрто');
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal(await svState(sid, rec, cid), base, 'всё как до продажи: касса, склад, отчёты, счётчики');
+  assert.equal((await svCc(sid, cid)).length, 0, 'записи о сдаче нет');
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/couriers/' + cid, { init: iD() }))).courier.cash, 0);
+});
+
+await t('стереть после сдачи денег: сдача больше продажи уменьшается, меньше — стирается целиком; ранние сдачи и отменённые сдачи не трогаются', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const st = shopSt(sid);
+  // сдача больше продажи: на сумму продажи уменьшается, остаток сдачи на месте
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));   // 15 000
+  assert.equal((await svHand(sid, cid, 45000)).status, 200);
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  let rows = await svCc(sid, cid);
+  assert.deepEqual(rows.filter(r => r.k === 'out').map(r => [r.a, r.d]), [[15000, -15000]], 'сдача 45 000 стала 15 000');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal((await svCc(sid, cid)).length, 0, 'и вторая сдача ушла вместе со второй продажей');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  // сдача меньше продажи: уходит вся эта сдача, остальные деньги в кассе на месте
+  const c = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  assert.equal((await svHand(sid, cid, 10000)).status, 200);
+  const rc = await svAdm(sid, { id: c.order.id, mode: 'erase' }, iS());
+  assert.deepEqual((await rc.json()).warn, { hand: { a: 10000 } });
+  assert.equal((await svAdm(sid, { id: c.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  assert.equal((await svCc(sid, cid)).length, 0);
+  // сдача, сделанная ДО продажи, не трогается: уходит только то, что записано после
+  await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } });   // 15 000 (X)
+  assert.equal((await svHand(sid, cid, 15000)).status, 200);                                  // ранняя сдача
+  const d = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  assert.equal((await svHand(sid, cid, 5000)).status, 200);                                   // поздняя сдача
+  assert.equal((await st.get('cr:' + cid)).cash, 25000);
+  assert.deepEqual((await (await svAdm(sid, { id: d.order.id, mode: 'erase' }, iS())).json()).warn, { hand: { a: 5000 } }, 'ранняя сдача в предупреждение не попадает');
+  assert.equal((await svAdm(sid, { id: d.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  rows = await svCc(sid, cid);
+  assert.deepEqual(rows.filter(r => r.k === 'out').map(r => r.a), [15000], 'ранняя сдача осталась');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+});
+
+await t('стереть после сдачи денег: отменённая продавцом сдача не трогается; отмена продажи сдачу не стирает; отменённую продажу тоже можно стереть со сдачей', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const st = shopSt(sid);
+  const base = await svState(sid, rec, cid);
+  // сдача, которую продавец сам отменил: деньги вернулись на руки, стирание её не касается
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  assert.equal((await svHand(sid, cid, 30000)).status, 200);
+  const h1 = (await svCc(sid, cid)).find(r => r.k === 'out');
+  assert.equal((await callS(sid, 'POST', '/api/admin/couriers/' + cid + '/hvoid', { init: iD(), body: { n: h1.n, reason: 'ошибся суммой' } })).status, 200);
+  assert.equal((await st.get('cr:' + cid)).cash, 30000);
+  assert.equal((await svHand(sid, cid, 10000)).status, 200);                      // новая сдача, касса 20 000
+  const w1 = (await (await svAdm(sid, { id: a.order.id, mode: 'erase' }, iS())).json()).warn;
+  assert.deepEqual(w1, { hand: { a: 10000 } }, 'считается только действующая сдача');
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  const k = (await svCc(sid, cid)).map(r => r.k).sort();
+  assert.deepEqual(k, ['out', 'ox'], 'отменённая сдача и её отмена остались, новая сдача ушла вместе с продажей');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  // «Отменить продажу» сдачу не трогает (касса честно в минусе), потом «Стереть совсем» убирает продажу и сдачу
+  const lg = await st.get('cc:' + cid); lg.rows = []; lg.seq = 0; const c0 = await st.get('cr:' + cid); c0.cash = 0; await st.put({ ['cc:' + cid]: lg, ['cr:' + cid]: c0 });
+  const b0 = await svState(sid, rec, cid);
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));
+  assert.equal((await svHand(sid, cid, 30000)).status, 200);
+  assert.equal((await svAdm(sid, { id: b.order.id, ack: true })).status, 200);
+  assert.equal((await st.get('cr:' + cid)).cash, -30000, 'отмена сдачу не трогает');
+  assert.ok((await svCc(sid, cid)).some(r => r.k === 'out'));
+  const wv = (await (await svAdm(sid, { id: b.order.id, mode: 'erase' }, iS())).json()).warn;
+  assert.deepEqual(wv, { hand: { a: 30000 } });
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal(await st.get('o:' + b.order.id), undefined);
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  assert.equal((await svCc(sid, cid)).length, 0);
+  assert.equal(await svState(sid, rec, cid), b0);
+  assert.notEqual(base, undefined);
+});
+
+await t('стереть после сдачи денег: если касса не уходит в минус, сдача не трогается и вопроса про неё нет; закрытый вопрос по сдаче уходит вместе с ней', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const st = shopSt(sid);
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash' } }));   // 30 000
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));   // 15 000
+  assert.equal((await svHand(sid, cid, 30000)).status, 200);                                                      // на руках 15 000
+  const r = await svAdm(sid, { id: b.order.id, mode: 'erase' }, iS());
+  assert.equal(r.status, 200, 'минуса нет, вопроса нет: ' + JSON.stringify(await r.clone().json()));
+  assert.deepEqual((await svCc(sid, cid)).filter(x => x.k === 'out').map(x => x.a), [30000], 'сдача на месте');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+  // закрытый продавцом вопрос по сдаче (запись «hr») уходит вместе со сдачей
+  const lg = await st.get('cc:' + cid), out = lg.rows.find(x => x.k === 'out');
+  lg.seq += 1; out.hr = lg.seq; lg.rows.push({ n: lg.seq, t: new Date().toISOString(), k: 'hr', d: 0, a: 0, of: out.n, by: 1, bn: 'x', why: 'проверили' });
+  await st.put('cc:' + cid, lg);
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  assert.equal((await svCc(sid, cid)).length, 0, 'ни сдачи, ни записи о закрытом вопросе');
+  assert.equal((await st.get('cr:' + cid)).cash, 0);
+});
+
 await t('отмена продажи: экран в приложении подключён — кнопки по ролям, шторка, предупреждение с цифрами, запросы, оба языка', async () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('const svCanErase='), i1 = html.indexOf('async function crTake', i0);
@@ -13846,6 +14066,9 @@ await t('отмена продажи: экран в приложении под�
   const w = f.svWarnHTML({ cash: { have: 0, a: 50000, after: -50000 }, bal: { before: 146000, after: -146000 }, bank: { a: 70000 } });
   assert.ok(w.includes('−50 000'.replace(' ', '')) || /−50000 сум/.test(w), 'минус в кассе');
   assert.ok(/146000 сум/.test(w) && /70000 сум/.test(w) && (w.match(/<li>/g) || []).length === 3);
+  const wh = f.svWarnHTML({ hand: { a: 455000 } });
+  assert.ok(/Сдача продавцу на 455000 сум тоже будет стёрта/.test(wh) && (wh.match(/<li>/g) || []).length === 1, 'про сдачу сказано до стирания');
+  assert.ok(/Sotuvchiga 455000 сум topshirish ham oʻchiriladi/.test(mk('uz', true, true).svWarnHTML({ hand: { a: 455000 } })), 'и по-узбекски');
   f.S.sv.warn = { cash: { have: 0, a: 50000, after: -50000 } }; f.S.sv.only = false; f.S.sv.mode = 'cancel'; f.paintSv();
   assert.ok(/Всё равно отменить/.test(f.el.innerHTML) && /data-act="svback"/.test(f.el.innerHTML) && !/data-act="svmode"/.test(f.el.innerHTML));
   // запрос: тело, адрес, повтор с ack; ответы need_ack и ошибки

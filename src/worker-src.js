@@ -1443,6 +1443,24 @@ function cashSince(rows, cash) {
   if (need > 0) { const f = rows.find(r => r.k === 'in'); return f ? f.t : ''; }
   return last;
 }
+/* Стирание продажи, деньги которой уже сданы продавцу: какие записи о сдаче уйдут вместе с ней. Берутся сдачи, сделанные после поступления денег
+   по этому заказу, от самых старых, не больше need. Сдача целиком уходит или уменьшается на часть; уже отменённые сдачи (ox) не трогаются. */
+function handPlan(rows, oid, need) {
+  const inr = rows.find(r => r.k === 'in' && r.o === oid), thr = inr ? Number(inr.n) || 0 : 0;
+  const drop = new Set(), cut = new Map();
+  let total = 0;
+  for (const r of rows) {
+    if (total >= need) break;
+    if (r.k !== 'out' || r.ox || r.n <= thr) continue;
+    const a = Number(r.a) || 0, x = Math.min(a, need - total);
+    if (!(x > 0)) continue;
+    total += x;
+    if (x === a) drop.add(r.n); else cut.set(r.n, x);
+  }
+  return total > 0 ? { drop, cut, total } : null;
+}
+const handApply = (rows, hp) => rows.filter(r => !(hp.drop.has(r.n) || (r.k === 'hr' && hp.drop.has(r.of))))
+  .map(r => hp.cut.has(r.n) ? Object.assign({}, r, { a: r.a - hp.cut.get(r.n), d: r.d + hp.cut.get(r.n) }) : r);
 /* Сохраняет кассу доставщика: старые строки обрезаются (открытые вопросы по сдаче остаются), пересчитывается «с какого времени деньги на руках» и счётчики вопросов по сдаче. */
 function crSave(c, lg) {
   if (lg.rows.length > CC_KEEP) { const cut = lg.rows.length - CC_KEEP; lg.rows = lg.rows.slice(0, cut).filter(hOpen).slice(-100).concat(lg.rows.slice(cut)); }
@@ -4224,6 +4242,16 @@ export class Shop {
     const cashIn = done ? (pay.m === 'cash' ? total : pay.m === 'credit' && pay.pm === 'cash' && !paidVoided ? paid : 0) : 0;
     const nvIn = done ? (pay.m === 'card' || pay.m === 'bank' ? total : pay.m === 'credit' && paid && pay.pm !== 'cash' && !paidVoided ? paid : 0) : 0;
     const nvE = c ? (c.nv || []).find(x => x.o === o.id) : null;
+    // стирание, если касса из-за него уйдёт в минус: сдача, в которую ушли эти деньги, стирается вместе с продажей (отмена сдачу не трогает)
+    const ccl = c ? ((await this.st.get('cc:' + c.id)) || { rows: [], seq: 0 }) : null;
+    const have = c ? Number(c.cash) || 0 : 0;
+    let hp = null;
+    if (erase && c) {
+      const inAmt = Math.max(0, ccl.rows.filter(r => r.k === 'in' && r.o === o.id).reduce((t, r) => t + (Number(r.a) || 0), 0) - (paidVoided && pay.pm === 'cash' ? paid : 0));
+      const need = done ? (have - cashIn < 0 ? cashIn : 0) : (have < 0 ? Math.min(inAmt, -have) : 0);
+      if (need > 0) hp = handPlan(ccl.rows, o.id, need);
+    }
+    const hTot = hp ? hp.total : 0;
 
     // --- предупреждения: деньги ушли дальше, и откат уводит кассу или баланс покупателя в минус
     const warn = {};
@@ -4235,7 +4263,8 @@ export class Shop {
         if (after < 0 && after < before) warn.bal = { before, after };
       }
     }
-    if (done && c && cashIn > 0 && (Number(c.cash) || 0) - cashIn < 0) warn.cash = { have: Number(c.cash) || 0, a: cashIn, after: (Number(c.cash) || 0) - cashIn };
+    if (done && c && cashIn > 0 && have - cashIn + hTot < 0) warn.cash = { have, a: cashIn, after: have - cashIn + hTot };
+    if (hTot > 0) warn.hand = { a: hTot };
     if (done && c && nvIn > 0 && !nvE) warn.bank = { a: nvIn };
     if (Object.keys(warn).length && !opts.ack) return { err: 'need_ack', warn, order: o };
 
@@ -4312,11 +4341,12 @@ export class Shop {
     // --- касса доставщика и список сверки безнала
     if (c) {
       if (erase) {
-        const lg = (await this.st.get('cc:' + c.id)) || { rows: [], seq: 0 };
+        const lg = ccl;
         let rows = lg.rows.filter(r => r.o !== o.id);
         if (paidVoided && pay.pm === 'cash') { const i = rows.findIndex(r => r.k === 'rv' && r.du === uid && r.a === paid); if (i >= 0) rows.splice(i, 1); }
+        if (hp) rows = handApply(rows, hp);
         lg.rows = rows;
-        c.cash = (Number(c.cash) || 0) - cashIn;
+        c.cash = have - cashIn + hTot;
         c.nv = (c.nv || []).filter(x => x.o !== o.id);
         Object.assign(upd, crSave(c, lg));
       } else if (done) {
@@ -5651,13 +5681,16 @@ export class Hub {
       const uids = (Array.isArray(b.uids) ? b.uids : []).slice(0, 200).map(Number).filter(Number.isSafeInteger);
       const bu = await this.getMany(uids.map(u => 'bu:' + u));
       const recs = await this.getMany([...new Set([...bu.values()])].map(id => 'b:' + id));
-      const info = {};
+      const info = {}, terrs = await this.terrs();
       uids.forEach(u => {
         const r = recs.get('b:' + bu.get('bu:' + u));
         if (!r) return;
         const x = { name: r.name, phone: r.phone };
         if (r.ph && r.ph.length) x.ph = r.ph.slice();
         if (r.addr) x.addr = r.addr;
+        const tn = r.terr && (terrs.find(t => t.id === r.terr) || {}).name;
+        if (tn) x.terr = tn;   // район или город из базы (для накладной); заметки, статус и агент наружу не уходят
+        if (r.ty) x.ty = r.ty;
         if (r.loc) x.loc = { lat: r.loc.lat, lng: r.loc.lng };
         info[u] = x;
       });
