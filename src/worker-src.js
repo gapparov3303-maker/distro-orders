@@ -514,8 +514,9 @@ const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x
 const whOrder = o => ({ id: o.id, createdAt: o.createdAt, status: o.status, mode: o.mode, name: o.name, org: o.org || '', phone: o.phone, items: o.items || [], total: o.total, comment: o.comment || '', wh: o.wh || null, ship: !!o.ship, sent: !!o.sent, sat: o.sent ? o.sent.at : '' });
 /* Отправка разрешена и записана в долг: заказ уже нельзя отменить (долг в журнале расчётов закрывается оплатой, а не отменой заказа). */
 const shipLocked = o => !!(o && o.ship && o.pay && o.pay.m === 'credit');
-/* Заказы, которые «В корзину» не стирает: Базар (без даты), через склад Sarbon, дальняя доставка. Оплата и отправка идут у них мимо кассы доставщика, откатывать их вслепую нельзя. */
-const eraseLocked = o => !!(o && (o.far || o.ship || o.sent || o.whu || o.shu || o.sntu || noWhen(o)));
+/* Заказы, которые «В корзину» не стирает: Базар (без даты) и заказы через склад Sarbon: оплата и отправка идут у них мимо кассы доставщика, откатывать их вслепую рискованно.
+   Дальняя доставка стирается: оплата записана заранее (в кассу и в долги не попадает), так что откатываются только отчёт, комиссия, склад и счётчики; оплаченный заказ в пути не отменяется (paid_far). */
+const eraseLocked = o => !!(o && (o.ship || o.sent || o.whu || o.shu || o.sntu || noWhen(o)));
 const fmtKg = (kg, lang) => String(Math.round(Number(kg) * 100) / 100).replace('.', ',') + (lang === 'uz' ? ' kg' : ' кг');
 
 /* ---------- клиентская база ---------- */
@@ -4597,7 +4598,7 @@ export class Shop {
       // копия продажи в корзину: в том же put, что и стирание
       const snap = { id: o.id, name: o.name || '', phone: o.phone || '', address: o.address || '', createdAt: o.createdAt || '', statusAt: o.statusAt || '', status: o.status, total, pay: o.pay || {},
         crn: o.crn || '', crp: o.crp || '', disc: o.disc, sub: o.sub, dpct: o.dpct, vd: o.vd || null, hand: hTot,
-        ...(plain ? { was: st0, mode: o.mode || '', pickupAt: o.pickupAt || '', comment: cleanStr(o.comment || '', 300), org: o.org || '' } : {}),
+        ...(plain ? { was: st0, mode: o.mode || '', pickupAt: o.pickupAt || '', comment: cleanStr(o.comment || '', 300), org: o.org || '', far: !!o.far } : {}),
         items: (o.items || []).slice(0, 100).map(it => ({ id: it.id, name: it.name, uz: it.uz, amount: it.amount, unit: it.unit, price: it.price, bp: it.bp, qty: it.qty })) };
       await this.trashAdd(upd, { k: plain ? 'order' : 'sale', by, ti: o.id + (o.name ? ' · ' + o.name : ''), a: total, n: (o.items || []).length, d: snap });
       del.push('o:' + o.id);
