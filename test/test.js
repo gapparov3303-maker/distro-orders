@@ -12170,11 +12170,11 @@ await t('владелец: «Люди» (Все · Агенты · Склад) �
   assert.ok(/Sotuvchilar xaridorlarini oʻtkazish/.test(draw('clients', {}, true)) && /<h3>Tuman va shaharlar<\/h3>/.test(draw('terr', {}, true)), 'узбекский');
 });
 
-await t('вкладки компании: Заказы · Товары · Остатки · Долги · Доставщики · Отчёты · (Комиссия) · Настройки', () => {
+await t('вкладки компании: Заказы · Товары · Остатки · Долги · Доставщики · Отчёты · (Комиссия) · (Корзина, владелец) · Настройки', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const subs = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'));
   const ids = [...subs.matchAll(/\['(\w+)',L\('/g)].map(m => m[1]);
-  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'reports', 'comm', 'settings'], 'порядок вкладок');
+  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
   assert.ok(/\['prod',L\('Товары','Mahsulotlar'\)/.test(subs) && !/Каталог/.test(subs), 'вкладка называется «Товары»');
 });
 
@@ -14019,6 +14019,238 @@ await t('стереть после сдачи денег: если касса н
   assert.equal((await st.get('cr:' + cid)).cash, 0);
 });
 
+/* ---------- корзина: стёртые продажи и записи кассы доставщика ---------- */
+const trGet = (sid, p, init) => callS(sid, 'GET', '/api/admin/trash' + (p || ''), { init: init || iS() });
+const trPurgeApi = (sid, body, init) => callS(sid, 'POST', '/api/admin/trash-purge', { init: init || iS(), body });
+const trCash = (sid, cid, init) => callS(sid, 'POST', '/api/admin/couriers/' + cid + '/trash', { init: init || iS(), body: {} });
+const trSetCf = async (sid, cid) => { const lg = await shopSt(sid).get('cc:' + cid); lg.rows.forEach(r => { if (r.cf) r.cf = 'ok'; }); await shopSt(sid).put('cc:' + cid, lg); };
+
+await t('корзина: стёртая продажа остаётся копией, деньги, склад и отчёты откатываются как раньше; видит и чистит только владелец', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const base = await svState(sid, rec, cid);
+  assert.deepEqual(await jsonOf(await trGet(sid)), { items: [], max: 500 });
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'credit', days: 5, paid: 5000, pm: 'cash' } }));
+  assert.equal((await svVoid(sid, { id: b.order.id, why: 'ошибся' })).status, 200);   // вторая сначала отменена
+  for (const x of [a, b]) assert.equal((await svAdm(sid, { id: x.order.id, mode: 'erase' }, iS())).status, 200);
+  assert.equal(await svState(sid, rec, cid), base, 'корзина не влияет на деньги, склад, отчёты и долги');
+  const list = (await jsonOf(await trGet(sid))).items;
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map(x => x.k), ['sale', 'sale'], 'новые сверху');
+  const sa = list.find(x => x.ti.startsWith(a.order.id)), sb = list.find(x => x.ti.startsWith(b.order.id));
+  assert.deepEqual([sa.a, sa.n, sb.a], [1394000, CART.length, b.order.total]);
+  assert.ok(sa.ti.includes(' · ') && Number.isFinite(sa.t) && !('d' in sa) && !('bn' in sa), 'в списке только краткое, без подробностей');
+  const da = (await jsonOf(await trGet(sid, '/' + sa.id))).item;
+  assert.deepEqual([da.k, da.d.id, da.d.status, da.d.total, da.d.crn, da.d.pay.m, da.d.items.length, da.d.hand], ['sale', a.order.id, 'done', 1394000, 'Рустам', 'cash', CART.length, 0]);
+  assert.ok(da.bn && da.t && da.by, 'кто и когда убрал');
+  assert.ok(da.d.items.every(it => it.name && it.qty > 0 && it.price > 0), 'товары с количеством и ценой');
+  const db = (await jsonOf(await trGet(sid, '/' + sb.id))).item;
+  assert.deepEqual([db.d.status, db.d.vd.bn, db.d.vd.why, db.d.pay.m, db.d.pay.paid], ['cancelled', 'Рустам', 'ошибся', 'credit', 5000], 'отменённая перед стиранием: видно, кто и почему');
+  assert.ok(!('msgs' in da.d) && !('cm' in da.d), 'служебное в копию не идёт');
+  // чужие: продавец не владелец, доставщик, чужая компания
+  for (const init of [iD(), iR()]) {
+    assert.equal((await trGet(sid, '', init)).status, 403);
+    assert.equal((await trGet(sid, '/' + sa.id, init)).status, 403);
+    assert.equal((await trPurgeApi(sid, { all: true }, init)).status, 403);
+  }
+  assert.equal((await trGet(sid, '/xzzzzzzz')).status, 404);
+  assert.equal((await trGet(sid, '/BAD')).status, 404);
+  // удалить одну навсегда, потом остальные
+  assert.equal((await trPurgeApi(sid, { id: 'bad' })).status, 400);
+  assert.equal((await trPurgeApi(sid, { id: 'xzzzzzzz' })).status, 404);
+  assert.equal((await trPurgeApi(sid, {})).status, 400, 'без id и без all ничего не чистится');
+  const p1 = await jsonOf(await trPurgeApi(sid, { id: sa.id }));
+  assert.deepEqual([p1.ok, p1.items.map(x => x.id)], [true, [sb.id]]);
+  assert.equal(await shopSt(sid).get('tr:' + sa.id), undefined, 'запись исчезла и из хранилища');
+  assert.ok(await shopSt(sid).get('tr:' + sb.id));
+  const p2 = await jsonOf(await trPurgeApi(sid, { all: true }));
+  assert.deepEqual(p2.items, []);
+  assert.deepEqual([...shopSt(sid).m.keys()].filter(k => /^tr:/.test(k)), [], 'в хранилище ни одной записи корзины');
+  assert.equal((await trGet(sid, '/' + sb.id)).status, 404);
+});
+
+await t('корзина: продажа, стёртая вместе со сдачей, помнит сумму стёртой сдачи; стирание — одним put с корзиной', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  assert.equal((await svHand(sid, cid, 1394000)).status, 200);
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase', ack: true }, iS())).status, 200);
+  const it = (await jsonOf(await trGet(sid))).items[0];
+  assert.equal((await jsonOf(await trGet(sid, '/' + it.id))).item.d.hand, 1394000);
+  // отказ в стирании ничего не кладёт в корзину
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  assert.equal((await svHand(sid, cid, 1394000)).status, 200);
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase' }, iS())).status, 409, 'нужно подтверждение');
+  assert.equal((await svVoid(sid, { id: b.order.id, mode: 'erase' })).status, 403);
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase' }, iD())).status, 403);
+  assert.equal((await jsonOf(await trGet(sid))).items.length, 1, 'без подтверждения и без прав в корзину ничего не попало');
+  // отмена продажи (не стирание) в корзину не кладёт
+  const c = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 1 }], pay: { m: 'cash' } }));
+  assert.equal((await svVoid(sid, { id: c.order.id })).status, 200);
+  assert.equal((await jsonOf(await trGet(sid))).items.length, 1);
+});
+
+await t('корзина: предел 500 записей — полная корзина не даёт стирать, ничего не теряя; после очистки снова можно; список умещается в один ключ', async () => {
+  const { sid, rec, cid } = await svWorld();
+  await svOwner(sid);
+  const mkIdx = n => Array.from({ length: n }, (_, i) => ({ id: 'x' + String(1000000 + i), k: i % 2 ? 'cash' : 'sale', t: Date.now() + i, ti: ('Z-ABCDE · ' + 'Я'.repeat(60)).slice(0, 60), a: 999999999999, n: 300 }));
+  assert.ok(JSON.stringify(mkIdx(500)).length < 110000, 'список из 500 записей меньше предела ключа хранилища (128 КБ): ' + JSON.stringify(mkIdx(500)).length);
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  const base = await svState(sid, rec, cid);
+  await shopSt(sid).put('trx', mkIdx(500));
+  const r = await svAdm(sid, { id: a.order.id, mode: 'erase' }, iS());
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).error, 'trash_full');
+  assert.ok(await shopSt(sid).get('o:' + a.order.id), 'продажа цела');
+  assert.equal(await svState(sid, rec, cid), base, 'отказ ничего не тронул: деньги, склад и отчёт те же');
+  assert.equal((await shopSt(sid).get('trx')).length, 500);
+  // 499: ещё одна влезает, 500 — уже нет
+  await shopSt(sid).put('trx', mkIdx(499));
+  assert.equal((await svAdm(sid, { id: a.order.id, mode: 'erase' }, iS())).status, 200);
+  assert.equal((await shopSt(sid).get('trx')).length, 500);
+  // очистили — можно снова
+  assert.equal((await trPurgeApi(sid, { all: true })).status, 200);
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  assert.equal((await svAdm(sid, { id: b.order.id, mode: 'erase' }, iS())).status, 200);
+  assert.equal((await shopSt(sid).get('trx')).length, 1);
+  // и записи кассы тоже: у доставщика чисто (деньги сданы, сдача подтверждена), мешает только полная корзина
+  const w2 = await svWorld(); await svOwner(w2.sid);
+  await jsonOf(await fsSale(w2.sid, { bid: w2.rec.id, cart: CART, pay: { m: 'cash' } }));
+  assert.equal((await svHand(w2.sid, w2.cid, 1394000)).status, 200);
+  await trSetCf(w2.sid, w2.cid);
+  await shopSt(w2.sid).put('trx', mkIdx(500));
+  const rr = await trCash(w2.sid, w2.cid);
+  assert.deepEqual([rr.status, (await rr.json()).error], [409, 'trash_full']);
+  assert.equal((await shopSt(w2.sid).get('cc:' + w2.cid)).rows.length, 2, 'история цела');
+  await shopSt(w2.sid).put('trx', mkIdx(499));
+  assert.equal((await trCash(w2.sid, w2.cid)).status, 200);
+  assert.equal((await shopSt(w2.sid).get('cc:' + w2.cid)).rows.length, 0);
+});
+
+await t('корзина: записи кассы доставщика — только владелец, только когда на руках 0 и нет вопросов и неспрошенного безнала; история пустая, касса и нумерация целы', async () => {
+  // пустая касса
+  let w = await svWorld();
+  await svOwner(w.sid);
+  assert.equal((await trCash(w.sid, w.cid)).status, 409);
+  assert.equal((await (await trCash(w.sid, w.cid)).json()).error, 'empty');
+  // продажа наличными: на руках не 0
+  const { sid, rec, cid } = w;
+  const a = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }));
+  let r = await trCash(sid, cid);
+  assert.deepEqual([r.status, (await r.json())], [409, { error: 'cash_not_zero', cash: 1394000 }]);
+  // сдача записана, доставщик ещё не ответил: вопрос открыт
+  assert.equal((await svHand(sid, cid, 1394000)).status, 200);
+  r = await trCash(sid, cid);
+  assert.deepEqual([r.status, (await r.json()).error], [409, 'pending']);
+  // не владелец
+  assert.equal((await trCash(sid, cid, iD())).status, 403);
+  assert.equal((await trCash(sid, cid, iR())).status, 403);
+  assert.equal((await jsonOf(await trGet(sid))).items.length, 0);
+  await trSetCf(sid, cid);
+  const seq0 = (await shopSt(sid).get('cc:' + cid)).seq;
+  const before = (await shopSt(sid).get('cr:' + cid));
+  r = await trCash(sid, cid);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.deepEqual([d.rows, d.courier.cash], [[], 0], 'история пустая, на руках 0');
+  const lg = await shopSt(sid).get('cc:' + cid), c = await shopSt(sid).get('cr:' + cid);
+  assert.deepEqual([lg.rows.length, lg.seq, c.cash, c.cs, c.hwt, c.hfl, c.hna], [0, seq0, 0, '', [], 0, 0], 'нумерация записей продолжается, остаток 0');
+  assert.equal(c.name, before.name);
+  const it = (await jsonOf(await trGet(sid))).items[0];
+  assert.deepEqual([it.k, it.ti, it.n, it.a], ['cash', before.name, 2, 0]);
+  const det = (await jsonOf(await trGet(sid, '/' + it.id))).item;
+  assert.deepEqual(det.d.rows.map(x => x.k), ['out', 'in'], 'в копии видна и сдача, и поступление, новые сверху');
+  assert.deepEqual([det.d.cn, det.d.more, det.d.rows[1].o, det.d.rows[0].a], [before.name, 0, a.order.id, 1394000]);
+  // повторно: пусто
+  assert.equal((await (await trCash(sid, cid)).json()).error, 'empty');
+  // дальше работа идёт как обычно: новая продажа и сдача получают следующие номера
+  const b = await jsonOf(await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'cash' } }));
+  assert.equal((await svHand(sid, cid, 15000)).status, 200);
+  assert.deepEqual((await svCc(sid, cid)).map(x => [x.n > seq0, x.k]), [[true, 'in'], [true, 'out']]);
+  // безнал без сверки мешает
+  w = await svWorld(); await svOwner(w.sid);
+  await jsonOf(await fsSale(w.sid, { bid: w.rec.id, cart: [{ id: 'p4', qty: 2 }], pay: { m: 'card' } }));
+  r = await trCash(w.sid, w.cid);
+  assert.deepEqual([r.status, (await r.json()).error], [409, 'nv_left']);
+});
+
+await t('корзина: экран — вкладка только у владельца, список, подробности продажи и кассы, удаление и очистка с вопросом, предел, оба языка', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("isOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[]"), 'вкладка «Корзина» только у владельца');
+  assert.ok(/sellerTab==='trash'\)b\.innerHTML=trashHTML\(\)/.test(html) && /if\(tab==='trash'\)\{S\.tr\.open='';loadTrash\(\)\}/.test(html));
+  for (const a of ['tropen', 'trdel', 'trall', 'dvtrash']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'обработчик ' + a);
+  assert.ok(/d\.det\.rows\.length&&isOwner\(\)\?'<button[^>]*data-act="dvtrash"/.test(html), 'кнопка в истории доставщика только владельцу и только если есть записи');
+  assert.equal((html.match(/tr:newTr\(\)/g) || []).length, 2, 'состояние корзины создаётся и сбрасывается вместе с компанией');
+  const i0 = html.indexOf('function newTr('), i1 = html.indexOf('/* ---------- сборочный лист и выгрузки', i0);
+  assert.ok(i0 > 0 && i1 > i0);
+  const src = html.slice(i0, i1), shared = fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8');
+  const mkTr = (lang, answer) => {
+    const S = { view: 'seller', sellerTab: 'trash', dv: { list: [{ id: 'k1', name: 'Жасур' }], busy: false, det: { rows: [1] } }, tr: null };
+    const calls = [], asked = [], toasts = [];
+    const fake = { api: async (m, u, b) => { calls.push([m, u, b]); return fake.reply(m, u, b); }, reply: () => ({ ok: true, data: { ok: true, items: [], max: 500 } }) };
+    const f = new Function('S', 'jrDate', 'fDay', 'PAYN', 'ICO', 'loadingHTML', 'crRowHTML', 'api', 'toast', 'askConfirm', 'paintSeller', 'loadCouriers',
+      shared + ';setLang(' + JSON.stringify(lang) + ');' + src + ';S.tr=newTr();return { trashHTML, trRowHTML, trSaleHTML, trCashHTML, trPurge, dvTrash, trOpen, loadTrash, newTr, trErr };')
+      (S, x => 'D(' + String(x).slice(0, 10) + ')', d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4), { cash: ['Наличные', 'Naqd'], credit: ['В долг', 'Qarzga'], card: ['Карта', 'Karta'] }, { chev: '<i>v</i>' }, () => '<div class="loading"></div>',
+        r => '<i data-k="' + r.k + '" data-cf="' + (r.cf === undefined ? '-' : r.cf) + '"></i>', (m, u, b) => fake.api(m, u, b), x => toasts.push(x), (msg, cb) => { asked.push(msg); if (answer !== false) cb(); }, () => {}, async () => {});
+    return Object.assign(f, { S, calls, asked, toasts, fake });
+  };
+  const sale = { id: 'x1111111', k: 'sale', t: Date.UTC(2026, 11, 12, 4, 20), ti: 'Z-H3SLQ · DUNYO market', a: 441000, n: 1 }, cash = { id: 'x2222222', k: 'cash', t: Date.UTC(2026, 11, 12, 4, 25), ti: 'Жасур', a: 0, n: 3 };
+  const saleDet = { id: 'x1111111', k: 'sale', t: '2026-12-12T04:20:00.000Z', bn: 'Гаппаров', d: { id: 'Z-H3SLQ', name: 'DUNYO market', phone: '+998 90 111 22 33', address: 'Навои', createdAt: '2026-12-12T04:17:00.000Z', status: 'cancelled', total: 441000, crn: 'Жасур', crp: '+998 99 415 00 02',
+    pay: { m: 'credit', paid: 41000, due: '2026-12-30' }, hand: 400000, vd: { bn: 'Жасур', at: '2026-12-12T04:18:00.000Z', why: 'ошибся' }, items: [{ id: 'p1', name: 'Окорочка копчёные', uz: 'Dudlangan oyoq', amount: 1, unit: 'kg', price: 63000, bp: 65000, qty: 7 }] } };
+  const cashDet = { id: 'x2222222', k: 'cash', t: '2026-12-12T04:25:00.000Z', bn: 'Гаппаров', d: { cn: 'Жасур', more: 12, rows: [{ k: 'ox', cf: 'ok' }, { k: 'out', cf: 'ok' }, { k: 'in' }] } };
+  // пусто и загрузка
+  let f = mkTr('ru');
+  assert.ok(/loading/.test(f.trashHTML()), 'пока не загрузилось — «загружаем»');
+  f.S.tr.ok = true;
+  assert.ok(/Корзина пуста/.test(f.trashHTML()) && !/trall/.test(f.trashHTML()));
+  // список
+  f.S.tr.items = [cash, sale];
+  let h = nb(f.trashHTML());
+  assert.ok(/Корзина<\/b>|В корзине: <b>2 из 500<\/b>/.test(h) && /data-act="trall"/.test(h) && (h.match(/data-act="tropen"/g) || []).length === 2, h);
+  assert.ok(/Продажа Z-H3SLQ · DUNYO market/.test(h) && /441 000 сум/.test(h) && /Записи кассы: Жасур/.test(h) && /Записей: 3/.test(h));
+  assert.ok(!/warnnote/.test(h.split('<div class="pyrow"')[0]), 'пока не полна — без тревоги');
+  // подробности
+  f.S.tr.open = sale.id;
+  assert.ok(/loading/.test(f.trashHTML()), 'подробности ещё грузятся');
+  f.S.tr.det[sale.id] = saleDet; f.S.tr.det[cash.id] = cashDet;
+  h = nb(f.trashHTML());
+  for (const s of ['Убрал', 'Гаппаров', 'DUNYO market · +998 90 111 22 33', 'Жасур · +998 99 415 00 02', 'Окорочка копчёные, 1 кг', '7 кг × 65 000', 'Итого', '441 000 сум', 'Перед этим была отменена', 'ошибся', 'Вместе с ней стёрта сдача продавцу', '400 000 сум', 'В долг:', 'оплачено 41 000 сум', 'срок 30.12.2026', 'data-act="trdel" data-id="x1111111"'])
+    assert.ok(h.includes(s), 'в подробностях нет: ' + s + '\n' + h);
+  f.S.tr.open = cash.id;
+  h = nb(f.trashHTML());
+  assert.ok(/Показаны последние 3, ещё 12 записей были старше/.test(h) && (h.match(/<i data-k=/g) || []).length === 3, h);
+  assert.ok(!/data-cf="ok"/.test(h) && (h.match(/data-cf="-"/g) || []).length === 3, 'кнопки ответов доставщика в корзине не показываются');
+  // полная корзина
+  f.S.tr.items = Array.from({ length: 500 }, (_, i) => ({ id: 'x' + (1000000 + i), k: 'sale', t: i, ti: 'Z-' + i, a: 1, n: 1 }));
+  assert.ok(/warnnote/.test(f.trashHTML()) && /Корзина полна/.test(f.trashHTML()) && /500 из 500/.test(f.trashHTML()));
+  // удаление и очистка: вопрос, запрос, результат; «нет» — запроса нет
+  f = mkTr('ru'); f.S.tr.ok = true; f.S.tr.items = [cash, sale];
+  f.fake.reply = () => ({ ok: true, data: { ok: true, items: [cash], max: 500 } });
+  f.trPurge(sale.id); await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(f.calls, [['POST', '/api/admin/trash-purge', { id: sale.id }]]);
+  assert.ok(/навсегда/.test(f.asked[0]) && /Удалено навсегда/.test(f.toasts.join('|')));
+  assert.deepEqual(f.S.tr.items.map(x => x.id), [cash.id]);
+  f.trPurge(''); await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(f.calls[1], ['POST', '/api/admin/trash-purge', { all: true }]);
+  assert.ok(/Очистить корзину\?/.test(f.asked[1]) && /безвозвратно/.test(f.asked[1]));
+  f = mkTr('ru', false); f.trPurge(''); await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual([f.calls.length, f.asked.length], [0, 1], 'отказ в вопросе ничего не отправляет');
+  // ошибка сервера показывается словами
+  f = mkTr('ru'); f.fake.reply = () => ({ ok: false, status: 409, data: { error: 'pending' } });
+  f.S.dv.det = { rows: [1] }; f.dvTrash('k1'); await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(f.calls[0], ['POST', '/api/admin/couriers/k1/trash', {}]);
+  assert.ok(/без подтверждения/.test(f.toasts.join('|')), f.toasts.join('|'));
+  assert.ok(/Убрать все записи кассы доставщика «Жасур» в корзину\?/.test(f.asked[0]));
+  // узбекский: те же экраны без русских слов
+  const uz = mkTr('uz'); uz.S.tr.ok = true; uz.S.tr.items = [cash, sale]; uz.S.tr.open = sale.id; uz.S.tr.det[sale.id] = saleDet;
+  const hu = nb(uz.trashHTML());
+  assert.ok(/Oʻchirilganlarda: <b>2 \/ 500<\/b>/.test(hu) && /Hammasini tozalash/.test(hu) && /Butunlay oʻchirish/.test(hu) && /Xaridor/.test(hu) && /Dudlangan oyoq, 1 kg/.test(hu), hu);
+  assert.ok(!/[А-Яа-я]/.test(hu.replace(/DUNYO market|Окорочка|Жасур|Гаппаров|Навои|ошибся|Z-H3SLQ/g, '')), 'в узбекском экране нет русских слов: ' + hu.replace(/<[^>]+>/g, ' '));
+  const all = src.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!/магазин|клиент|дистрибьютор/i.test(all), 'в тексте корзины нет запретных слов');
+});
+
 await t('отмена продажи: экран в приложении подключён — кнопки по ролям, шторка, предупреждение с цифрами, запросы, оба языка', async () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('const svCanErase='), i1 = html.indexOf('async function crTake', i0);
@@ -14045,19 +14277,19 @@ await t('отмена продажи: экран в приложении под�
   assert.match(f.svBtn({ ...fsDone, mine: false }, 'admin'), /Удалить продажу/);
   assert.equal(f.svBtn({ ...fsDone, status: 'cancelled', vd: { at: 'x' } }, 'admin'), '', 'продавец не владелец: стирать нельзя');
   f = mk('ru', true, true);
-  assert.match(f.svBtn({ ...fsDone, status: 'cancelled', vd: { at: 'x' } }, 'admin'), /Стереть совсем/);
+  assert.match(f.svBtn({ ...fsDone, status: 'cancelled', vd: { at: 'x' } }, 'admin'), /В корзину/);
   assert.equal(f.svBtn({ ...fsDone, status: 'cancelled' }, 'admin'), '', 'отменённая без записи об отмене не считается');
   // шторка: у доставщика один вариант, у владельца два; причина только у отмены
   f = mk('ru', false, false); f.S.cr = { orders: [fsDone] }; f.svOpen('Z-1', 'courier');
   assert.deepEqual([f.S.sv.via, f.S.sv.mode, f.S.sv.only], ['courier', 'cancel', false]);
   assert.equal((f.el.innerHTML.match(/data-act="svmode"/g) || []).length, 1);
   assert.ok(/id="sv-why"/.test(f.el.innerHTML) && /data-act="svgo"/.test(f.el.innerHTML) && /data-act="svx"/.test(f.el.innerHTML));
-  assert.ok(!/Стереть совсем/.test(f.el.innerHTML), 'доставщик не видит стирание');
+  assert.ok(!/В корзину/.test(f.el.innerHTML), 'доставщик не видит «В корзину»');
   f = mk('ru', true, true); f.S.allOrders = [fsDone]; f.svOpen('Z-1', 'admin');
   assert.equal((f.el.innerHTML.match(/data-act="svmode"/g) || []).length, 2);
   f.S.sv.mode = 'erase'; f.paintSv();
   assert.ok(!/id="sv-why"/.test(f.el.innerHTML), 'у стирания причины нет');
-  assert.match(f.el.innerHTML, /class="btn sv-go"[^>]*>Стереть совсем</);
+  assert.match(f.el.innerHTML, /class="btn sv-go"[^>]*>В корзину</);
   // уже отменённая: сразу только стирание
   f.S.allOrders = [{ ...fsDone, status: 'cancelled', vd: { at: 'x' } }]; f.svOpen('Z-1', 'admin');
   assert.deepEqual([f.S.sv.only, f.S.sv.mode], [true, 'erase']);
@@ -14100,7 +14332,7 @@ await t('отмена продажи: экран в приложении под�
   const ru = mk('ru', true, true), uz = mk('uz', true, true);
   for (const g of [ru, uz]) { g.S.allOrders = [fsDone]; g.svOpen('Z-1', 'admin'); }
   assert.notEqual(ru.el.innerHTML, uz.el.innerHTML);
-  assert.ok(/Sotuvni bekor qilish/.test(uz.el.innerHTML) && /Butunlay oʻchirish/.test(uz.el.innerHTML));
+  assert.ok(/Sotuvni bekor qilish/.test(uz.el.innerHTML) && /Oʻchirilganlarga/.test(uz.el.innerHTML));
   const all = src.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(!/магазин|клиент|дистрибьютор/i.test(all), 'в тексте шторки нет запретных слов');
   // проводка: обработчики, поле причины, кнопки у карточек, подписи журнала

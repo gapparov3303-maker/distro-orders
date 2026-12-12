@@ -1407,6 +1407,7 @@ const whoName = u => cleanStr([u && u.first_name, u && u.last_name].filter(Boole
 
 /* ---------- доставка: доставщики и касса наличных ---------- */
 const MAX_COURIERS = 30, CC_KEEP = 200, CC_SHOW = 60, CINV_MS = 7 * 86400000;
+const TRASH_MAX = 500, TRASH_ID = /^x[a-z0-9]{7}$/;   // корзина: не больше записей, вид номера записи
 const validCid = c => typeof c === 'string' && /^k[a-z0-9]{3,9}$/.test(c);
 const validTok = t => typeof t === 'string' && /^[a-z0-9]{6,12}$/.test(t);
 /* Доставщик с телефоном и без секретов: ссылку-приглашение продавец получает отдельно. */
@@ -2878,6 +2879,7 @@ export class Shop {
         const crs = (await this.crActive()).map(c => ({ id: c.id, name: c.name, phone: c.phone || '' }));
         return json({ orders, stats, crs });
       }
+      if (path === '/api/admin/trash' || path === '/api/admin/trash-purge' || path.startsWith('/api/admin/trash/')) return await this.trashApi(u, path, method, request);
       if (path === '/api/admin/sale-void' && method === 'POST') {
         const r = await this.readBody(request, 1000);
         if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
@@ -4017,10 +4019,10 @@ export class Shop {
     return { courier: await this.crOut(c), rows: this.crRows(lg), nv: (c.nv || []).slice().reverse() };
   }
   /* Строки кассы для показа, новые сверху: последние CC_SHOW и все открытые вопросы по сдаче. Закрытие вопроса и отмена сдачи приклеены к своей строке. */
-  crRows(lg) {
+  crRows(lg, whole) {
     const now = Date.now(), all = lg.rows;
     const hr = new Map(all.filter(r => r.k === 'hr').map(r => [r.of, r])), ox = new Map(all.filter(r => r.k === 'ox').map(r => [r.of, r]));
-    return all.slice(0, -CC_SHOW).filter(hOpen).concat(all.slice(-CC_SHOW)).filter(r => r.k !== 'hr').map(r => {
+    return (whole ? all : all.slice(0, -CC_SHOW).filter(hOpen).concat(all.slice(-CC_SHOW))).filter(r => r.k !== 'hr').map(r => {
       const x = Object.assign({}, r);
       if (r.k === 'out' || r.k === 'ox') {
         if (hOpen(r) && r.cf === 'wait' && now - Date.parse(r.t) > CF_LATE) x.late = true;
@@ -4191,6 +4193,46 @@ export class Shop {
      Покупатель — запись из общей базы; пока он не заходил в приложение, заказ записывается на его «аккаунт-заготовку» и после входа переходит к нему. */
   /* --- отмена и стирание «Продажи на месте» --- */
   /* Кто и как: доставщик (cour) отменяет свою продажу за сегодня; продавец отменяет любую; «стереть совсем» только владелец площадки. */
+  /* Корзина: что владелец убрал («В корзину» у продажи, записи кассы доставщика). Только смотреть и очищать, на деньги, склад и долги она не влияет.
+     Каждая запись лежит отдельным ключом tr:<номер>; список для показа (без подробностей) — trx, новые в конце. Любое новое удаление подключается одной строкой:
+     await this.trashAdd(upd, { k, by, ti, a, n, d }) кладёт запись в тот же put, что и само удаление, поэтому в корзине всегда ровно то, что действительно убрано. */
+  async trashIdx() { const x = await this.st.get('trx'); return Array.isArray(x) ? x : []; }
+  async trashAdd(upd, e) {
+    const idx = upd.trx || await this.trashIdx();
+    let id;
+    do { id = 'x' + randId(7).toLowerCase(); } while (idx.some(r => r.id === id));
+    const ti = cleanStr(e.ti || '', 60), a = Number(e.a) || 0, n = Number(e.n) || 0;
+    upd['tr:' + id] = { id, k: e.k, t: new Date().toISOString(), by: e.by.id, bn: e.by.name || '', ti, a, n, d: e.d };
+    upd.trx = idx.concat([{ id, k: e.k, t: Date.now(), ti, a, n }]);
+    return id;
+  }
+  async trashApi(u, path, method, request) {
+    if (!(await this.isOwnerUid(u.id))) return json({ error: 'forbidden' }, 403);
+    if (path === '/api/admin/trash' && method === 'GET') return json({ items: (await this.trashIdx()).slice().reverse(), max: TRASH_MAX });
+    const m = path.match(/^\/api\/admin\/trash\/(x[a-z0-9]{7})$/);
+    if (m && method === 'GET') {
+      const e = await this.st.get('tr:' + m[1]);
+      return e && typeof e === 'object' ? json({ item: e }) : json({ error: 'not_found' }, 404);
+    }
+    if (path === '/api/admin/trash-purge' && method === 'POST') {
+      const r = await this.readBody(request, 500);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      const idx = await this.trashIdx();
+      let gone;
+      if (r.body.all === true) gone = idx.map(x => x.id);
+      else {
+        const id = String(r.body.id || '');
+        if (!TRASH_ID.test(id)) return json({ error: 'bad_request' }, 400);
+        if (!idx.some(x => x.id === id)) return json({ error: 'not_found' }, 404);
+        gone = [id];
+      }
+      const set = new Set(gone);
+      await this.st.put('trx', idx.filter(x => !set.has(x.id)));
+      for (let i = 0; i < gone.length; i += 100) await this.st.delete(gone.slice(i, i + 100).map(x => 'tr:' + x));
+      return json({ ok: true, items: (await this.trashIdx()).slice().reverse(), max: TRASH_MAX });
+    }
+    return json({ error: 'not_found' }, 404);
+  }
   async voidSaleApi(u, cour, b) {
     const id = String(b.id || ''), mode = b.mode === 'erase' ? 'erase' : 'cancel';
     if (!validId(id)) return json({ error: 'bad_request' }, 400);
@@ -4224,6 +4266,7 @@ export class Shop {
     if (!erase && voided) return { order: o, same: true, cid: o.cr };
     if (!done && !voided) return { err: 'bad_state', order: o };
     if (role === 'courier' && dayOf(o.statusAt) !== today) return { err: 'not_today', order: o };
+    if (erase && (await this.trashIdx()).length >= TRASH_MAX) return { err: 'trash_full', order: o };
 
     const total = Number(o.total) || 0, pay = o.pay || {}, uid = o.uid;
     const upd = {}, del = [];
@@ -4360,6 +4403,11 @@ export class Shop {
     // --- сам заказ
     const extra = (o.msgs || []).concat(o.cm || []);
     if (erase) {
+      // копия продажи в корзину: в том же put, что и стирание
+      const snap = { id: o.id, name: o.name || '', phone: o.phone || '', address: o.address || '', createdAt: o.createdAt || '', statusAt: o.statusAt || '', status: o.status, total, pay: o.pay || {},
+        crn: o.crn || '', crp: o.crp || '', disc: o.disc, sub: o.sub, dpct: o.dpct, vd: o.vd || null, hand: hTot,
+        items: (o.items || []).slice(0, 100).map(it => ({ id: it.id, name: it.name, uz: it.uz, amount: it.amount, unit: it.unit, price: it.price, bp: it.bp, qty: it.qty })) };
+      await this.trashAdd(upd, { k: 'sale', by, ti: o.id + (o.name ? ' · ' + o.name : ''), a: total, n: (o.items || []).length, d: snap });
       del.push('o:' + o.id);
       if (uid) upd['m:' + uid] = ((await this.st.get('m:' + uid)) || []).filter(x => x !== o.id);
       upd.hist = ((await this.st.get('hist')) || []).filter(x => x !== o.id);
@@ -4570,7 +4618,7 @@ export class Shop {
       }
       return json({ error: 'not_found' }, 404);
     }
-    const m = path.match(/^\/api\/admin\/couriers\/(k[a-z0-9]{3,9})(?:\/(link|handover|verify|hresolve|hvoid))?$/);
+    const m = path.match(/^\/api\/admin\/couriers\/(k[a-z0-9]{3,9})(?:\/(link|handover|verify|hresolve|hvoid|trash))?$/);
     if (!m) return json({ error: 'not_found' }, 404);
     const c = await this.crGet(m[1]), sub = m[2];
     if (!c) return json({ error: 'not_found' }, 404);
@@ -4647,6 +4695,22 @@ export class Shop {
       const put = await this.crAdd(c, [row]);
       await this.st.put(put);
       if (c.uid) await this.askHandover(c.id, put['cc:' + c.id].seq);
+      return json(await this.crDetail(await this.crGet(c.id)));
+    }
+    if (sub === 'trash' && method === 'POST') {
+      // записи кассы доставщика уходят в корзину, когда на руках 0 и нет неподтверждённых записей: история начинается с чистого листа
+      if (!(await this.isOwnerUid(uid))) return json({ error: 'forbidden' }, 403);
+      const lg = (await this.st.get('cc:' + c.id)) || { rows: [], seq: 0 };
+      if (!lg.rows.length) return json({ error: 'empty' }, 409);
+      if ((Number(c.cash) || 0) !== 0) return json({ error: 'cash_not_zero', cash: Number(c.cash) || 0 }, 409);
+      if (lg.rows.some(hOpen)) return json({ error: 'pending' }, 409);
+      if ((c.nv || []).length) return json({ error: 'nv_left', n: c.nv.length }, 409);
+      if ((await this.trashIdx()).length >= TRASH_MAX) return json({ error: 'trash_full' }, 409);
+      const upd = {}, n = lg.rows.length;
+      await this.trashAdd(upd, { k: 'cash', by: { id: uid, name: whoName(u) }, ti: c.name, a: 0, n, d: { cn: c.name, rows: this.crRows({ rows: lg.rows.slice(-CC_KEEP) }, true), more: Math.max(0, n - CC_KEEP) } });
+      lg.rows = [];
+      Object.assign(upd, crSave(c, lg));
+      await this.st.put(upd);
       return json(await this.crDetail(await this.crGet(c.id)));
     }
     if ((sub === 'hresolve' || sub === 'hvoid') && method === 'POST') {
