@@ -14826,6 +14826,21 @@ await t('новые заказы: повторная продажа по той 
   assert.deepEqual((await callGet(sid)).calls.map(x => x.id), [c3.id], 'продажа без pre записи не касается');
 });
 
+await t('новые заказы: запись удалили в тот момент, когда шёл запрос к площадке (самое долгое место продажи) — заказа и списания нет, повтор тоже отказ', async () => {
+  const { sid, rec } = await wtWorld();
+  await dwarm(sid, rec);
+  const c = (await jsonOf(await callPost(sid, callRec(rec, { lines: [{ id: 'p1', qty: 2 }] })))).calls[0];
+  const cid = await callCid(sid), snap = dsnap(sid), before = await snap();
+  const f0 = W.hub.fetch.bind(W.hub);
+  W.hub.fetch = async r => { if (/sale-buyer/.test(r.url)) await shopSt(sid).put('ca:' + cid, []); return f0(r); };   // пока площадка отвечает, доставщик (с другого телефона) удалил запись
+  let r;
+  try { r = await fsSale(sid, { bid: rec.id, pre: c.id, cart: [{ id: 'p1', qty: 2 }], pay: { m: 'cash' } }); } finally { W.hub.fetch = f0; }
+  assert.equal(r.status, 409, JSON.stringify(await r.clone().json()));
+  assert.equal((await jsonOf(r)).error, 'pre_gone');
+  assert.equal(await snap(), before, 'заказа, резерва и списания нет');
+  assert.equal((await stOf(sid, 'p1')).r, 0);
+});
+
 await t('новые заказы: экран — четвёртая вкладка, список по дням (просроченные первыми), карточка, «Продать» подставляет товары и цену, убирает пропавшее', async () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), shared = fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8');
   const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i > 0, a); const j = html.indexOf(b, i + a.length); assert.ok(j > i, b); return html.slice(i, j); };
@@ -14837,6 +14852,10 @@ await t('новые заказы: экран — четвёртая вкладк
   assert.ok(/a==='crcnew'/.test(html) && /a==='crcedit'/.test(html) && /a==='crcsell'/.test(html) && /a==='crcdel'/.test(html) && /a==='crcsave'/.test(html) && /a==='crcdate'/.test(html), 'кнопки подключены');
   assert.ok(/\['calls',L\('Новые заказы','Yangi buyurtmalar'\),S\.sca\.list\.length\]/.test(html) && /S\.sellerTab==='calls'\)b\.innerHTML=sellerCallsHTML\(\)/.test(html) && /\/api\/admin\/calls/.test(html), 'вкладка у продавца');
   assert.ok(/\.\.\.\(o\.pre\?\{pre:o\.pre\}:\{\}\)/.test(html) && /e==='pre_gone'/.test(html), 'продажа по записи отправляет pre и понимает отказ');
+  assert.ok(/if\(\(o\.pre\|\|o\.edit\)&&o\.step==='goods'\)\{onsClose\(\);return\}/.test(html), '«Назад» из правки и из продажи по записи закрывает форму, на выбор покупателя не уходит');
+  assert.ok(/function crcDel\(id\)\{[\s\S]*?askConfirm\(/.test(html), 'удаление записи с вопросом');
+  assert.ok(/async function crcSave\(\)\{[\s\S]*?onsPrBad\(\)[\s\S]*?api\('POST','\/api\/courier\/calls',body\)/.test(html), 'перед записью проверяется цена');
+  assert.ok(/if\(o\.pre\)\{S\.cr\.calls=S\.cr\.calls\.filter\(x=>x\.id!==o\.pre\);loadCrCalls\(\)\}/.test(html), 'после продажи запись сразу пропадает из списка');
   // чистые функции экрана
   const code = [cut('const maxQty=', '\n'), cut('const soldOut=', '\n'), cut('const onsLines=', '/* товары, которые можно продать'), cut('function onsSet(', '/* строка с весом, ценой'),
     cut('const crcAdd=', '\n'), cut('const CRC_WD=', '\nconst crcProd'), cut('const crcProd=', '/* примерная сумма'), cut('const crcSum=', 'function crcCardHTML'), cut('function crcCardHTML', 'const crcIntro'),
