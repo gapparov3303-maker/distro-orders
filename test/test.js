@@ -8137,15 +8137,15 @@ await t('меню: значки по одному правилу: пункт —
   assert.ok(/\['orders',L\('Заказы','Buyurtmalar'\),newCount\(\)\]/.test(subs), 'у «Продавец → Заказы» число новых заказов (раньше значка не было, хотя у группы он был)');
   assert.ok(/const subSum=subs=>subs\.reduce\(\(a,x\)=>a\+\(Number\(x\[2\]\)\|\|0\),0\)/.test(html), 'сумма пунктов считается одним местом');
   const mg = fn('menuGroups');
-  assert.ok(/k:'seller'[^\n]*b:open\?subSum\(sellerSubs\(\)\):0/.test(mg), 'число строки «Моя компания» — сумма её вкладок');
-  assert.ok(/k:'courier'[^\n]*b:subSum\(crTabs\(\)\)/.test(mg), 'число строки «Доставка» — сумма её вкладок');
+  assert.ok(/k:'seller'[^\n]*b:open\?subSum\(sellerSubs\(\)\.filter\(x=>x\[0\]!=='calls'\)\):0/.test(mg), 'число строки «Моя компания» — сумма её вкладок, кроме «Новых заказов» (там просто список, не тревога)');
+  assert.ok(/k:'courier'[^\n]*b:subSum\(crTabs\(\)\.filter\(x=>x\[0\]!=='calls'\)\)/.test(mg), 'число строки «Доставка» — сумма её вкладок, кроме «Новых заказов»');
   assert.ok(/k:'inbox'[^\n]*b:subSum\(inboxTabs\(\)\)/.test(mg), 'число строки «Входящие» — сумма её вкладок');
   assert.ok(!/k:'seller'[^\n]*newCount\(\)/.test(mg) && !/k:'courier'[^\n]*crFree\(\)/.test(mg), 'у строк больше нет своих отдельных формул');
   assert.ok(/const menuTotal=\(\)=>menuGroups\(\)\.reduce/.test(html) && /i\.k==='shop'\|\|i\.k==='mine'\?0:/.test(html), '☰ считается по тем же строкам, кроме каталога и заказов покупателя');
   assert.ok(/const al=menuTotal\(\),mb=\$\('#menubadge'\)/.test(fn('renderNav')), 'значок на ☰ берёт число из menuTotal, а не из своей формулы');
   assert.ok(!/newCount\(\)\+modRetN\(\)/.test(fn('renderNav')), 'старой отдельной формулы на ☰ нет');
   const cl = fn('loadCourier') + fn('loadCrDebts');
-  assert.ok(/loadCrDebts\(\);if\(S\.view==='courier'&&c\.tab==='cash'\)loadCrCash\(\)/.test(cl), 'долги доставщика подгружаются и вне его экрана: число у «Должники» видно в меню сразу');
+  assert.ok(/loadCrDebts\(\);loadCrCalls\(\);if\(S\.view==='courier'&&c\.tab==='cash'\)loadCrCash\(\)/.test(cl), 'долги доставщика подгружаются и вне его экрана: число у «Должники» видно в меню сразу');
   assert.ok(/if\(!same\)renderNav\(\);\s*if\(same\|\|S\.view!=='courier'\)return/.test(cl), 'меню перерисовывается, когда число долгов изменилось');
 });
 
@@ -8239,7 +8239,7 @@ await t('«О нас»: пункт меню последний и виден в�
     }
   }
   assert.equal(imgs, 24, 'двадцать четыре экрана со снимками');
-  assert.equal(text, 10, 'десять текстовых разделов: «Доставка из другого региона» и «Стать продавцом» у покупателя, «Продажа на месте» у доставщика, «Дальняя доставка после оплаты», «Заказы Базара» и «Отчёты, база и настройки» у продавца, «Отправка в Навои» у склада, «Склад и Базары», «Деньги, аналитика и площадка» и «Заявки продавцов» у владельца');
+  assert.equal(text, 11, 'одиннадцать текстовых разделов: «Доставка из другого региона» и «Стать продавцом» у покупателя, «Продажа на месте» и «Новые заказы» у доставщика, «Дальняя доставка после оплаты», «Заказы Базара» и «Отчёты, база и настройки» у продавца, «Отправка в Навои» у склада, «Склад и Базары», «Деньги, аналитика и площадка» и «Заявки продавцов» у владельца');
   // комиссия в блоке продавца описана без процента
   assert.ok(!/\d\s*%/.test(JSON.stringify(ROLES.find(x => x.k === 'seller'))), 'в блоке продавца нет числа процентов');
   // каждый снимок используется: лишних файлов нет
@@ -12170,11 +12170,11 @@ await t('владелец: «Люди» (Все · Агенты · Склад) �
   assert.ok(/Sotuvchilar xaridorlarini oʻtkazish/.test(draw('clients', {}, true)) && /<h3>Tuman va shaharlar<\/h3>/.test(draw('terr', {}, true)), 'узбекский');
 });
 
-await t('вкладки компании: Заказы · Товары · Остатки · Долги · Доставщики · Отчёты · (Комиссия) · (Корзина, владелец) · Настройки', () => {
+await t('вкладки компании: Заказы · Товары · Остатки · Долги · Доставщики · Новые заказы · Отчёты · (Комиссия) · (Корзина, владелец) · Настройки', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const subs = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'));
   const ids = [...subs.matchAll(/\['(\w+)',L\('/g)].map(m => m[1]);
-  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
+  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'calls', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
   assert.ok(/\['prod',L\('Товары','Mahsulotlar'\)/.test(subs) && !/Каталог/.test(subs), 'вкладка называется «Товары»');
 });
 
@@ -14598,6 +14598,328 @@ await t('дробный вес на экране: поле «Вес» с зап�
   assert.ok(html.includes("money(lineSum(it.price,it.qty))"), 'в карточке заказа сумма строки по весу');
   // «О нас»: сказано про вес, на двух языках, без запрещённых слов
   assert.ok(html.includes('вес можно вписать с точностью до 10 г') && html.includes('ogʻirlikni 10 g aniqlikda yozish mumkin'), 'в «О нас» про вес на двух языках');
+});
+
+/* ---------- «Новые заказы»: заказы по звонку, записанные доставщиком заранее ---------- */
+const callPost = (sid, body, init) => callS(sid, 'POST', '/api/courier/calls', { init: init || iR(), body });
+const callDel = (sid, id, init) => callS(sid, 'POST', '/api/courier/calls/del', { init: init || iR(), body: { id } });
+const callGet = async (sid, init) => jsonOf(await callS(sid, 'GET', '/api/courier/calls', { init: init || iR() }));
+const callIso = (n) => new Date(Date.now() + 5 * 3600000 + (n || 0) * 86400000).toISOString().slice(0, 10);
+const callCid = async sid => (await shopSt(sid).get('cru:' + DRV.id));
+/* обычная запись: Ромашка, два товара */
+const callRec = (rec, over) => Object.assign({ bid: rec.id, d: callIso(0), note: 'к 10:00, позвонить у ворот', lines: [{ id: 'p1', qty: 2 }, { id: 'p2', qty: 3 }] }, over || {});
+
+await t('новые заказы: запись, правка и удаление — список у доставщика и у продавца; склад, касса, долги и отчёты ничего не знают', async () => {
+  const { sid, rec } = await wtWorld();
+  await dwarm(sid, rec);
+  const snap = dsnap(sid);
+  let before = await snap();
+  // запись: товары и количества сохраняются, покупатель берётся из базы, сам товар не откладывается
+  const r = await callPost(sid, callRec(rec, { lines: [{ id: 'p1', qty: 2 }, { id: 'w1', qty: 9.87 }] }));
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.equal(d.calls.length, 1);
+  const c = d.calls[0];
+  assert.deepEqual([c.nm, c.ph, c.ad, c.d, c.note, c.bid], ['Ромашка', '+998 90 111 22 33', 'Навои, ул. Галаба 5', callIso(0), 'к 10:00, позвонить у ворот', rec.id]);
+  assert.deepEqual(c.lines, [{ id: 'p1', q: 2 }, { id: 'w1', q: 9.87 }], 'вес до сотых, как в продаже на месте');
+  assert.ok(/^q[a-z0-9]{7}$/.test(c.id));
+  assert.equal(d.today, callIso(0));
+  assert.equal(await snap(), before, 'заказы, склад, резервы, касса, долги, покупатели — без изменений');
+  assert.deepEqual([(await stOf(sid, 'p1')).r, (await stOf(sid, 'w1')).r], [0, 0], 'резерва нет');
+  assert.deepEqual((await drvCash(iR(), sid)).rows, [], 'в кассе пусто');
+  assert.deepEqual((await callGet(sid)).calls, d.calls, 'список доставщика');
+  // правка: тот же номер, новая дата, заметка и товары; созданная дата записи остаётся
+  const e = await jsonOf(await callPost(sid, callRec(rec, { id: c.id, d: callIso(2), note: 'после обеда', lines: [{ id: 'w2', qty: 0.5 }] })));
+  assert.equal(e.calls.length, 1);
+  assert.deepEqual([e.calls[0].id, e.calls[0].d, e.calls[0].note, e.calls[0].lines, e.calls[0].at], [c.id, callIso(2), 'после обеда', [{ id: 'w2', q: 0.5 }], c.at]);
+  // продавец видит запись с именем доставщика; не-продавец не видит
+  const sa = await jsonOf(await callS(sid, 'GET', '/api/admin/calls', { init: iD() }));
+  assert.deepEqual(sa.calls.map(x => [x.id, x.cn, x.nm, x.d]), [[c.id, 'Рустам', 'Ромашка', callIso(2)]]);
+  // у второго доставщика своя запись: продавец видит обе, по дням, с именем каждого; доставщик видит только свою
+  const cid2 = await hire(DRV2, 'Азиз', sid);
+  before = await snap();   // второй доставщик — новая запись кассы, дальше сравниваем уже с ней
+  await shopSt(sid).put('ca:' + cid2, [{ id: 'qazizaz1', bid: 'x', nm: 'Фиалка', ph: '+998 90 222 33 44', ad: '', d: callIso(1), note: '', at: new Date().toISOString(), lines: [{ id: 'p1', q: 1 }] }]);
+  const sa2 = await jsonOf(await callS(sid, 'GET', '/api/admin/calls', { init: iD() }));
+  assert.deepEqual(sa2.calls.map(x => [x.id, x.cn, x.d]), [['qazizaz1', 'Азиз', callIso(1)], [c.id, 'Рустам', callIso(2)]], 'записи обоих доставщиков, по дням');
+  assert.deepEqual((await callGet(sid, iR2())).calls.map(x => x.id), ['qazizaz1'], 'Азиз видит только свою запись');
+  assert.deepEqual((await callGet(sid)).calls.map(x => x.id), [c.id], 'Рустам видит только свою запись');
+  await shopSt(sid).put('ca:' + cid2, []);
+  assert.equal((await callS(sid, 'GET', '/api/admin/calls', { init: iR() })).status, 403, 'доставщик не продавец');
+  assert.equal((await callS(sid, 'POST', '/api/admin/calls', { init: iD(), body: {} })).status, 404, 'продавец только читает: записать или удалить через его маршрут нельзя');
+  // удаление: список пустеет, повторное удаление — 404 с актуальным списком
+  const x = await jsonOf(await callDel(sid, c.id));
+  assert.deepEqual(x.calls, []);
+  const x2 = await callDel(sid, c.id);
+  assert.equal(x2.status, 404);
+  assert.deepEqual((await jsonOf(x2)).calls, []);
+  assert.equal(await snap(), before, 'после всего снова ничего не изменилось');
+});
+
+await t('новые заказы: проверки при записи — товар, вес, цена, дата, покупатель; после отказа список не меняется; остаток при записи не проверяется', async () => {
+  const { sid, rec, mk } = await wtWorld();
+  const ok = await jsonOf(await callPost(sid, callRec(rec)));
+  assert.equal(ok.calls.length, 1);
+  const base = JSON.stringify((await callGet(sid)).calls);
+  const bad = async (body, st, err, init) => {
+    const r = await callPost(sid, body, init);
+    assert.equal(r.status, st, JSON.stringify(body) + ' → ' + JSON.stringify(await r.clone().json()));
+    if (err) assert.equal((await jsonOf(r)).error, err, JSON.stringify(body));
+    assert.equal(JSON.stringify((await callGet(sid)).calls), base, 'список не изменился: ' + JSON.stringify(body));
+  };
+  await bad(callRec(rec, { bid: 'nope' }), 400, 'bad_request');
+  await bad(callRec(rec, { lines: [] }), 400, 'bad_request');
+  await bad(callRec(rec, { lines: 'p1' }), 400, 'bad_request');
+  await bad(callRec(rec, { lines: [null] }), 400, 'bad_request');
+  await bad(callRec(rec, { lines: [{ id: 'p1', qty: 0 }] }), 400, 'bad_request');
+  await bad(callRec(rec, { lines: [{ id: 'p1', qty: 1.5 }] }), 400, 'bad_request');        // штучный товар только целыми
+  await bad(callRec(rec, { lines: [{ id: 'w1', qty: 9.875 }] }), 400, 'bad_request');      // не больше двух знаков
+  await bad(callRec(rec, { lines: [{ id: 'w1', qty: 0.001 }] }), 400, 'bad_request');
+  await bad(callRec(rec, { lines: [{ id: 'p1', qty: 1 }, { id: 'p1', qty: 2 }] }), 400, 'bad_request');
+  await bad(callRec(rec, { lines: Array.from({ length: 31 }, (_, i) => ({ id: 'p' + i, qty: 1 })) }), 400, 'bad_request');
+  await bad(callRec(rec, { lines: [{ id: 'nope', qty: 1 }] }), 409, 'unavailable');
+  await bad(callRec(rec, { lines: [{ id: 'p2', qty: 1, price: 100 }] }), 403, 'no_discount');   // скидка доставщику не включена
+  await bad(callRec(rec, { id: 'qzzzzzzz' }), 404, 'not_found');
+  await bad(callRec(rec, { id: 'x1' }), 400, 'bad_request');
+  // дата: не раньше сегодня, не дальше 30 дней, настоящий день календаря
+  await bad(callRec(rec, { d: callIso(-1) }), 400, 'bad_date');
+  await bad(callRec(rec, { d: callIso(31) }), 400, 'bad_date');
+  await bad(callRec(rec, { d: '2026-02-30' }), 400, 'bad_date');
+  await bad(callRec(rec, { d: '13.12.2026' }), 400, 'bad_date');
+  await bad(callRec(rec, { d: undefined }), 400, 'bad_date');
+  assert.equal((await callPost(sid, callRec(rec, { d: callIso(30) }))).status, 200, 'ровно 30 дней вперёд можно');
+  // доставщик без права агента и чужой покупатель
+  await hire(DRV2, 'Азиз', sid);
+  const r2 = await callPost(sid, callRec(rec), iR2());
+  assert.equal(r2.status, 403);
+  assert.equal((await jsonOf(r2)).error, 'not_agent');
+  assert.deepEqual((await callGet(sid, iR2())).calls, [], 'у Азиза своих записей нет, чужие не видны');
+  // остаток при записи не проверяется: товара больше, чем на складе, записать можно
+  await fsStock(sid, 'p1', 1);
+  const big = await callPost(sid, callRec(rec, { lines: [{ id: 'p1', qty: 500 }] }));
+  assert.equal(big.status, 200, 'запись не отложила и не проверила склад');
+  assert.equal((await stOf(sid, 'p1')).r, 0);
+  // заметка обрезается до 200 знаков
+  const long = await jsonOf(await callPost(sid, callRec(rec, { note: 'я'.repeat(300) })));
+  assert.equal(long.calls[long.calls.length - 1].note.length, 200);
+});
+
+await t('новые заказы: не больше 50 записей, список умещается в один ключ; удаление доставщика уносит и его записи', async () => {
+  const { sid, mk } = await wtWorld();
+  const cid = await callCid(sid);
+  // самые тяжёлые записи: имя 60 знаков, адрес 200, заметка 200, 30 товаров; упираемся в размер раньше, чем в 50 штук
+  const rec = (await mk({ name: 'Ё'.repeat(58) + ' 1', phone: '+998 90 555 66 77', addr: 'ж'.repeat(200) })).item;
+  const prod = await shopSt(sid).get('prod');
+  for (let i = 1; i <= 30; i++) prod.items.push({ id: 'z' + i, cat: 'groats', name: 'Товар ' + i, uz: 'Mahsulot ' + i, desc: '', descUz: '', amount: 400, unit: 'g', price: 5000, on: true });
+  await shopSt(sid).put('prod', prod);
+  let last, n = 0;
+  for (let i = 0; i < 50; i++) {
+    last = await callPost(sid, callRec(rec, { note: 'я'.repeat(200), lines: Array.from({ length: 30 }, (_, k) => ({ id: 'z' + (k + 1), qty: 1000 + k })) }));
+    if (last.status !== 200) break;
+    n++;
+  }
+  assert.equal(last.status, 409, 'до 50 штук дело не дошло: список упёрся в размер');
+  assert.equal((await jsonOf(last)).error, 'calls_full');
+  assert.ok(n >= 20 && n < 50, 'самых тяжёлых записей влезло ' + n);
+  assert.equal((await callGet(sid)).calls.length, n, 'отказ ничего не записал');
+  assert.ok(JSON.stringify(await shopSt(sid).get('ca:' + cid)).length <= 55000, 'список ≤ 55 000 знаков, это ≤ 128 КиБ хранилища');
+  // ровно 50 коротких записей и 51-я
+  const w2 = await wtWorld();
+  for (let i = 0; i < 50; i++) assert.equal((await callPost(w2.sid, callRec(w2.rec, { lines: [{ id: 'p4', qty: 1 }], note: '' }))).status, 200, 'запись ' + (i + 1));
+  const over = await callPost(w2.sid, callRec(w2.rec, { lines: [{ id: 'p4', qty: 1 }] }));
+  assert.equal(over.status, 409);
+  assert.equal((await jsonOf(over)).error, 'calls_full');
+  assert.equal((await callGet(w2.sid)).calls.length, 50);
+  // после удаления одной снова можно
+  const first = (await callGet(w2.sid)).calls[0].id;
+  assert.equal((await callDel(w2.sid, first)).status, 200);
+  assert.equal((await callPost(w2.sid, callRec(w2.rec, { lines: [{ id: 'p4', qty: 1 }] }))).status, 200);
+  // продавец увидел все 50; увольнение доставщика убирает ключ
+  assert.equal((await jsonOf(await callS(w2.sid, 'GET', '/api/admin/calls', { init: iD() }))).calls.length, 50);
+  const cid2 = await callCid(w2.sid);
+  assert.ok(await shopSt(w2.sid).get('ca:' + cid2));
+  const dl = await callS(w2.sid, 'DELETE', '/api/admin/couriers/' + cid2, { init: iD() });
+  assert.equal(dl.status, 200, JSON.stringify(await dl.clone().json()));
+  assert.equal(await shopSt(w2.sid).get('ca:' + cid2), undefined, 'записи ушли вместе с доставщиком');
+  assert.deepEqual((await jsonOf(await callS(w2.sid, 'GET', '/api/admin/calls', { init: iD() }))).calls, []);
+});
+
+await t('новые заказы: скидка доставщика в записи проверяется как в продаже на месте — не выше обычной, не ниже предела', async () => {
+  const { sid, rec } = await wtWorld();
+  assert.equal((await dmPut(sid, { dm: 10 })).status, 200);
+  const ok = await callPost(sid, callRec(rec, { lines: [{ id: 'w1', qty: 9.87, price: 60000 }, { id: 'p2', qty: 1 }] }));
+  assert.equal(ok.status, 200, JSON.stringify(await ok.clone().json()));
+  assert.deepEqual((await jsonOf(ok)).calls[0].lines, [{ id: 'w1', q: 9.87, p: 60000 }, { id: 'p2', q: 1 }], 'своя цена записана только у строки со скидкой');
+  const same = await jsonOf(await callPost(sid, callRec(rec, { lines: [{ id: 'w1', qty: 5, price: 65000 }] })));
+  assert.deepEqual(same.calls[1].lines, [{ id: 'w1', q: 5 }], 'цена равна обычной — скидки нет, цену не храним');
+  for (const [price, err] of [[70000, 'bad_discount'], [58000, 'discount_limit'], [60000.5, 'bad_discount'], [0, 'bad_discount'], ['60000', 'bad_discount']]) {
+    const r = await callPost(sid, callRec(rec, { lines: [{ id: 'w1', qty: 1, price }] }));
+    assert.ok(r.status === 400 || r.status === 403, price + ' → ' + r.status);
+    assert.equal((await jsonOf(r)).error, err, String(price));
+  }
+  assert.equal((await callGet(sid)).calls.length, 2, 'отказы ничего не записали');
+});
+
+await t('новые заказы: «Продать» по записи — запись исчезает вместе с созданием заказа, вес и цену можно поправить, склад и касса как в продаже на месте', async () => {
+  const { sid, rec } = await wtWorld();
+  assert.equal((await dmPut(sid, { dm: 10 })).status, 200);
+  const c = (await jsonOf(await callPost(sid, callRec(rec, { lines: [{ id: 'w1', qty: 10 }, { id: 'p2', qty: 3 }] })))).calls[0];
+  // запись по-прежнему ничего не откладывает
+  assert.deepEqual([(await stOf(sid, 'w1')).q, (await stOf(sid, 'w1')).r], [100, 0]);
+  // записывающие put: запись и заказ уходят одним put (атомарно)
+  const st = shopSt(sid), put0 = st.put.bind(st), puts = [];
+  st.put = (...a) => { puts.push(a[0] && typeof a[0] === 'object' ? Object.keys(a[0]) : [a[0]]); return put0(...a); };
+  // по факту вышло 9,87 кг по 62 000 (в пределах 10%), вместо p2 другое
+  const r = await fsSale(sid, { bid: rec.id, pre: c.id, cart: [{ id: 'w1', qty: 9.87, price: 62000 }, { id: 'p2', qty: 1 }], pay: { m: 'cash' } });
+  st.put = put0;
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  // 9,87 × 62 000 = 611 940 + 410 000 (p2) = 1 021 940
+  assert.deepEqual([d.order.status, d.order.items.map(i => [i.id, i.qty, i.price]), d.order.total, d.cash], ['done', [['w1', 9.87, 62000], ['p2', 1, 410000]], 611940 + 410000, 611940 + 410000]);
+  assert.deepEqual((await callGet(sid)).calls, [], 'запись исчезла');
+  const cid = await callCid(sid);
+  assert.ok(puts.some(k => k.includes('ca:' + cid) && k.some(x => /^o:Z-/.test(x))), 'запись убрана тем же put, что создал заказ: ' + JSON.stringify(puts.map(k => k.slice(0, 4))));
+  assert.deepEqual([(await stOf(sid, 'w1')).q, (await stOf(sid, 'w1')).r, (await stOf(sid, 'p2')).q], [90.13, 0, 19], 'склад списан по факту, а не по записи');
+  assert.deepEqual((await drvCash(iR(), sid)).rows.map(x => [x.k, x.o, x.a]), [['in', d.order.id, 1021940]]);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/calls', { init: iD() }))).calls.length, 0, 'у продавца запись тоже пропала');
+});
+
+await t('новые заказы: повторная продажа по той же записи, чужая запись и другой покупатель — отказ, второго заказа и списания нет; неудачная продажа запись не трогает', async () => {
+  const { sid, rec, mk } = await wtWorld();
+  await dwarm(sid, rec);
+  const c = (await jsonOf(await callPost(sid, callRec(rec, { lines: [{ id: 'p1', qty: 2 }] })))).calls[0];
+  const snap = dsnap(sid), before = await snap();
+  // неудачные продажи: цена изменилась, не хватает товара, нет прав на скидку, нет оплаты — запись на месте, склад не тронут
+  for (const [b, st, err] of [
+    [{ cart: [{ id: 'p1', qty: 2 }], pay: { m: 'cash' }, expectTotal: 1 }, 409, 'price_changed'],
+    [{ cart: [{ id: 'p1', qty: 500 }], pay: { m: 'cash' } }, 409, 'stock'],
+    [{ cart: [{ id: 'p1', qty: 2, price: 1 }], pay: { m: 'cash' } }, 403, 'no_discount'],
+    [{ cart: [{ id: 'p1', qty: 2 }] }, 400, 'bad_pay']
+  ]) {
+    const r = await fsSale(sid, Object.assign({ bid: rec.id, pre: c.id }, b));
+    assert.equal(r.status, st, JSON.stringify(b) + ' → ' + JSON.stringify(await r.clone().json()));
+    assert.equal((await jsonOf(r)).error, err);
+    assert.equal(await snap(), before, 'после отказа ничего не изменилось: ' + err);
+    assert.equal((await callGet(sid)).calls.length, 1, 'запись осталась: ' + err);
+  }
+  // pre не такого вида, чужой покупатель, несуществующая запись
+  const other = (await mk({ name: 'Фиалка', phone: '+998 90 222 33 44', addr: 'Навои, ул. Мира 1' })).item;
+  for (const [b, st, err] of [
+    [{ bid: rec.id, pre: 'bad' }, 400, 'bad_request'],
+    [{ bid: rec.id, pre: 5 }, 400, 'bad_request'],
+    [{ bid: rec.id, pre: 'qzzzzzzz' }, 409, 'pre_gone'],
+    [{ bid: other.id, pre: c.id }, 409, 'pre_gone']
+  ]) {
+    const r = await fsSale(sid, Object.assign({ cart: [{ id: 'p1', qty: 2 }], pay: { m: 'cash' } }, b));
+    assert.equal(r.status, st, JSON.stringify(b));
+    assert.equal((await jsonOf(r)).error, err);
+  }
+  assert.equal(await snap(), before, 'отказы по записи ничего не создали');
+  // чужая запись: у Азиза (тоже агент) записи Рустама нет
+  const ok = await fsSale(sid, { bid: rec.id, pre: c.id, cart: [{ id: 'p1', qty: 2 }], pay: { m: 'cash' } });
+  assert.equal(ok.status, 200, JSON.stringify(await ok.clone().json()));
+  const after = await snap();
+  // повтор (двойное нажатие): запись уже ушла, второй заказ не создаётся
+  const again = await fsSale(sid, { bid: rec.id, pre: c.id, cart: [{ id: 'p1', qty: 2 }], pay: { m: 'cash' } });
+  assert.equal(again.status, 409);
+  assert.equal((await jsonOf(again)).error, 'pre_gone');
+  assert.equal(await snap(), after, 'второго заказа и второго списания нет');
+  assert.equal((await stOf(sid, 'p1')).q, 18);
+  // запись удалили, пока шло оформление: продажа не проходит
+  const c2 = (await jsonOf(await callPost(sid, callRec(rec, { lines: [{ id: 'p1', qty: 1 }] })))).calls[0];
+  assert.equal((await callDel(sid, c2.id)).status, 200);
+  const gone = await fsSale(sid, { bid: rec.id, pre: c2.id, cart: [{ id: 'p1', qty: 1 }], pay: { m: 'cash' } });
+  assert.equal((await jsonOf(gone)).error, 'pre_gone');
+  assert.equal((await stOf(sid, 'p1')).q, 18);
+  // обычная продажа без записи работает как раньше и записи не трогает
+  const c3 = (await jsonOf(await callPost(sid, callRec(rec, { lines: [{ id: 'p1', qty: 1 }] })))).calls[0];
+  assert.equal((await fsSale(sid, { bid: rec.id, cart: [{ id: 'p1', qty: 1 }], pay: { m: 'cash' } })).status, 200);
+  assert.deepEqual((await callGet(sid)).calls.map(x => x.id), [c3.id], 'продажа без pre записи не касается');
+});
+
+await t('новые заказы: запись удалили в тот момент, когда шёл запрос к площадке (самое долгое место продажи) — заказа и списания нет, повтор тоже отказ', async () => {
+  const { sid, rec } = await wtWorld();
+  await dwarm(sid, rec);
+  const c = (await jsonOf(await callPost(sid, callRec(rec, { lines: [{ id: 'p1', qty: 2 }] })))).calls[0];
+  const cid = await callCid(sid), snap = dsnap(sid), before = await snap();
+  const f0 = W.hub.fetch.bind(W.hub);
+  W.hub.fetch = async r => { if (/sale-buyer/.test(r.url)) await shopSt(sid).put('ca:' + cid, []); return f0(r); };   // пока площадка отвечает, доставщик (с другого телефона) удалил запись
+  let r;
+  try { r = await fsSale(sid, { bid: rec.id, pre: c.id, cart: [{ id: 'p1', qty: 2 }], pay: { m: 'cash' } }); } finally { W.hub.fetch = f0; }
+  assert.equal(r.status, 409, JSON.stringify(await r.clone().json()));
+  assert.equal((await jsonOf(r)).error, 'pre_gone');
+  assert.equal(await snap(), before, 'заказа, резерва и списания нет');
+  assert.equal((await stOf(sid, 'p1')).r, 0);
+});
+
+await t('новые заказы: экран — четвёртая вкладка, список по дням (просроченные первыми), карточка, «Продать» подставляет товары и цену, убирает пропавшее', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), shared = fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8');
+  const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i > 0, a); const j = html.indexOf(b, i + a.length); assert.ok(j > i, b); return html.slice(i, j); };
+  // вкладка: последняя в ряду, только тем, кто может записывать, или у кого уже есть записи; в значок меню не входит
+  const tabs = cut('const crTabs=', '\nfunction courierOpen');
+  assert.ok(/\['today'[^\n]*\n[^\n]*\['calls',L\('Новые заказы','Yangi buyurtmalar'\),S\.cr\.calls\.length\]/.test(tabs) && /onsCan\(\)\|\|S\.cr\.calls\.length/.test(tabs), 'вкладка «Новые заказы» четвёртая');
+  assert.ok(/S\.cr\.tab==='calls'\?crCallsHTML\(\)/.test(html) && /if\(tab==='calls'\)\{loadCfg\(\);loadCrCalls\(\)\}/.test(html), 'вкладка рисуется и подгружает записи');
+  assert.ok(/S\.ons\.edit\?L\('Изменить заказ'/.test(html) && /S\.ons\.mode==='rec'\?L\('Новый заказ'/.test(html), 'заголовки формы');
+  assert.ok(/a==='crcnew'/.test(html) && /a==='crcedit'/.test(html) && /a==='crcsell'/.test(html) && /a==='crcdel'/.test(html) && /a==='crcsave'/.test(html) && /a==='crcdate'/.test(html), 'кнопки подключены');
+  assert.ok(/\['calls',L\('Новые заказы','Yangi buyurtmalar'\),S\.sca\.list\.length\]/.test(html) && /S\.sellerTab==='calls'\)b\.innerHTML=sellerCallsHTML\(\)/.test(html) && /\/api\/admin\/calls/.test(html), 'вкладка у продавца');
+  assert.ok(/\.\.\.\(o\.pre\?\{pre:o\.pre\}:\{\}\)/.test(html) && /e==='pre_gone'/.test(html), 'продажа по записи отправляет pre и понимает отказ');
+  assert.ok(html.includes("{h:['Новые заказы','Yangi buyurtmalar'],li:[") && html.includes('вкладка «Новые заказы», кнопка «＋ Новый заказ»') && html.includes('«Yangi buyurtmalar» boʻlimi, «＋ Yangi buyurtma» tugmasi') && html.includes('Запись ничего не откладывает') && html.includes('Yozuv hech narsani ajratib qoʻymaydi'), '«О нас»: раздел про новые заказы на двух языках');
+  assert.ok(/if\(\(o\.pre\|\|o\.edit\)&&o\.step==='goods'\)\{onsClose\(\);return\}/.test(html), '«Назад» из правки и из продажи по записи закрывает форму, на выбор покупателя не уходит');
+  assert.ok(/askConfirm\(L\('Удалить запись[^\n]*async\(\)=>\{[\s\S]*\/api\/courier\/calls\/del/.test(cut('function crcDel(id){', 'function crcDiscMsg')), 'удаление записи с вопросом, запрос на удаление внутри ответа «да»');
+  assert.ok(/async function crcSave\(\)\{[\s\S]*?onsPrBad\(\)[\s\S]*?api\('POST','\/api\/courier\/calls',body\)/.test(html), 'перед записью проверяется цена');
+  assert.ok(/if\(o\.pre\)\{S\.cr\.calls=S\.cr\.calls\.filter\(x=>x\.id!==o\.pre\);loadCrCalls\(\)\}/.test(html), 'после продажи запись сразу пропадает из списка');
+  // чистые функции экрана
+  const code = [cut('const maxQty=', '\n'), cut('const soldOut=', '\n'), cut('const onsLines=', '/* товары, которые можно продать'), cut('function onsSet(', '/* строка с весом, ценой'),
+    cut('const crcAdd=', '\n'), cut('const CRC_WD=', '\nconst crcProd'), cut('const crcProd=', '/* примерная сумма'), cut('const crcSum=', 'function crcCardHTML'), cut('function crcCardHTML', 'const crcIntro'),
+    cut('const MO_S_RU=', '\n'), cut('const dShort=', '\n'), cut('function crcFill(', 'const crcNoticeHTML')].join('\n');
+  const mk = (lang, items, cart, courier, can) => {
+    const S2 = { courier: courier || { dm: 10 }, ons: { cart: cart || {}, pr: {}, pe: '', cn: [] }, prod: { items }, cfg: { shop: { discounts: [] } } };
+    const toasts = [];
+    const f = new Function('S', 'toast', 'apr', 'MAX_LINES', 'onsCan', 'onsRowPaint', 'onsBarPaint',
+      'const MAX_QTY = 10000;' + shared + ';setLang(' + JSON.stringify(lang) + ');' + code + '\nreturn { crcDayName, crcSum, crcGoods, crcCardHTML, crcGroups, crcFill, crcQty, crcAdd };')(S2, x => toasts.push(x), p => p.on !== false, 30, () => can !== false, () => {}, () => {});
+    return Object.assign(f, { S: S2, toasts });
+  };
+  const w1 = { id: 'w1', name: 'Окорочка', uz: 'Oyoq', amount: 1, unit: 'kg', price: 65000, tiers: [{ n: 10, price: 60000 }], av: 90.13 }, p4 = { id: 'p4', name: 'Макароны', uz: 'Makaron', amount: 400, unit: 'g', price: 7500, av: 50 };
+  const p5 = { id: 'p5', name: 'Рис', uz: 'Guruch', amount: 1, unit: 'kg', price: 10000, av: 0 };
+  const f = mk('ru', [w1, p4, p5]), fu = mk('uz', [w1, p4, p5]);
+  // названия дней: сегодня, завтра, послезавтра, день недели, просрочено
+  const T = '2026-12-12';
+  assert.deepEqual(['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-10'].map(d => f.crcDayName(d, T)), ['Сегодня, 12 дек', 'Завтра, 13 дек', 'Послезавтра, 14 дек', 'вт, 15 дек', 'Просрочено, 10 дек']);
+  assert.deepEqual(['2026-12-12', '2026-12-13', '2026-12-15', '2026-12-10'].map(d => fu.crcDayName(d, T)), ['Bugun, 12-dekabr', 'Ertaga, 13-dekabr', 'sesh, 15-dekabr', 'Muddati oʻtgan, 10-dekabr']);
+  assert.equal(f.crcAdd('2026-12-31', 1), '2027-01-01', 'граница года');
+  // примерная сумма: по ступени цены, со своей ценой если она ниже обычной; удалённый товар не считается
+  const rec = (lines, over) => Object.assign({ id: 'qaaaaaaa', bid: 'b1', nm: 'Ромашка', ph: '+998 90 111 22 33', ad: 'Навои', d: T, note: '', at: '2026-12-10T05:00:00.000Z', lines }, over || {});
+  assert.equal(f.crcSum(rec([{ id: 'w1', q: 10 }, { id: 'p4', q: 2 }])), 600000 + 15000, 'ступень «от 10 кг по 60 000»');
+  assert.equal(f.crcSum(rec([{ id: 'w1', q: 9.87, p: 62000 }])), 611940, '9,87 кг по 62 000');
+  assert.equal(f.crcSum(rec([{ id: 'w1', q: 10, p: 61000 }])), 600000, 'записанная цена выше обычной по ступени не применяется');
+  assert.equal(f.crcSum(rec([{ id: 'zz', q: 3 }, { id: 'p4', q: 2 }])), 15000, 'удалённого товара в сумме нет');
+  assert.ok(/Товар удалён/.test(f.crcGoods(rec([{ id: 'zz', q: 3 }]))));
+  assert.equal(f.crcGoods(rec([{ id: 'w1', q: 9.87 }, { id: 'p4', q: 2 }])), 'Окорочка · 9,87 кг<br>Макароны · 2 шт');
+  assert.equal(fu.crcGoods(rec([{ id: 'w1', q: 9.87 }, { id: 'p4', q: 2 }])), 'Oyoq · 9,87 kg<br>Makaron · 2 ta');
+  // карточка доставщика: три кнопки; карточка продавца: только смотреть, с именем доставщика; заметка и имя экранируются
+  const ch = f.crcCardHTML(rec([{ id: 'p4', q: 2 }], { note: '<b>к 10:00</b>', nm: 'A&B' }), false);
+  assert.ok(/data-act="crcsell" data-id="qaaaaaaa"/.test(ch) && /data-act="crcedit"/.test(ch) && /data-act="crcdel"/.test(ch), 'кнопки доставщика');
+  assert.ok(!/<b>к 10:00<\/b>/.test(ch) && /&lt;b&gt;к 10:00/.test(ch) && /A&amp;B/.test(ch), 'текст экранируется');
+  assert.ok(/≈ 15 000 сум/.test(nb(ch)), 'примерная сумма: ' + ch);
+  const sh = f.crcCardHTML(rec([{ id: 'p4', q: 2 }], { cn: 'Жасур', cid: 'k1' }), true);
+  assert.ok(!/data-act=/.test(sh) && /Доставщик: Жасур/.test(sh), 'у продавца кнопок нет');
+  assert.ok(!/data-act="crcedit"/.test(mk('ru', [p4], {}, null, false).crcCardHTML(rec([{ id: 'p4', q: 1 }]), false)), 'без права агента «Изменить» нет, «Продать» и «Удалить» остаются');
+  // по дням: просроченные первыми, потом сегодня, завтра; внутри дня по времени записи
+  const g = f.crcGroups([rec([{ id: 'p4', q: 1 }], { id: 'qbbbbbbb', d: '2026-12-13' }), rec([{ id: 'p4', q: 1 }], { id: 'qcccccc1', d: T, at: '2026-12-11T05:00:00.000Z' }), rec([{ id: 'p4', q: 1 }], { id: 'qdddddd0', d: '2026-12-10' }), rec([{ id: 'p4', q: 1 }], { id: 'qcccccc0', d: T, at: '2026-12-10T05:00:00.000Z' })], T, false);
+  assert.deepEqual([...g.matchAll(/<h3 class="dsub( crc-late)?">([^<]+)<\/h3>/g)].map(m => [m[1] ? 1 : 0, m[2]]), [[1, 'Просрочено, 10 дек'], [0, 'Сегодня, 12 дек'], [0, 'Завтра, 13 дек']]);
+  assert.deepEqual([...g.matchAll(/data-act="crcsell" data-id="(q\w+)"/g)].map(m => m[1]), ['qdddddd0', 'qcccccc0', 'qcccccc1', 'qbbbbbbb'], 'порядок записей');
+  // «Продать»: корзина из записи; нет в каталоге и закончилось — пропускаем с пояснением; больше остатка — урезаем; подходящая своя цена остаётся, неподходящая сбрасывается
+  const o = f.S.ons;
+  f.crcFill(o, rec([{ id: 'w1', q: 120, p: 62000 }, { id: 'p4', q: 2, p: 3000 }, { id: 'p5', q: 1 }, { id: 'zz', q: 1 }]));
+  assert.deepEqual(o.cart, { w1: 90.13, p4: 2 }, 'вес урезан до остатка 90,13; закончившийся и пропавший пропущены');
+  assert.equal(o.pr.w1, undefined, 'по 90,13 кг ступень 60 000, а записанные 62 000 выше неё: цена не подошла и сброшена');
+  assert.equal(o.pr.p4, undefined, '3000 ниже предела скидки 10%: сброшена');
+  assert.equal(o.cn.length, 4, o.cn.join(' | '));
+  assert.ok(o.cn.some(x => /нет в каталоге: 1/.test(x)) && o.cn.some(x => /Закончились: Рис/.test(x)) && o.cn.some(x => /Количество изменилось[^|]*Окорочка/.test(x)) && o.cn.some(x => /Записанная цена не подошла[^|]*Окорочка, Макароны/.test(x)), o.cn.join(' | '));
+  const f2 = mk('ru', [w1, p4, p5]);
+  f2.crcFill(f2.S.ons, rec([{ id: 'w1', q: 9.87, p: 55000 }, { id: 'p4', q: 4, p: 7000 }]));
+  assert.deepEqual([f2.S.ons.cart, f2.S.ons.pr], [{ w1: 9.87, p4: 4 }, { p4: '7000' }], '9,87 кг и 4 шт остались; 7 000 в пределе скидки остались, 55 000 ниже предела 58 500 — сброшены');
+  assert.equal(f2.S.ons.cn.length, 1);
+  assert.ok(/Записанная цена не подошла и сброшена: Окорочка\./.test(f2.S.ons.cn[0]), f2.S.ons.cn[0]);
 });
 
 /* ---------- итог ---------- */

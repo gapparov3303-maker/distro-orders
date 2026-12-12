@@ -1414,6 +1414,9 @@ const whoName = u => cleanStr([u && u.first_name, u && u.last_name].filter(Boole
 
 /* ---------- доставка: доставщики и касса наличных ---------- */
 const MAX_COURIERS = 30, CC_KEEP = 200, CC_SHOW = 60, CINV_MS = 7 * 86400000;
+/* «Новые заказы»: заказы по звонку, которые доставщик записал заранее. Не больше CALL_MAX записей у доставщика, дата не дальше CALL_DAYS вперёд;
+   CALL_CHARS ограничивает весь список одного доставщика, чтобы он умещался в одно значение хранилища (128 КиБ). */
+const CALL_MAX = 50, CALL_DAYS = 30, CALL_NOTE = 200, CALL_CHARS = 55000, CALL_ID = /^q[a-z0-9]{7}$/;
 const TRASH_MAX = 500, TRASH_ID = /^x[a-z0-9]{7}$/;   // корзина: не больше записей, вид номера записи
 const validCid = c => typeof c === 'string' && /^k[a-z0-9]{3,9}$/.test(c);
 const validTok = t => typeof t === 'string' && /^[a-z0-9]{6,12}$/.test(t);
@@ -3041,6 +3044,7 @@ export class Shop {
         }
       }
       if (path === '/api/admin/couriers' || path.startsWith('/api/admin/couriers/')) return await this.adminCouriers(request, path, method, uid, u);
+      if (path === '/api/admin/calls' && method === 'GET') return json(await this.callsAdmin());
       if (path === '/api/admin/debts' && method === 'GET') return json(await this.debtList());
       if (path === '/api/admin/debts/morning' && method === 'POST') {
         const r = await this.readBody(request, 500);
@@ -4466,6 +4470,13 @@ export class Shop {
     if (!this.env.HUB) return json({ error: 'no_hub' }, 403);
     const pay = body.pay;
     if (!validBid(body.bid) || !Array.isArray(body.cart) || !pay || typeof pay !== 'object') return json({ error: pay ? 'bad_request' : 'bad_pay' }, 400);
+    // продажа по записи из «Новых заказов»: запись должна быть у этого доставщика и на этого же покупателя; убирается она вместе с созданием заказа
+    const pre = body.pre === undefined ? '' : body.pre;
+    if (pre !== '' && (typeof pre !== 'string' || !CALL_ID.test(pre))) return json({ error: 'bad_request' }, 400);
+    if (pre) {
+      const r0 = (await this.callList(cour.id)).find(x => x.id === pre);
+      if (!r0 || r0.bid !== body.bid) return json({ error: 'pre_gone' }, 409);
+    }
     if (pay.m === 'credit' && cour.credit === false) return json({ error: 'no_credit' }, 403);
     // деньги на руках и несверенные оплаты: те же правила, что при «Взял»
     if (cour.lim > 0 && (Number(cour.cash) || 0) >= cour.lim) return json({ error: 'cash_limit', cash: Number(cour.cash) || 0, lim: cour.lim }, 409);
@@ -4509,6 +4520,12 @@ export class Shop {
     const ids = (await this.st.get('m:' + suid)) || [];
     ids.unshift(id); act.unshift(id);
     const upd = { ['o:' + id]: order, ['m:' + suid]: ids.slice(0, 40), act };
+    if (pre) {
+      // запись могли продать или удалить, пока шла проверка: читаем заново и убираем в том же put, что и создание заказа (двойной продажи не будет)
+      const l1 = await this.callList(cour.id);
+      if (!l1.some(x => x.id === pre)) return json({ error: 'pre_gone' }, 409);
+      upd['ca:' + cour.id] = l1.filter(x => x.id !== pre);
+    }
     v.items.forEach(it => {
       const s = stk[it.id];
       if (!s) return;
@@ -4541,6 +4558,61 @@ export class Shop {
     const c = await this.crGet(cour.id);
     return json({ order: this.cview(await this.bs1(res.order), cour), cash: c ? Number(c.cash) || 0 : 0, buyer: { id: buyer.id, name: buyer.name, app: !!buyer.app } });
   }
+  /* ---------- «Новые заказы»: записи доставщика о заказах по звонку ----------
+     Запись ничего не откладывает: ни склад, ни касса, ни долги, ни отчёты её не видят, пока по ней не оформлена продажа.
+     Список одного доставщика лежит в одном ключе ca:<id>; продажа по записи убирает её тем же put, что создаёт заказ. */
+  async callList(cid) { const a = validCid(cid) ? await this.st.get('ca:' + cid) : null; return Array.isArray(a) ? a : []; }
+  async callsApi(request, path, method, u, cour) {
+    const nowIso = new Date().toISOString(), today = dayOf(nowIso);
+    if (path === '/api/courier/calls' && method === 'GET') return json({ calls: await this.callList(cour.id), today, max: CALL_MAX });
+    const r = method === 'POST' ? await this.readBody(request, 6000) : { err: 400 };
+    if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+    const b = r.body, list = await this.callList(cour.id);
+    if (path === '/api/courier/calls/del') {
+      const id = String(b.id || '');
+      if (!list.some(x => x.id === id)) return json({ error: 'not_found', calls: list, today }, 404);
+      const rest = list.filter(x => x.id !== id);
+      await this.st.put('ca:' + cour.id, rest);
+      return json({ calls: rest, today });
+    }
+    // запись или правка: покупатель из базы агента, товары и цены проверяются теми же правилами, что при продаже на месте (кроме остатков: они проверятся при продаже)
+    if (!validBid(b.bid) || !Array.isArray(b.lines) || (b.id !== undefined && !CALL_ID.test(String(b.id)))) return json({ error: 'bad_request' }, 400);
+    const d = String(b.d || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || new Date(Date.parse(d + 'T00:00:00Z')).toISOString().slice(0, 10) !== d) return json({ error: 'bad_date', today }, 400);
+    const old = b.id === undefined ? null : list.find(x => x.id === b.id);
+    if (b.id !== undefined && !old) return json({ error: 'not_found', calls: list, today }, 404);
+    if (!old && list.length >= CALL_MAX) return json({ error: 'calls_full', max: CALL_MAX }, 409);
+    const last = addDays(today, CALL_DAYS);
+    if (!(old && old.d === d) && (d < today || d > last)) return json({ error: 'bad_date', today, last }, 400);
+    if (!this.env.HUB) return json({ error: 'no_hub' }, 403);
+    let hb = null;
+    try { hb = await hubCall(this.env, '/__/sale-buyer', { uid: u.id, did: this.did, bid: b.bid }); } catch (e) { console.error('call buyer failed', e && e.message || e); }
+    if (!hb || !hb.ok || !hb.buyer) return json({ error: hb && hb.error === 'forbidden' ? 'not_agent' : hb && hb.error === 'not_found' ? 'no_buyer' : 'hub_down' }, hb && hb.error === 'forbidden' ? 403 : hb && hb.error === 'not_found' ? 404 : 502);
+    const buyer = hb.buyer;
+    const cart = b.lines.map(l => l && typeof l === 'object' && typeof l.id === 'string' ? (l.price === undefined ? { id: l.id, qty: l.qty } : { id: l.id, qty: l.qty, price: l.price }) : null);
+    if (cart.includes(null)) return json({ error: 'bad_request' }, 400);
+    const cfg = await this.getCfg(), prod = await this.getProd();
+    const v = validateOrder({ cart, form: { name: buyer.name, phone: buyer.phone, address: buyer.addr } }, cfg, prod, null, { dm: crDm(cour) });
+    if (v.err) {
+      const fresh = v.err === 'unavailable' || v.err === 'pack' || v.err === 'min_qty';
+      return json({ error: v.err, id: v.id, step: v.step, minq: v.minq, minp: v.minp, cfg: fresh ? cfg : undefined, prod: fresh ? publicProd(prod, await this.getStk()) : undefined }, fresh ? 409 : v.err === 'no_discount' ? 403 : 400);
+    }
+    let id = old ? old.id : '';
+    while (!id) { id = 'q' + randId(7).toLowerCase(); if (list.some(x => x.id === id)) id = ''; }   // у правки номер прежний, у новой записи — новый
+    const rec = { id, bid: b.bid, nm: cleanStr(buyer.name || '', 60), ph: cleanStr(buyer.phone || '', 25), ad: cleanStr(buyer.addr || '', 200), d, note: cleanStr(b.note || '', CALL_NOTE), at: old ? old.at : nowIso,
+      lines: v.items.map(it => it.bp ? { id: it.id, q: it.qty, p: it.price } : { id: it.id, q: it.qty }) };
+    const next = old ? list.map(x => x.id === old.id ? rec : x) : list.concat([rec]);
+    if (JSON.stringify(next).length > CALL_CHARS) return json({ error: 'calls_full', max: CALL_MAX }, 409);
+    await this.st.put('ca:' + cour.id, next);
+    return json({ calls: next, today, rec });
+  }
+  /* Продавец смотрит все записи своих доставщиков (только чтение). */
+  async callsAdmin() {
+    const crs = await this.crList(), map = await this.getMany(crs.map(c => 'ca:' + c.id)), calls = [];
+    crs.forEach(c => { const a = map.get('ca:' + c.id); if (Array.isArray(a)) a.forEach(x => calls.push(Object.assign({ cid: c.id, cn: c.name }, x))); });
+    calls.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : String(a.at) < String(b.at) ? -1 : 1));
+    return { calls, today: dayOf(new Date().toISOString()) };
+  }
   async courierApi(request, path, method, u, cour) {
     const uid = u.id;
     if (path === '/api/courier/orders' && method === 'GET') return json(await this.courierOrders(cour));
@@ -4566,6 +4638,7 @@ export class Shop {
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
       return await this.voidSaleApi(u, cour, r.body);
     }
+    if (path === '/api/courier/calls' || path === '/api/courier/calls/del') return await this.callsApi(request, path, method, u, cour);
     if (path === '/api/courier/debts' && method === 'GET') return json(await this.debtList());
     const dm = path.match(/^\/api\/courier\/debts\/(\d{1,15})(?:\/(pay|remind))?$/);
     if (dm) {
@@ -4658,7 +4731,7 @@ export class Shop {
       if ((Number(c.cash) || 0) !== 0) return json({ error: 'has_cash', cash: Number(c.cash) || 0 }, 409);
       if ((c.nv || []).length) return json({ error: 'has_nv', n: c.nv.length }, 409);
       if (crHf(c, Date.now()) > 0 || (c.hwt || []).length) return json({ error: 'has_hq' }, 409);
-      const upd = {}, del = ['cr:' + c.id, 'cc:' + c.id];
+      const upd = {}, del = ['cr:' + c.id, 'cc:' + c.id, 'ca:' + c.id];
       if (c.uid) del.push('cru:' + c.uid);
       if (c.tok) del.push('ct:' + c.tok);
       // заказы, которые он вёз, снова свободны
