@@ -3552,7 +3552,7 @@ async function crHandAns(n,ok){
    сервер отвечает цифрами и шторка просит подтвердить ещё раз. S.sv: via — откуда (courier|admin), mode — cancel|erase, only — заказ уже отменён, можно только стереть. */
 const svCanErase=()=>isOwner()&&S.admin;
 /* «В корзину» для обычного заказа (не продажи на месте): только владелец, любой статус. Не уходят в корзину заказы Базара, склада Sarbon и дальней доставки: у них оплата и отправка идут отдельно. */
-const svPlainOk=o=>!o.fs&&!o.far&&!o.ship&&!o.sent&&!noWhen(o);
+const svPlainOk=o=>!o.fs&&!o.ship&&!o.sent&&!noWhen(o)&&!(o.far&&o.pay&&NEXT_LIVE.includes(o.status));
 function svBtn(o,via){
   const b=(label)=>trashBtn('svopen',o.id,label,' data-via="'+via+'"');
   if(!o.fs)return via==='admin'&&svCanErase()&&svPlainOk(o)?b(L('В корзину','Oʻchirilganlarga')):'';
@@ -3620,7 +3620,8 @@ const SV_ERR=()=>({
   forbidden:L('Нет прав на это действие','Bu amal uchun ruxsat yoʻq'),not_yours:L('Это не ваша продажа','Bu sizning sotuvingiz emas'),
   archived:L('Запись о долге по этой продаже слишком старая и свёрнута в архив журнала. Исправьте долг оплатой.','Bu sotuv boʻyicha qarz yozuvi juda eski va arxivga jamlangan. Qarzni toʻlov bilan tuzating.'),
   bad_state:L('Продажа уже в другом состоянии. Список обновлён.','Sotuv boshqa holatda. Roʻyxat yangilandi.'),not_field:L('Это не «Продажа на месте»','Bu «Joyida sotuv» emas'),
-  special:L('Заказы Базара, склада Sarbon и дальней доставки в корзину не уходят: оплата и отправка у них идут отдельно. Пока заказ не отправлен, его можно отменить.','Bozor, Sarbon ombori va uzoq yetkazib berish buyurtmalari oʻchirilganlarga oʻtmaydi: ularning toʻlovi va joʻnatilishi alohida. Buyurtma joʻnatilmaguncha uni bekor qilish mumkin.'),
+  special:L('Заказы Базара и склада Sarbon в корзину не уходят: оплата и отправка у них идут отдельно. Пока заказ не отправлен, его можно отменить.','Bozor va Sarbon ombori buyurtmalari oʻchirilganlarga oʻtmaydi: ularning toʻlovi va joʻnatilishi alohida. Buyurtma joʻnatilmaguncha uni bekor qilish mumkin.'),
+  paid_far:L('Оплаченный заказ дальней доставки в пути не отменяется. Когда покупатель получит груз и заказ будет выдан, его можно будет убрать в корзину.','Toʻlangan uzoq yetkazib berish buyurtmasi yoʻlda bekor qilinmaydi. Xaridor yukni olib, buyurtma topshirilgach, uni oʻchirilganlarga olib qoʻyish mumkin.'),
   old_cash:L('Касса доставщика по этому заказу слишком старая: записи свёрнуты, и уже не понять, попали ли деньги в кассу. Такой заказ в корзину не уйдёт.','Bu buyurtma boʻyicha yetkazuvchi kassasi juda eski: yozuvlar jamlangan, pul kassaga tushganini endi bilib boʻlmaydi. Bunday buyurtma oʻchirilganlarga oʻtmaydi.'),
   trash_full:L('Корзина полна. Очистите её: раздел «Корзина».','Oʻchirilganlar toʻla. Uni tozalang: «Oʻchirilganlar» boʻlimi.')
 });
@@ -4681,7 +4682,7 @@ function trSaleHTML(e){
   if(o.status==='cancelled'&&o.vd)h+=ln(L('Перед этим была отменена','Avval bekor qilingan'),(o.vd.bn||'')+' · '+jrDate(o.vd.at)+(o.vd.why?' · '+o.vd.why:''));
   if(e.k==='order'){
     const stn={new:L('новый','yangi'),accepted:L('принят в работу','ishga qabul qilingan'),ready:L('готов','tayyor'),done:L('выдан','topshirilgan'),cancelled:L('отменён','bekor qilingan')};
-    h+=ln(L('Как получить','Qanday olinadi'),o.mode==='delivery'?L('доставка','yetkazib berish'):L('самовывоз','olib ketish'))+ln(L('Комментарий','Izoh'),o.comment)
+    h+=ln(L('Как получить','Qanday olinadi'),o.far?L('дальняя доставка, оплата до отправки','uzoq yetkazib berish, joʻnatishdan oldin toʻlov'):o.mode==='delivery'?L('доставка','yetkazib berish'):L('самовывоз','olib ketish'))+ln(L('Комментарий','Izoh'),o.comment)
       +ln(L('Статус, когда убрали','Oʻchirilganda holati'),stn[o.was]||'');
   }
   if(o.hand>0)h+=ln(L('Вместе с ней стёрта сдача продавцу','U bilan birga sotuvchiga topshirish ham oʻchirilgan'),money(o.hand));
