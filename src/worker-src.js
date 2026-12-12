@@ -1857,6 +1857,76 @@ function reportBuild(o) {
     prods: prodsOut, cl: clOut, buy: { window: W, cover: RP_COVER, list: list.slice(0, 30) }
   };
 }
+/* ---------- итоги доставки ----------
+   Каждая выданная доставка (заказ с доставкой или продажа на месте) записывается в журнал дня dl:<день>: короткая запись без товаров.
+   id, t — время выдачи, nm — покупатель, cr / crn — доставщик, pm — как заплатили (cash, card, bank, credit), a — сумма, d — скидки,
+   f — продажа на месте, x — продажу потом отменили. Отменённая продажа остаётся в журнале с x и в суммы не входит; стёртая убирается совсем.
+   Товары, телефон и адрес берутся из самого заказа, только для строк, которые показываются. Дней хранится столько же, сколько у отчётов;
+   dlx — список дней, dl0 — с какого дня журнал ведётся (его создают по последним завершённым заказам). Дальняя доставка в итоги не входит. */
+const DL_CAP = 300, DL_RANGES = [1, 7, 30, 365], DL_LIM = 30, DL_LIM_MAX = 300, DL_XLS_MAX = 2000;
+const dlOk = o => !!o && typeof o === 'object' && o.mode === 'delivery' && !o.far;
+const dlPm = o => { const m = o.pay && o.pay.m; return m === 'card' || m === 'bank' || m === 'credit' ? m : 'cash'; };
+function dlRec(o, t, x) {
+  const r = { id: o.id, t: t || o.statusAt, nm: cleanStr(o.name || '', 40), cr: o.cr || '', crn: cleanStr(o.crn || '', 40), pm: dlPm(o), a: Number(o.total) || 0 };
+  const d = (Number(o.disc) || 0) + (Number(o.md) || 0);
+  if (d > 0) r.d = d;
+  if (o.fs) r.f = 1;
+  if (x) r.x = 1;
+  return r;
+}
+/* recs — записи журнала с полем day (день продажи). cid — только этого доставщика (пусто: все). lim — сколько строк списка вернуть. */
+function dlvBuild(o) {
+  const { days, today, recs, cid } = o, lim = o.lim;
+  const from = addDays(today, -(days - 1)), pFrom = addDays(from, -days), since = o.since || today;
+  const mine = recs.filter(r => !cid || r.cr === cid);
+  const cur = mine.filter(r => r.day >= from && r.day <= today);
+  const tot = { n: 0, sum: 0, disc: 0, cx: 0 };
+  const pm = { cash: { n: 0, sum: 0 }, card: { n: 0, sum: 0 }, bank: { n: 0, sum: 0 }, credit: { n: 0, sum: 0 } }, ch = { o: { n: 0, sum: 0 }, f: { n: 0, sum: 0 } };
+  const byDay = new Map(), crs = new Map();
+  for (const r of cur) {
+    if (r.x) { tot.cx += 1; continue; }
+    tot.n += 1; tot.sum += r.a; tot.disc += r.d || 0;
+    const p = pm[r.pm] || pm.cash; p.n += 1; p.sum += r.a;
+    const c = ch[r.f ? 'f' : 'o']; c.n += 1; c.sum += r.a;
+    const d = byDay.get(r.day) || { n: 0, sum: 0 }; d.n += 1; d.sum += r.a; byDay.set(r.day, d);
+    const k = r.cr || '', a = crs.get(k) || { id: k, name: '', n: 0, sum: 0 }; a.n += 1; a.sum += r.a; a.name = r.crn || a.name; crs.set(k, a);
+  }
+  const series = [];
+  for (let i = 0; i < days; i++) { const d = addDays(from, i), v = byDay.get(d); series.push({ d, n: v ? v.n : 0, sum: v ? v.sum : 0 }); }
+  // прошлый период той же длины: только если журнал шёл уже тогда
+  let prev = null;
+  if (since <= pFrom) {
+    prev = { n: 0, sum: 0 };
+    mine.forEach(r => { if (!r.x && r.day >= pFrom && r.day < from) { prev.n += 1; prev.sum += r.a; } });
+  }
+  const list = cur.slice().sort((a, b) => String(b.t).localeCompare(String(a.t)) || String(b.id).localeCompare(String(a.id)));
+  const rows = list.slice(0, lim).map(r => { const x = Object.assign({}, r); delete x.day; return x; });
+  return {
+    days, from, to: today, since, thin: false,
+    tot: Object.assign(tot, { avg: tot.n ? Math.round(tot.sum / tot.n) : 0 }), prev, series, pm, ch,
+    cr: [...crs.values()].sort((a, b) => b.sum - a.sum || b.n - a.n), list: rows, more: list.length > rows.length, found: list.length
+  };
+}
+/* Выгрузка итогов доставки в Excel: лист «Доставки» — по строке на заказ, лист «Итоги» — суммы за период. */
+function dlvSheets(r, lang, scope) {
+  setLang(XL_LANG(lang));
+  const nmx = it => L(it.name, it.uz || it.name);
+  const rows = [[L('№ заказа', 'Buyurtma №'), L('Выдан', 'Topshirilgan'), L('Покупатель', 'Xaridor'), L('Телефон', 'Telefon'), L('Адрес', 'Manzil'), L('Доставщик', 'Yetkazuvchi'), L('Откуда', 'Qayerdan'), L('Оплата', 'Toʻlov'),
+    L('Сумма, сум', 'Summa, soʻm'), L('Скидки, сум', 'Chegirmalar, soʻm'), L('Состояние', 'Holat'), L('Товары', 'Mahsulotlar')]];
+  r.list.forEach(x => rows.push([x.id, shopTime(x.t), x.nm || '', x.ph || '', x.ad || '', x.crn || '', x.f ? L('Продажа на месте', 'Joyida sotuv') : L('Заказ с доставкой', 'Yetkazib berish buyurtmasi'), payX(x.pm),
+    x.a, x.d || 0, x.x ? L('Продажа отменена', 'Sotuv bekor qilingan') : L('Выдан', 'Topshirilgan'), (x.it || []).map(it => nmx(it) + ' × ' + qtyStr(it, it.qty)).join('; ')]));
+  const sum = [[L('Показатель', 'Koʻrsatkich'), L('Заказов', 'Buyurtmalar'), L('Сумма, сум', 'Summa, soʻm')],
+    [L('Период: ', 'Davr: ') + ruDay(r.from) + ' — ' + ruDay(r.to) + (scope === 'all' ? L(' (все доставщики)', ' (barcha yetkazuvchilar)') : L(' (мои)', ' (meniki)')), '', ''],
+    [L('Всего', 'Jami'), r.tot.n, r.tot.sum], [L('Скидки', 'Chegirmalar'), '', r.tot.disc], [L('Продаж отменено', 'Bekor qilingan sotuvlar'), r.tot.cx, '']];
+  ['cash', 'card', 'bank', 'credit'].forEach(k => sum.push([L('Оплата: ', 'Toʻlov: ') + payX(k), r.pm[k].n, r.pm[k].sum]));
+  sum.push([L('Заказы с доставкой', 'Yetkazib berish buyurtmalari'), r.ch.o.n, r.ch.o.sum], [L('Продажи на месте', 'Joyidagi sotuvlar'), r.ch.f.n, r.ch.f.sum]);
+  if (scope === 'all') r.cr.forEach(c => sum.push([L('Доставщик: ', 'Yetkazuvchi: ') + (c.name || L('без доставщика', 'yetkazuvchisiz')), c.n, c.sum]));
+  return [
+    { name: L('Доставки', 'Yetkazishlar'), w: [11, 17, 22, 17, 34, 18, 22, 14, 14, 13, 18, 60], money: [8, 9], rows },
+    { name: L('Итоги', 'Natijalar'), w: [52, 12, 16], money: [2], rows: sum }
+  ];
+}
+
 /* Продажи за период для владельца: по товарам, по категориям, по клиентам. days — дни периода, map — «rp:<день>» → запись.
    Заказов по товару и по категории считаются только за дни с полем v (с запуска этого раздела), за прежние дни остаются штуки и суммы (partial).
    Категория продажи — та, что была у товара в день продажи (поле c записи); у записей без неё берётся нынешний каталог.
@@ -2124,6 +2194,69 @@ export class Shop {
     const rep = reportBuild({ days, today, rp, rp0: await this.st.get('rp0'), prod: await this.getProd(), stk: await this.getStk() });
     rep.comm = await this.commSummary();
     return rep;
+  }
+  /* ---------- итоги доставки: журнал по дням (описание у dlvBuild) ---------- */
+  async ensureDlv() {
+    if (await this.st.get('dlx') !== undefined) return;
+    const orders = (await this.getOrders((await this.st.get('hist')) || [])).filter(o => dlOk(o) && (o.status === 'done' || (o.status === 'cancelled' && o.fs && o.vd)));
+    const byDay = new Map();
+    let first = null;
+    for (const o of orders) {
+      const x = o.status !== 'done', t = x ? (o.vd.da || o.createdAt) : (o.statusAt || o.createdAt), d = dayOf(t);
+      let a = byDay.get(d);
+      if (!a) { a = []; byDay.set(d, a); }
+      if (a.length < DL_CAP) a.push(dlRec(o, t, x));
+      if (!first || d < first) first = d;
+    }
+    const days = [...byDay.keys()].sort().slice(-RP_KEEP);
+    const upd = { dlx: days, dl0: first || dayOf(new Date().toISOString()) };
+    days.forEach(d => { upd['dl:' + d] = byDay.get(d).sort((a, b) => String(a.t).localeCompare(String(b.t))); });
+    await this.st.put(upd);
+  }
+  /* Добавляет день в список дней журнала; дни старше RP_KEEP удаляются. Сам put делает вызывающий. */
+  async dlIdx(upd, day) {
+    const idx = (upd.dlx || (await this.st.get('dlx')) || []).slice();
+    if (idx.includes(day)) return;
+    idx.push(day); idx.sort();
+    const drop = idx.splice(0, Math.max(0, idx.length - RP_KEEP));
+    if (drop.length) await this.st.delete(drop.map(d => 'dl:' + d));
+    upd.dlx = idx;
+  }
+  /* Выданный заказ попадает в журнал своего дня. Повторно тот же заказ не пишется; больше DL_CAP записей в день не хранится (защита от лимита ключа). */
+  async dlAdd(upd, o) {
+    if (!dlOk(o)) return;
+    const day = dayOf(o.statusAt), key = 'dl:' + day;
+    const cur = key in upd ? upd[key] : await this.st.get(key), list = Array.isArray(cur) ? cur : [];
+    if (list.some(x => x.id === o.id) || list.length >= DL_CAP) return;
+    upd[key] = list.concat([dlRec(o)]);
+    await this.dlIdx(upd, day);
+  }
+  /* Продажу отменили (op = void: запись остаётся с пометкой x) или стёрли (op = del: запись убирается). */
+  async dlMark(upd, day, id, op) {
+    const key = 'dl:' + day, cur = key in upd ? upd[key] : await this.st.get(key);
+    if (!Array.isArray(cur) || !cur.some(x => x.id === id)) return;
+    upd[key] = op === 'del' ? cur.filter(x => x.id !== id) : cur.map(x => x.id === id ? Object.assign({}, x, { x: 1 }) : x);
+  }
+  /* Итоги за days дней (1, 7, 30 или 365). cid — только этого доставщика, пусто — все. Для строк списка подкладывает товары, телефон и адрес из заказа. */
+  async dlvStats(cid, days, lim, cap) {
+    await this.ensureDlv();
+    days = DL_RANGES.includes(days) ? days : 7;
+    const max = cap || DL_LIM_MAX;
+    lim = Number.isInteger(lim) ? Math.max(DL_LIM, Math.min(max, lim)) : DL_LIM;
+    const today = dayOf(new Date().toISOString());
+    const idx = ((await this.st.get('dlx')) || []).filter(d => d >= addDays(today, -(2 * days - 1)));
+    const map = await this.getMany(idx.map(d => 'dl:' + d));
+    const recs = [];
+    idx.forEach(d => { const a = map.get('dl:' + d); if (Array.isArray(a)) a.forEach(x => recs.push(Object.assign({ day: d }, x))); });
+    const r = dlvBuild({ days, today, recs, since: (await this.st.get('dl0')) || today, cid: cid || '', lim });
+    const om = new Map((await this.getOrders(r.list.map(x => x.id))).map(o => [o.id, o]));
+    r.list.forEach(x => {
+      const o = om.get(x.id);
+      if (!o) return;
+      x.ph = cleanStr(o.phone || '', 25); x.ad = cleanStr(o.address || '', 200);
+      x.it = (o.items || []).slice(0, 100).map(it => ({ id: it.id, name: it.name, uz: it.uz || '', amount: it.amount, unit: it.unit, price: it.price, qty: it.qty, bp: it.bp, box: it.box, blk: it.blk }));
+    });
+    return r;
   }
   /* Процент комиссии площадки: у первого дистрибьютора по умолчанию 0, у остальных его ставит площадка при создании. */
   async getPct() { const p = await this.st.get('cpct'); return typeof p === 'number' && p >= 0 && p <= COMM_MAX ? p : 0; }
@@ -2451,6 +2584,15 @@ export class Shop {
       const r = await this.report(Number(b && b.days));
       return { name: 'report-' + day + '.xlsx', bytes: xlsxBuild(reportSheets(r, lang)), mime: XLSX_MIME, n: r.tot.n,
         caption: uz ? 'Hisobot, ' + r.days + ' kun: buyurtmalar ' + r.tot.n + ', summa ' + num(r.tot.sum) + ' soʻm. Excelda oching.' : 'Отчёт за ' + r.days + ' дн.: заказов ' + r.tot.n + ', сумма ' + num(r.tot.sum) + ' сум. Откройте в Excel.' };
+    }
+    if (kind === 'dlv') {
+      // итоги доставки: scope all — все доставщики, mine — только заказы, которые довёз сам продавец как доставщик
+      const all = b && b.scope === 'all', me = all ? null : (await this.crList()).find(c => c.uid === b.uid);
+      if (!all && !me) return { err: 'empty' };
+      const r = await this.dlvStats(all ? '' : me.id, Number(b && b.days), DL_XLS_MAX, DL_XLS_MAX);
+      if (!r.list.length) return { err: 'empty' };
+      return { name: 'dostavka-' + day + '.xlsx', bytes: xlsxBuild(dlvSheets(r, lang, all ? 'all' : 'mine')), mime: XLSX_MIME, n: r.list.length,
+        caption: uz ? 'Yetkazish natijalari, ' + r.days + ' kun: buyurtmalar ' + r.tot.n + ', summa ' + num(r.tot.sum) + ' soʻm. Excelda oching.' : 'Итоги доставки за ' + r.days + ' дн.: заказов ' + r.tot.n + ', сумма ' + num(r.tot.sum) + ' сум. Откройте в Excel.' };
     }
     if (kind === 'debts') {
       // f: all — все записи, over — просроченные, fl — спорные
@@ -3045,6 +3187,11 @@ export class Shop {
       }
       if (path === '/api/admin/couriers' || path.startsWith('/api/admin/couriers/')) return await this.adminCouriers(request, path, method, uid, u);
       if (path === '/api/admin/calls' && method === 'GET') return json(await this.callsAdmin());
+      // итоги доставки всех доставщиков
+      if (path === '/api/admin/dlv-stats' && method === 'GET') {
+        const q = new URL(request.url).searchParams;
+        return json({ stats: await this.dlvStats('', Number(q.get('days')), Number(q.get('lim'))) });
+      }
       if (path === '/api/admin/debts' && method === 'GET') return json(await this.debtList());
       if (path === '/api/admin/debts/morning' && method === 'POST') {
         const r = await this.readBody(request, 500);
@@ -3097,7 +3244,7 @@ export class Shop {
         if (this.exporting) return json({ error: 'busy' }, 429);
         this.exporting = true;
         try {
-          const f = await this.makeExport(String(r.body.kind || ''), r.body);
+          const f = await this.makeExport(String(r.body.kind || ''), Object.assign({}, r.body, { uid }));
           if (f.err) return json({ error: f.err }, f.err === 'empty' ? 404 : 400);
           // файл уходит в личный чат продавца с ботом (номер чата совпадает с номером пользователя)
           const sent = await this.tgDoc(uid, f.name, f.bytes, f.mime, f.caption);
@@ -3883,6 +4030,7 @@ export class Shop {
   async changeStatus(id, to, pay, cour, by, assign, viaBuyer) {
     await this.ensureClients();
     await this.ensureReports();
+    await this.ensureDlv();
     const o = await this.st.get('o:' + id);
     if (!o) return { err: 'not_found' };
     if (o.status === to) return { order: o, same: true };
@@ -3944,6 +4092,7 @@ export class Shop {
       // оплата: как заплатил магазин; выдача в долг (и часть, оплаченная сразу) попадает в журнал расчётов
       if (to === 'done') {
         o.pay = payRec;
+        await this.dlAdd(upd, o);   // журнал «Итогов» доставки: в том же put, что и сам заказ
         const total = Number(o.total) || 0;
         if (!prepaid && payRec.m === 'credit' && o.uid && total > 0) {
           const lr = await this.lgCredit(o, payRec, by, cour);
@@ -4266,6 +4415,7 @@ export class Shop {
     opts = opts || {};
     await this.ensureClients();
     await this.ensureReports();
+    await this.ensureDlv();
     const o = await this.st.get('o:' + id);
     if (!o || typeof o !== 'object') return { err: 'not_found' };
     if (!o.fs) return { err: 'not_field', order: o };
@@ -4410,6 +4560,9 @@ export class Shop {
         if (adds.length) Object.assign(upd, await this.crAdd(c, adds));
       }
     }
+
+    // --- журнал «Итогов» доставки: отменённая продажа остаётся с пометкой, стёртая убирается (день — тот, в котором продажа была записана)
+    await this.dlMark(upd, voided ? dayOf(o.vd.da || o.createdAt) : dayOf(o.statusAt), o.id, erase ? 'del' : 'void');
 
     // --- сам заказ
     const extra = (o.msgs || []).concat(o.cm || []);
@@ -4617,6 +4770,11 @@ export class Shop {
     const uid = u.id;
     if (path === '/api/courier/orders' && method === 'GET') return json(await this.courierOrders(cour));
     if (path === '/api/courier/cash' && method === 'GET') return json(await this.courierCash(cour));
+    // итоги: только заказы этого доставщика
+    if (path === '/api/courier/stats' && method === 'GET') {
+      const q = new URL(request.url).searchParams;
+      return json({ stats: await this.dlvStats(cour.id, Number(q.get('days')), Number(q.get('lim'))) });
+    }
     // ответ доставщика в приложении на «Продавец записал сдачу»: то же, что кнопки в Telegram
     if (path === '/api/courier/confirm' && method === 'POST') {
       const r = await this.readBody(request, 500);

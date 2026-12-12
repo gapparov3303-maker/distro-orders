@@ -9,6 +9,24 @@ const click = (page, sel) => page.locator(sel).first().click();
 const scrollTo = (page, sel, off) => page.locator(sel).first().evaluate((e, o) => window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - o), off == null ? 64 : off);
 const wait = (page, ms) => page.waitForTimeout(ms || 400);
 const CR_ORD = { '/api/courier/orders': () => ({ orders: COURIER_ORDERS, soon: 0, cash: 640000, lim: 2000000, nvn: 0, late: 0, dl: 1, ask: 0 }) };
+const CR_STATS = (() => {
+  const sums = [610000, 940000, 520000, 1180000, 760000, 1420000, 1050000], ns = [2, 2, 1, 2, 2, 3, 2];
+  const row = (id, h, m, d, nm, crn, pm, a, extra) => Object.assign({ id, t: created(h, m, d), nm, cr: 'k1', crn, pm, a }, extra || {});
+  return {
+    days: 7, from: dayStr(-6), to: dayStr(0), since: dayStr(-60), thin: false,
+    tot: { n: 14, sum: 6480000, disc: 120000, cx: 1, avg: 462857 }, prev: { n: 11, sum: 5780000 },
+    series: sums.map((sum, i) => ({ d: dayStr(i - 6), n: ns[i], sum })),
+    pm: { cash: { n: 8, sum: 3900000 }, card: { n: 2, sum: 1100000 }, bank: { n: 1, sum: 580000 }, credit: { n: 3, sum: 900000 } },
+    ch: { o: { n: 10, sum: 4830000 }, f: { n: 4, sum: 1650000 } },
+    cr: [{ id: 'k1', name: 'Рустам', n: 14, sum: 6480000 }],
+    list: [
+      row('N-4793', 10, 40, 0, 'Шахло', 'Рустам', 'cash', 912000, { ph: '+998 90 123 45 03', ad: 'ул. Мирзо Улугбека, 5', it: [D.it('p5', 'Говядина тушёная', 'Dudlangan mol goʻshti', 24, 38000, 325, 'g')] }),
+      row('Z-QK3M8', 9, 15, 0, 'Малика', 'Рустам', 'credit', 388000, { f: 1 }),
+      row('N-4760', 13, 20, -1, 'Бахтиёр', 'Рустам', 'bank', 572000)
+    ],
+    more: true, found: 14
+  };
+})();
 const baseApi = role => (req, u) => {
   const q = (u.searchParams.get('q') || '').toLowerCase(), qd = q.replace(/\D/g, '');
   const rows = BASE_ITEMS.filter(b => !q || b.name.toLowerCase().includes(q) || D.toUz(b.name).toLowerCase().includes(q) || (qd.length >= 3 && [b.phone].concat(b.ph || []).some(x => x.replace(/\D/g, '').includes(qd))));
@@ -71,12 +89,12 @@ const SHOTS = [
   } },
 
   // доставщик
-  { name: 'cr-today', role: 'courier', url: U + 'courier', data: CR_ORD, prep: async (page) => { await scrollTo(page, '.dsub', 62); } },
-  { name: 'cr-debts', role: 'courier', url: U + 'courier', data: Object.assign({ '/api/courier/debts': () => ({ debtors: DEBTORS, total: 4580000, overdue: 2750000, n: 3, late: 2, fl: 0 }) }, CR_ORD), prep: async (page) => {
-    await page.evaluate(() => courierOpen('debts')); await wait(page, 700);
+  { name: 'cr-today', role: 'courier', url: U + 'courier', data: CR_ORD },
+  { name: 'cr-money', role: 'courier', url: U + 'courier', data: Object.assign({ '/api/courier/cash': () => COURIER_CASH, '/api/courier/debts': () => ({ debtors: DEBTORS, total: 4580000, overdue: 2750000, n: 3, late: 2, fl: 0 }) }, CR_ORD), prep: async (page) => {
+    await page.evaluate(() => courierOpen('money')); await wait(page, 700);
   } },
-  { name: 'cr-cash', role: 'courier', url: U + 'courier', data: Object.assign({ '/api/courier/cash': () => COURIER_CASH }, CR_ORD), prep: async (page) => {
-    await page.evaluate(() => courierOpen('cash')); await wait(page, 700);
+  { name: 'cr-stats', role: 'courier', url: U + 'courier', data: Object.assign({ '/api/courier/stats': () => ({ stats: CR_STATS }) }, CR_ORD), prep: async (page) => {
+    await page.evaluate(() => courierOpen('stats')); await wait(page, 700);
   } },
 
   // агент
