@@ -2526,7 +2526,9 @@ function orderCard(o,m){
   const shipBtn=m==='seller'&&o.wh&&!o.ship&&NEXT_LIVE.includes(o.status)?'<button type="button" class="btn sm" data-act="shipopen" data-id="'+esc(o.id)+'">'+L('Разрешить отправку','Joʻnatishga ruxsat')+'</button>':'';
   const unshipBtn=m==='seller'&&o.ship&&!o.sent&&!(o.pay&&o.pay.m==='credit')&&NEXT_LIVE.includes(o.status)?'<button type="button" class="btn ghost sm" data-act="unship" data-id="'+esc(o.id)+'">'+L('Снять разрешение','Ruxsatni qaytarish')+'</button>':'';
   const gotBtn=m==='mine'&&(o.sent||farSent(o))&&!o.got&&NEXT_LIVE.includes(o.status)?'<button type="button" class="btn sm" data-act="got" data-id="'+esc(o.id)+'"'+dd+'>'+L('Получил','Oldim')+'</button>':'';
-  const acts=m==='seller'?(shipOpen?payBlockHTML(o):sellerActs(o)+shipBtn+unshipBtn):m==='courier'?courierActs(o):gotBtn+rep+(o.status==='new'||o.far&&!o.pay&&o.status==='accepted'?'<button type="button" class="btn ghost sm" data-act="mycancel" data-id="'+esc(o.id)+'"'+dd+'>'+(S.cc===key?L('Точно отменить?','Aniq bekor qilinsinmi?'):L('Отменить заказ','Buyurtmani bekor qilish'))+'</button>':'');
+  // значок корзины у обычного заказа (владелец): не показываем, пока у этого заказа открыта своя панель (оплата, выбор доставщика, отправка)
+  const erBtn=m==='seller'&&!o.fs&&!shipOpen&&!((S.pay&&S.pay.key===key)||(S.cp&&S.cp.key===key)||(S.farp&&S.farp.key===key))?svBtn(o,'admin'):'';
+  const acts=m==='seller'?(shipOpen?payBlockHTML(o):sellerActs(o)+shipBtn+unshipBtn+erBtn):m==='courier'?courierActs(o):gotBtn+rep+(o.status==='new'||o.far&&!o.pay&&o.status==='accepted'?'<button type="button" class="btn ghost sm" data-act="mycancel" data-id="'+esc(o.id)+'"'+dd+'>'+(S.cc===key?L('Точно отменить?','Aniq bekor qilinsinmi?'):L('Отменить заказ','Buyurtmani bekor qilish'))+'</button>':'');
   // картинки товаров есть только у открытого сейчас дистрибьютора
   const del=o.mode==='delivery';
   const nItems=(o.items||[]).length,fold=nItems>=4,open=fold&&!!S.ox[key];
@@ -3448,29 +3450,43 @@ async function crHandAns(n,ok){
    или «В корзину» (только владелец: заказ и все его следы исчезают, копия остаётся в корзине). Если деньги уже ушли дальше (наличные сданы, долг оплачен, безнал сверен),
    сервер отвечает цифрами и шторка просит подтвердить ещё раз. S.sv: via — откуда (courier|admin), mode — cancel|erase, only — заказ уже отменён, можно только стереть. */
 const svCanErase=()=>isOwner()&&S.admin;
+/* «В корзину» для обычного заказа (не продажи на месте): только владелец, любой статус. Не уходят в корзину заказы Базара, склада Sarbon и дальней доставки: у них оплата и отправка идут отдельно. */
+const svPlainOk=o=>!o.fs&&!o.far&&!o.ship&&!o.sent&&!noWhen(o);
 function svBtn(o,via){
   const b=(label)=>trashBtn('svopen',o.id,label,' data-via="'+via+'"');
-  if(!o.fs)return '';
+  if(!o.fs)return via==='admin'&&svCanErase()&&svPlainOk(o)?b(L('В корзину','Oʻchirilganlarga')):'';
   if(o.status==='done'&&(via==='admin'||o.mine))return b(L('Удалить продажу','Sotuvni oʻchirish'));
   if(o.status==='cancelled'&&o.vd&&svCanErase())return b(L('В корзину','Oʻchirilganlarga'));
   return '';
 }
 function svOpen(id,via){
   const o=(via==='courier'?S.cr.orders:S.allOrders).find(x=>x.id===id);
-  if(!o||!o.fs)return;
+  if(!o)return;
+  if(!o.fs){
+    if(via==='courier'||!svCanErase()||!svPlainOk(o))return;
+    S.sv={id,via:'admin',name:o.org||o.name||'',total:Number(o.total)||0,mode:'erase',only:true,plain:true,st:o.status,work:NEXT_LIVE.includes(o.status),why:'',warn:null,busy:false,err:''};
+    paintSv();
+    return;
+  }
   const only=o.status==='cancelled';
   S.sv={id,via:via==='courier'?'courier':'admin',name:o.org||o.name||'',total:Number(o.total)||0,mode:only?'erase':'cancel',only,why:'',warn:null,busy:false,err:''};
   paintSv();
 }
+/* что произойдёт с обычным заказом: в работе сначала отмена, у отменённого и выданного только стирание */
+function svPlainNote(v){
+  if(v.work)return L('Заказ ещё в работе. Сначала он будет отменён: покупатель получит сообщение «Заказ отменён», а товар вернётся в продажу. Потом заказ уйдёт в корзину и пропадёт из списка. Копия останется в «Корзине», вернуть заказ нельзя.','Buyurtma hali ishda. Avval u bekor qilinadi: xaridor «Buyurtma bekor qilindi» degan xabar oladi, tovar esa sotuvga qaytadi. Keyin buyurtma oʻchirilganlarga oʻtadi va roʻyxatdan yoʻqoladi. Nusxasi «Oʻchirilganlar»da qoladi, buyurtmani qaytarib boʻlmaydi.');
+  if(v.st==='cancelled')return L('Заказ уже отменён. Он уйдёт в корзину и пропадёт из списка. Копия останется в «Корзине», вернуть заказ нельзя.','Buyurtma allaqachon bekor qilingan. U oʻchirilganlarga oʻtadi va roʻyxatdan yoʻqoladi. Nusxasi «Oʻchirilganlar»da qoladi, buyurtmani qaytarib boʻlmaydi.');
+  return L('Заказ уйдёт в корзину: из заказов, долгов, кассы доставщика, склада, комиссии, отчётов и итогов доставки он пропадёт, как будто его не было. Покупателю сообщение не придёт. Копия останется в «Корзине», вернуть заказ нельзя.','Buyurtma oʻchirilganlarga oʻtadi: buyurtmalar, qarzlar, yetkazuvchi kassasi, ombor, komissiya, hisobotlar va yetkazib berish natijalaridan u hech boʻlmagandek yoʻqoladi. Xaridorga xabar bormaydi. Nusxasi «Oʻchirilganlar»da qoladi, buyurtmani qaytarib boʻlmaydi.');
+}
 function svClose(){if(S.sv&&S.sv.busy)return;S.sv=null;paintSv()}
 const svSign=v=>(v<0?'−':'')+money(Math.abs(v));
-function svWarnHTML(w){
+function svWarnHTML(w,plain){
   const li=[];
   if(w.hand)li.push(L('Сдача продавцу на '+money(w.hand.a)+' тоже будет стёрта: запись исчезнет и у продавца. Деньги, которые остались у продавца, нигде записаны не будут.','Sotuvchiga '+money(w.hand.a)+' topshirish ham oʻchiriladi: yozuv sotuvchida ham yoʻqoladi. Sotuvchida qolgan pul hech qayerda qayd etilmaydi.'));
   if(w.cash)li.push(L('Наличные уже сданы продавцу: у доставщика на руках '+money(w.cash.have)+', а за эту продажу в кассе записано '+money(w.cash.a)+'. В кассе станет '+svSign(w.cash.after)+'. Эти деньги нужно вернуть покупателю самим.','Naqd pul allaqachon sotuvchiga topshirilgan: yetkazuvchining qoʻlida '+money(w.cash.have)+', bu sotuv uchun kassada '+money(w.cash.a)+' yozilgan. Kassada '+svSign(w.cash.after)+' boʻladi. Bu pulni xaridorga oʻzingiz qaytarishingiz kerak.'));
   if(w.bal)li.push(L('Покупатель уже оплатил этот долг. После отмены у него будет переплата '+money(-w.bal.after)+'. Эти деньги нужно вернуть ему самим или зачесть в следующий заказ.','Xaridor bu qarzni allaqachon toʻlagan. Bekor qilingach uning ortiqcha toʻlovi '+money(-w.bal.after)+' boʻladi. Bu pulni unga oʻzingiz qaytarishingiz yoki keyingi buyurtmaga hisoblashingiz kerak.'));
   if(w.bank)li.push(L('Оплата картой или переводом ('+money(w.bank.a)+') уже сверена продавцом, деньги у него. Вернуть их покупателю нужно самим.','Karta yoki oʻtkazma toʻlovi ('+money(w.bank.a)+') sotuvchi tomonidan allaqachon tekshirilgan, pul uning qoʻlida. Uni xaridorga oʻzingiz qaytarishingiz kerak.'));
-  return '<b>'+L('Деньги по этой продаже уже ушли дальше:','Bu sotuvning pullari allaqachon boshqa joyga ketgan:')+'</b><ul class="svw">'+li.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+  return '<b>'+(plain?L('Деньги по этому заказу уже ушли дальше:','Bu buyurtmaning pullari allaqachon boshqa joyga ketgan:'):L('Деньги по этой продаже уже ушли дальше:','Bu sotuvning pullari allaqachon boshqa joyga ketgan:'))+'</b><ul class="svw">'+li.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
 }
 function paintSv(){
   let el=document.getElementById('svsheet');
@@ -3481,9 +3497,10 @@ function paintSv(){
   const erase=v.mode==='erase',dis=v.busy?' disabled':'';
   const opt=(m,t,d)=>'<button type="button" class="sv-opt" data-act="svmode" data-m="'+m+'" aria-pressed="'+(v.mode===m)+'"'+dis+'><b>'+t+'</b><small>'+d+'</small></button>';
   let b='<div class="rsum"><b>'+esc(v.id)+(v.name?' · '+esc(v.name):'')+'</b><small>'+money(v.total)+'</small></div>';
-  if(v.warn)b+='<div class="note warnnote">'+svWarnHTML(v.warn)+'</div>';
+  if(v.warn)b+='<div class="note warnnote">'+svWarnHTML(v.warn,v.plain)+'</div>';
   else{
-    if(v.only)b+='<div class="note">'+L('Эта продажа уже отменена. Она уйдёт в корзину: из заказов, кассы, склада и отчётов пропадёт, как будто продажи не было. Копия останется в корзине, вернуть продажу нельзя.','Bu sotuv allaqachon bekor qilingan. U oʻchirilganlarga oʻtadi: buyurtmalar, kassa, ombor va hisobotlardan yoʻqoladi, sotuv boʻlmagandek. Nusxasi oʻchirilganlarda qoladi, sotuvni qaytarib boʻlmaydi.')+'</div>';
+    if(v.plain)b+='<div class="note">'+svPlainNote(v)+'</div>';
+    else if(v.only)b+='<div class="note">'+L('Эта продажа уже отменена. Она уйдёт в корзину: из заказов, кассы, склада и отчётов пропадёт, как будто продажи не было. Копия останется в корзине, вернуть продажу нельзя.','Bu sotuv allaqachon bekor qilingan. U oʻchirilganlarga oʻtadi: buyurtmalar, kassa, ombor va hisobotlardan yoʻqoladi, sotuv boʻlmagandek. Nusxasi oʻchirilganlarda qoladi, sotuvni qaytarib boʻlmaydi.')+'</div>';
     else{
       b+=opt('cancel',L('Отменить продажу','Sotuvni bekor qilish'),L('Заказ останется в истории серым: кто и когда отменил. Долг, касса, склад и комиссия откатятся. Покупателю придёт сообщение.','Buyurtma tarixda kulrang boʻlib qoladi: kim va qachon bekor qilgani koʻrinadi. Qarz, kassa, ombor va komissiya qaytariladi. Xaridorga xabar boradi.'));
       if(svCanErase())b+=opt('erase',L('В корзину','Oʻchirilganlarga'),L('Продажа пропадёт из заказов, кассы, склада и отчётов, как будто её не было. Копия останется в корзине, вернуть продажу нельзя. Покупателю ничего не придёт.','Sotuv buyurtmalar, kassa, ombor va hisobotlardan yoʻqoladi, boʻlmagandek. Nusxasi oʻchirilganlarda qoladi, sotuvni qaytarib boʻlmaydi. Xaridorga hech narsa bormaydi.'));
@@ -3492,8 +3509,8 @@ function paintSv(){
   }
   if(v.err)b+='<div class="err" style="margin-top:8px">'+esc(v.err)+'</div>';
   const lab=v.warn?(erase?L('Всё равно в корзину','Baribir oʻchirilganlarga'):L('Всё равно отменить','Baribir bekor qilish')):(erase?L('В корзину','Oʻchirilganlarga'):L('Отменить продажу','Sotuvni bekor qilish'));
-  el.innerHTML='<div class="fs-bg" data-act="svx"></div><div class="fs" role="dialog" aria-modal="true" aria-label="'+esc(L('Удалить продажу','Sotuvni oʻchirish'))+'"><div class="fs-grab"></div>'
-    +'<div class="fs-head"><h2>'+L('Удалить продажу','Sotuvni oʻchirish')+'</h2><button type="button" class="lnk" data-act="svx">'+L('Закрыть','Yopish')+'</button></div>'
+  el.innerHTML='<div class="fs-bg" data-act="svx"></div><div class="fs" role="dialog" aria-modal="true" aria-label="'+esc(v.plain?L('Удалить заказ','Buyurtmani oʻchirish'):L('Удалить продажу','Sotuvni oʻchirish'))+'"><div class="fs-grab"></div>'
+    +'<div class="fs-head"><h2>'+(v.plain?L('Удалить заказ','Buyurtmani oʻchirish'):L('Удалить продажу','Sotuvni oʻchirish'))+'</h2><button type="button" class="lnk" data-act="svx">'+L('Закрыть','Yopish')+'</button></div>'
     +'<div class="fs-body">'+b+'</div>'
     +'<div class="fs-foot"><button type="button" class="btn sv-go" data-act="svgo"'+dis+'>'+lab+'</button>'+(v.warn?'<button type="button" class="btn ghost" style="margin-top:8px" data-act="svback"'+dis+'>'+L('Назад','Orqaga')+'</button>':'')+'</div></div>';
 }
@@ -3501,7 +3518,10 @@ const SV_ERR=()=>({
   not_today:L('Доставщик может отменить только сегодняшнюю продажу. Попросите продавца.','Yetkazuvchi faqat bugungi sotuvni bekor qila oladi. Sotuvchidan soʻrang.'),
   forbidden:L('Нет прав на это действие','Bu amal uchun ruxsat yoʻq'),not_yours:L('Это не ваша продажа','Bu sizning sotuvingiz emas'),
   archived:L('Запись о долге по этой продаже слишком старая и свёрнута в архив журнала. Исправьте долг оплатой.','Bu sotuv boʻyicha qarz yozuvi juda eski va arxivga jamlangan. Qarzni toʻlov bilan tuzating.'),
-  bad_state:L('Продажа уже в другом состоянии. Список обновлён.','Sotuv boshqa holatda. Roʻyxat yangilandi.'),not_field:L('Это не «Продажа на месте»','Bu «Joyida sotuv» emas')
+  bad_state:L('Продажа уже в другом состоянии. Список обновлён.','Sotuv boshqa holatda. Roʻyxat yangilandi.'),not_field:L('Это не «Продажа на месте»','Bu «Joyida sotuv» emas'),
+  special:L('Заказы Базара, склада Sarbon и дальней доставки в корзину не уходят: оплата и отправка у них идут отдельно. Пока заказ не отправлен, его можно отменить.','Bozor, Sarbon ombori va uzoq yetkazib berish buyurtmalari oʻchirilganlarga oʻtmaydi: ularning toʻlovi va joʻnatilishi alohida. Buyurtma joʻnatilmaguncha uni bekor qilish mumkin.'),
+  old_cash:L('Касса доставщика по этому заказу слишком старая: записи свёрнуты, и уже не понять, попали ли деньги в кассу. Такой заказ в корзину не уйдёт.','Bu buyurtma boʻyicha yetkazuvchi kassasi juda eski: yozuvlar jamlangan, pul kassaga tushganini endi bilib boʻlmaydi. Bunday buyurtma oʻchirilganlarga oʻtmaydi.'),
+  trash_full:L('Корзина полна. Очистите её: раздел «Корзина».','Oʻchirilganlar toʻla. Uni tozalang: «Oʻchirilganlar» boʻlimi.')
 });
 async function svGo(){
   const v=S.sv;
@@ -3515,7 +3535,7 @@ async function svGo(){
   if(r.ok&&r.data&&r.data.ok){
     const erased=!!r.data.erased,via=v.via,id=v.id;
     S.sv=null;paintSv();
-    toast(erased?L('Продажа в корзине','Sotuv oʻchirilganlarda'):L('Продажа отменена','Sotuv bekor qilindi'));
+    toast(erased?(v.plain?L('Заказ в корзине','Buyurtma oʻchirilganlarda'):L('Продажа в корзине','Sotuv oʻchirilganlarda')):L('Продажа отменена','Sotuv bekor qilindi'));
     if(via==='courier')await loadCourier();
     else{
       if(erased){S.allOrders=S.allOrders.filter(x=>x.id!==id);renderNav();if(S.view==='seller'&&S.sellerTab==='orders')paintSeller()}
@@ -3526,7 +3546,7 @@ async function svGo(){
   }
   const er=r.data&&r.data.error;
   if(er==='need_ack'&&r.data.warn){v.warn=r.data.warn;paintSv();return}
-  if(er==='not_found'){S.sv=null;paintSv();toast(L('Продажа не найдена: возможно, её уже стёрли','Sotuv topilmadi: ehtimol, uni allaqachon oʻchirishgan'));if(v.via==='courier')loadCourier();else loadAdmin();return}
+  if(er==='not_found'){S.sv=null;paintSv();toast(v.plain?L('Заказ не найден: возможно, его уже стёрли','Buyurtma topilmadi: ehtimol, uni allaqachon oʻchirishgan'):L('Продажа не найдена: возможно, её уже стёрли','Sotuv topilmadi: ehtimol, uni allaqachon oʻchirishgan'));if(v.via==='courier')loadCourier();else loadAdmin();return}
   if(er==='bad_state'){S.sv=null;paintSv();toast(SV_ERR().bad_state);if(v.via==='courier')loadCourier();else loadAdmin();return}
   v.err=SV_ERR()[er]||L('Не получилось. Проверьте соединение и попробуйте ещё раз.','Boʻlmadi. Ulanishni tekshirib, qayta urining.');
   paintSv();
@@ -4558,6 +4578,11 @@ function trSaleHTML(e){
     return '<div>'+esc(cur==='uz'?it.uz||it.name:it.name)+(Number(it.amount)>0?', '+amountStr(it.amount)+' '+(UNITS[it.unit]||UNITS.g)[cur]:'')+'<small>'+esc(q)+' × '+num(pr)+'</small></div>'}).join('')+'</div>';
   h+=ln(L('Итого','Jami'),money(o.total));
   if(o.status==='cancelled'&&o.vd)h+=ln(L('Перед этим была отменена','Avval bekor qilingan'),(o.vd.bn||'')+' · '+jrDate(o.vd.at)+(o.vd.why?' · '+o.vd.why:''));
+  if(e.k==='order'){
+    const stn={new:L('новый','yangi'),accepted:L('принят в работу','ishga qabul qilingan'),ready:L('готов','tayyor'),done:L('выдан','topshirilgan'),cancelled:L('отменён','bekor qilingan')};
+    h+=ln(L('Как получить','Qanday olinadi'),o.mode==='delivery'?L('доставка','yetkazib berish'):L('самовывоз','olib ketish'))+ln(L('Комментарий','Izoh'),o.comment)
+      +ln(L('Статус, когда убрали','Oʻchirilganda holati'),stn[o.was]||'');
+  }
   if(o.hand>0)h+=ln(L('Вместе с ней стёрта сдача продавцу','U bilan birga sotuvchiga topshirish ham oʻchirilgan'),money(o.hand));
   return h;
 }
@@ -4567,18 +4592,19 @@ function trCashHTML(e){
 }
 function trRowHTML(x){
   const on=S.tr.open===x.id,det=S.tr.det[x.id];
-  const t=x.k==='sale'?L('Продажа ','Sotuv ')+esc(x.ti):L('Записи кассы: ','Kassa yozuvlari: ')+esc(x.ti);
-  const sum=x.k==='sale'?money(x.a):L('Записей: ','Yozuvlar: ')+x.n;
+  const sl=x.k==='sale'||x.k==='order';
+  const t=x.k==='sale'?L('Продажа ','Sotuv ')+esc(x.ti):x.k==='order'?L('Заказ ','Buyurtma ')+esc(x.ti):L('Записи кассы: ','Kassa yozuvlari: ')+esc(x.ti);
+  const sum=sl?money(x.a):L('Записей: ','Yozuvlar: ')+x.n;
   let h='<button type="button" class="lrow" data-act="tropen" data-id="'+esc(x.id)+'" aria-expanded="'+on+'"><span class="lt"><b>'+t+'</b><small>'+esc(jrDate(new Date(x.t).toISOString()))+'</small></span><span class="lsum">'+sum+'</span><span class="lchev">'+ICO.chev+'</span></button>';
   if(on){
-    h+='<div class="trd">'+(!det?loadingHTML():'<div class="trl"><span>'+L('Убрал','Olib tashladi')+'</span><b>'+esc(det.bn||'')+' · '+esc(jrDate(det.t))+'</b></div>'+(det.k==='sale'?trSaleHTML(det):trCashHTML(det))
+    h+='<div class="trd">'+(!det?loadingHTML():'<div class="trl"><span>'+L('Убрал','Olib tashladi')+'</span><b>'+esc(det.bn||'')+' · '+esc(jrDate(det.t))+'</b></div>'+(det.k==='sale'||det.k==='order'?trSaleHTML(det):trCashHTML(det))
       +'<div class="pyrow" style="margin-top:8px">'+trashBtn('trdel',x.id,L('Удалить навсегда','Butunlay oʻchirish'),S.tr.busy?' disabled':'')+'</div>')+'</div>';
   }
   return h;
 }
 function trashHTML(){
   const t=S.tr,full=t.items.length>=t.max;
-  let h='<p class="lead">'+L('Сюда попадает то, что вы убрали: продажи («В корзину») и записи кассы доставщиков. Из заказов, кассы, склада, долгов и отчётов они уже пропали, здесь только копия. Вернуть нельзя: можно смотреть и очищать.','Bu yerga siz olib tashlagan narsalar tushadi: sotuvlar («Oʻchirilganlarga») va yetkazuvchilar kassasi yozuvlari. Buyurtmalar, kassa, ombor, qarzlar va hisobotlardan ular allaqachon yoʻqolgan, bu yerda faqat nusxasi turadi. Qaytarib boʻlmaydi: koʻrish va tozalash mumkin.')+'</p>';
+  let h='<p class="lead">'+L('Сюда попадает то, что вы убрали: заказы и продажи («В корзину») и записи кассы доставщиков. Из заказов, кассы, склада, долгов и отчётов они уже пропали, здесь только копия. Вернуть нельзя: можно смотреть и очищать.','Bu yerga siz olib tashlagan narsalar tushadi: buyurtmalar va sotuvlar («Oʻchirilganlarga») hamda yetkazuvchilar kassasi yozuvlari. Buyurtmalar, kassa, ombor, qarzlar va hisobotlardan ular allaqachon yoʻqolgan, bu yerda faqat nusxasi turadi. Qaytarib boʻlmaydi: koʻrish va tozalash mumkin.')+'</p>';
   if(!t.ok)return h+loadingHTML();
   if(!t.items.length)return h+'<div class="empty"><b>'+L('Корзина пуста','Oʻchirilganlar boʻsh')+'</b></div>';
   h+='<div class="note'+(full?' warnnote':'')+'">'+L('В корзине: ','Oʻchirilganlarda: ')+'<b>'+t.items.length+' '+L('из','/')+' '+t.max+'</b>'+(full?'. '+L('Корзина полна: пока её не очистите, новые продажи в неё не уйдут.','Toʻla: uni tozalamaguncha yangi sotuvlar unga tushmaydi.'):'')+'</div>';
