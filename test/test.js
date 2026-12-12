@@ -7319,7 +7319,7 @@ await t('«Товары»: открыть и закрыть категорию, 
   assert.equal(over(mkS('c1', { sellerTab: 'stock' })), null, 'на другой вкладке категория не мешает');
   assert.equal(over(mkS('c1', { view: 'shop' })), null, 'на другом экране тоже');
   assert.equal(over(mkS('c1'), { menu: true })(), 'menu', 'открытое меню закрывается раньше категории');
-  assert.ok(/function navSync\(\)\{\s*navSettle\(\);[\s\S]*navOver\(\)\|\|S\.nav\.length/.test(html), 'стрелка Telegram следит за navOver');
+  assert.ok(/function navSync\(\)\{\s*if\(S\.navBusy\|\|S\.navNo\)return;[^\n]*\n\s*navWatch\(\);\s*navSettle\(\);[\s\S]*navOver\(\)\|\|S\.nav\.length/.test(html), 'стрелка Telegram следит за navOver');
   // вход на вкладку «Товары» всегда с начала списка
   assert.ok(/function sellerOpen\(tab\)\{\s*S\.sellerTab=tab;[^\n]*S\.pcat='';/.test(html), 'нажали «Товары» в меню: открыт список категорий');
   assert.equal(html.split('\n').filter(l => /go\('seller'/.test(l) && !/^\s*\/\//.test(l)).length, 1, 'на панель продавца заходят только через sellerOpen (один вызов go, и он внутри)');
@@ -11828,15 +11828,17 @@ const navLab = (html, st = {}, o = {}) => {
   const bb = { shown: false, clicks: 0, show() { this.shown = true; }, hide() { this.shown = false; }, onClick(f) { this.clicks++; this.cb = f; } };
   const S = Object.assign({
     view: 'shops', did: '', nav: [], navDid: '', navNo: false, shopStep: 'list', shopsCat: '', shopsBz: '', sellerTab: 'orders', shopPlaced: null,
-    cr: { tab: 'today' }, own: { sec: 'x' }, cm: { nb: 0 }, fb: {}, rv: {}, hub: { shops: [{}, {}], me: null }, admin: true, courier: { id: 1 }, auth: true, cc: null, cp: null,
+    dbt: { open: null }, dv: { open: null, mode: '' }, pcat: '', ons: { open: false }, sv: null, pay: null,
+    cr: { tab: 'today', mt: 'cash', dbt: { open: null }, pay: null }, own: { sec: 'x' }, cm: { nb: 0 }, fb: {}, rv: {}, hub: { shops: [{}, {}], me: null }, admin: true, courier: { id: 1 }, auth: true, cc: null, cp: null,
     tg: o.noTg ? null : { BackButton: bb, isVersionAtLeast: () => o.tgOld ? false : true }
   }, st);
   const ui = { lb: false, sheet: false, pov: false, menu: false, cart: 1 }, log = [];
   const doc = {
+    documentElement: { scrollHeight: 5000 },
     getElementById: id => id === 'lb' && ui.lb ? {} : id === 'pov' && ui.pov ? { hidden: false } : null,
     querySelector: q => q === '.fs-bg' && ui.sheet ? { click() { ui.sheet = false; log.push('sheet-close'); } } : null
   };
-  const w = { scrollY: 0, scrollTo(x, y) { w.scrollY = y; } };
+  const w = { scrollY: 0, innerHeight: 700, scrollTo(x, y) { w.scrollY = y; } };
   const canList = () => o.single ? false : true;
   const closeViewer = () => { ui.lb = false; log.push('lb-close'); };
   const closePick = () => { ui.pov = false; log.push('pick-close'); };
@@ -11845,14 +11847,25 @@ const navLab = (html, st = {}, o = {}) => {
   const openShop = async d => { if (o.badShop === d) return false; S.did = d; return true; };
   const noop = () => {};
   let api;
-  const sellerOpen = tab => { S.sellerTab = tab; if (S.view !== 'seller') api.go('seller'); };
-  const courierOpen = tab => { S.cr.tab = tab; if (S.view !== 'courier') api.go('courier'); };
+  // вкладки как в настоящем приложении: смена вкладки закрывает открытые карточки
+  // o.paintSync: настоящие перерисовки зовут navSync прямо посреди открытия окна (в том числе во время возврата «Назад»)
+  const ps = () => { if (o.paintSync) api.navSync(); };
+  const sellerOpen = tab => { S.sellerTab = tab; S.pcat = ''; if (tab === 'debts') S.dbt.open = null; if (tab === 'dlv') S.dv.open = null; if (S.view !== 'seller') api.go('seller'); ps(); };
+  const courierOpen = tab => { if (tab === 'cash' || tab === 'debts') { S.cr.mt = tab; tab = 'money'; } S.cr.tab = tab; S.cr.dbt.open = null; if (S.view !== 'courier') api.go('courier'); ps(); };
   const ownOpen = sec => { S.own.sec = sec; if (S.view !== 'owner') api.go('owner'); };
-  const names = ['S', 'document', 'window', 'canList', 'commOwn', 'closeViewer', 'closePick', 'menuIsOpen', 'menuSet', 'openShop', 'render', 'cartCount', 'sellerOpen', 'courierOpen', 'ownOpen', 'isOwner', 'canBase', 'baseResetUI', 'setScrollLock',
-    'loadMine', 'loadMyDebt', 'loadCfg', 'loadAdmin', 'loadHub', 'loadCourier', 'loadOwner', 'loadBase', 'loadWh', 'loadAnalytics', 'loadComm', 'loadReview', 'L'];
-  const vals = [S, doc, w, canList, () => false, closeViewer, closePick, menuIsOpen, menuSet, openShop, () => log.push('render'), () => ui.cart, sellerOpen, courierOpen, ownOpen, () => true, () => true, noop, noop,
-    noop, noop, noop, noop, noop, noop, noop, noop, noop, noop, noop, noop, (a, b) => a];
-  api = new Function(...names, navSrc + '\n' + goSrc + '\nreturn {go,navBack,navSync,navHere,navPush,navQuiet,navSettle,navParent,navSnap,bkLink,navTg};')(...vals);
+  const DB = () => S.view === 'courier' ? S.cr.dbt : S.dbt;
+  const debtOpen = uid => { DB().open = uid; log.push('debtOpen:' + uid); ps(); };
+  const dvOpen = (id, mode) => { S.dv.open = id; S.dv.mode = mode; log.push('dvOpen:' + id + ':' + mode); ps(); };
+  const pcatSet = id => { S.pcat = id || ''; log.push('pcat:' + id); ps(); };
+  const crMt = v => { if (S.cr.mt === v) return; S.cr.mt = v; S.cr.dbt.open = null; log.push('crMt:' + v); ps(); };
+  const svClose = () => { log.push('svClose'); if (!S.sv.busy) S.sv = null; };
+  const onsBack = () => log.push('onsBack');
+  const paintSeller = () => log.push('paintSeller'), paintCourier = () => log.push('paintCourier');
+  const env = { S, document: doc, window: w, canList, commOwn: () => false, closeViewer, closePick, menuIsOpen, menuSet, openShop, render: () => log.push('render'), cartCount: () => ui.cart,
+    sellerOpen, courierOpen, ownOpen, isOwner: () => true, canBase: () => true, baseResetUI: noop, setScrollLock: noop,
+    loadMine: noop, loadMyDebt: noop, loadCfg: noop, loadAdmin: noop, loadHub: noop, loadCourier: noop, loadOwner: noop, loadBase: noop, loadWh: noop, loadAnalytics: noop, loadComm: noop, loadReview: noop, L: (a, b) => a,
+    debtOpen, dvOpen, pcatSet, crMt, svClose, onsBack, paintSeller, paintCourier };
+  api = new Function(...Object.keys(env), navSrc + '\n' + goSrc + '\nreturn {go,navBack,navSync,navHere,navPush,navQuiet,navSettle,navParent,navSnap,navWatch,navScrollTrack,bkLink,navTg};')(...Object.values(env));
   return Object.assign(api, { S, bb, ui, log, w });
 };
 
@@ -11877,27 +11890,181 @@ await t('«Назад»: на первом экране стрелки нет, �
   assert.equal(n.bb.clicks, 1, 'обработчик стрелки подключён один раз');
 });
 
-await t('«Назад»: панель продавца, вкладки не шаги; смена компании заменяет экран; возврат в панель на ту же вкладку', async () => {
+await t('«Назад»: панель продавца; смена компании заменяет экран; возврат в панель на ту же вкладку', async () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const n = navLab(html, { did: 'a', navDid: 'a', view: 'shop' });
+  n.navSync();
   n.S.nav = [{ v: 'shops', did: '', cat: '', bz: '', y: 0 }];
-  n.go('seller'); assert.equal(n.S.nav.length, 2, 'каталог → панель продавца: один шаг');
-  n.S.sellerTab = 'debts'; n.S.sellerTab = 'stock';
+  n.go('seller'); n.navSync(); assert.equal(n.S.nav.length, 2, 'каталог → панель продавца: один шаг');
   const len = n.S.nav.length;
-  // вкладки меняются через sellerOpen в том же экране: путь не растёт
-  n.S.view = 'seller'; n.S.sellerTab = 'reports'; n.navSync();
-  assert.equal(n.S.nav.length, len, 'вкладки внутри раздела не считаются шагами');
   // смена компании из панели: экран заменяется
-  n.S.did = 'b'; n.S.view = 'shop'; n.navQuiet(() => n.go('seller'));
+  n.S.did = 'b'; n.S.view = 'shop'; n.navQuiet(() => n.go('seller')); n.navSync();
   assert.equal(n.S.nav.length, len, 'переключатель компаний не добавляет шаг');
   assert.equal(n.S.navDid, 'b');
   // в каталог из меню и обратно кнопкой: вернулись в панель на ту же вкладку
-  n.S.sellerTab = 'debts';
+  n.S.sellerTab = 'debts'; n.navSync();
   n.go('shop'); await n.navBack();
   assert.equal(n.S.view, 'seller'); assert.equal(n.S.sellerTab, 'debts', 'панель открылась на той же вкладке');
+  await n.navBack(); assert.equal(n.S.view, 'seller'); assert.equal(n.S.sellerTab, 'orders', 'вкладка тоже шаг: сначала предыдущая вкладка');
   await n.navBack();
   assert.equal(n.S.view, 'shop'); assert.equal(n.S.did, 'a', 'компания, из которой пришли, открыта заново');
   await n.navBack(); assert.equal(n.S.view, 'shops'); assert.equal(n.bb.shown, false);
+});
+
+await t('«Назад»: каждая вкладка, переключатель «Касса/Должники» и карточка должника — шаг; «Назад» возвращает ровно на одно окно', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const n = navLab(html, { did: 'a', navDid: 'a', view: 'shop' });
+  const keys = () => n.S.nav.map(e => e.v + ':' + (e.tab || '') + (e.mt ? ':' + e.mt : '') + (e.dbt ? ':' + e.dbt : '')).join(' > ');
+  const here = () => n.S.view + ':' + n.S.cr.tab + ':' + n.S.cr.mt + ':' + (n.S.cr.dbt.open || '-');
+  n.navSync();
+  n.go('courier'); n.navSync();
+  assert.equal(keys(), 'shop:', 'из каталога в «Доставку»: шаг назад — каталог');
+  n.S.cr.tab = 'money'; n.S.cr.mt = 'cash'; n.navSync();
+  assert.equal(keys(), 'shop: > courier:today', 'вкладка «Деньги» — шаг, «Сегодня» лежит в пути');
+  n.S.cr.mt = 'debts'; n.navSync();
+  assert.equal(keys(), 'shop: > courier:today > courier:money:cash', '«Касса/Должники» — шаг');
+  n.S.cr.dbt.open = 'u1'; n.navSync();
+  assert.equal(keys(), 'shop: > courier:today > courier:money:cash > courier:money:debts', 'карточка должника — шаг');
+  // «Назад» по одному окну; ни одно не пропускается и не повторяется
+  await n.navBack(); assert.equal(here(), 'courier:money:debts:-', '1: карточка закрылась, список должников остался');
+  await n.navBack(); assert.equal(here(), 'courier:money:cash:-', '2: «Касса»');
+  await n.navBack(); assert.equal(here(), 'courier:today:cash:-', '3: «Сегодня»');
+  assert.equal(n.S.view, 'courier'); assert.equal(n.bb.shown, true);
+  await n.navBack(); assert.equal(n.S.view, 'shop', '4: только теперь в каталог, а не в главное меню раньше времени');
+  assert.equal(n.S.nav.length, 0);
+  // возврат не добавляет шагов: повторные проверки состояния ничего не пишут в путь
+  n.go('courier'); n.navSync(); n.S.cr.tab = 'money'; n.navSync(); n.S.cr.dbt.open = 'u2'; n.navSync();
+  const before = keys(); await n.navBack(); n.navSync(); n.navSync(); n.navWatch();
+  assert.equal(keys(), before.split(' > ').slice(0, -1).join(' > '), 'после «Назад» путь стал короче на один шаг и не растёт');
+  // окно, где уже были, обрезает путь (как в браузере): «Сегодня» → «Деньги» → «Сегодня»
+  const m = navLab(html, { did: 'a', navDid: 'a', view: 'shop' });
+  m.navSync(); m.go('courier'); m.navSync();
+  m.S.cr.tab = 'money'; m.navSync(); m.S.cr.tab = 'today'; m.navSync();
+  assert.equal(m.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shop:', 'вернулись на «Сегодня» вкладкой: путь не растёт по кругу');
+  await m.navBack(); assert.equal(m.S.view, 'shop');
+  // открыто «Назад»-ом окно не записывается повторно, и «Назад» из первого окна ведёт на экран, откуда пришли
+  const k = navLab(html, { did: 'a', navDid: 'a', view: 'shop' });
+  k.navSync(); k.go('courier'); k.navSync(); await k.navBack(); assert.equal(k.S.view, 'shop', 'из первой вкладки — на предыдущий экран');
+});
+
+await t('«Назад»: свежий шаг не теряется (нажали «Назад» раньше, чем успели проверить); на полпути возврата и в тихом открытии шаги не пишутся; путь не длиннее 30; экран из меню находит свой шаг', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  let n = navLab(html, { did: 'a', navDid: 'a', view: 'shop' });
+  n.navSync(); n.go('courier'); n.navSync();
+  n.S.cr.tab = 'money';                       // сменили вкладку, а проверка состояния ещё не успела сработать
+  await n.navBack();
+  assert.equal(n.S.cr.tab, 'today', '«Назад» сначала замечает смену вкладки и возвращает на «Сегодня», а не в каталог');
+  assert.equal(n.S.view, 'courier');
+  // пока идёт возврат или тихое открытие, смена состояния шагом не считается
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'courier' }); n.navSync();
+  n.S.navBusy = true; n.S.cr.tab = 'money'; n.navWatch(); n.S.navBusy = false;
+  assert.equal(n.S.nav.length, 0, 'во время возврата шаг не пишется');
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'courier' }); n.navSync();
+  n.S.navNo = true; n.S.cr.tab = 'stats'; n.navWatch(); n.S.navNo = false;
+  assert.equal(n.S.nav.length, 0, 'при тихом открытии шаг не пишется');
+  // предел
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'debts' }); n.navSync();
+  for (let i = 1; i <= 45; i++) { n.S.dbt.open = 'u' + i; n.navSync(); }
+  assert.equal(n.S.nav.length, 30, 'путь не длиннее 30 шагов');
+  assert.equal(n.S.nav[n.S.nav.length - 1].dbt, 'u44', 'последний шаг — ближайший');
+  // экран из меню: вернулись на окно, где уже были, — путь обрезается, а не растёт
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'shop' });
+  n.S.nav = [{ v: 'shops', did: '', cat: '', bz: '', y: 0 }]; n.navSync();
+  n.go('seller'); n.navSync(); n.S.sellerTab = 'debts'; n.navSync();
+  n.go('profile'); n.navSync();
+  assert.equal(n.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shops: > shop: > seller:orders > seller:debts');
+  n.go('seller'); n.navSync();
+  assert.equal(n.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shops: > shop: > seller:orders', 'вернулись из профиля на ту же вкладку: путь обрезан, а не растёт');
+  assert.equal(n.S.view, 'seller'); assert.equal(n.S.sellerTab, 'debts');
+});
+
+await t('«Касса / Должники»: переключатель закрывает карточку должника и грузит нужный список', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const src = html.match(/^function crMt\(v\)\{[\s\S]*?^\}$/m)[0];
+  const mk = () => {
+    const S = { cr: { mt: 'cash', dbt: { open: 5, det: { x: 1 } } } }, calls = [];
+    const f = new Function('S', 'paintCourier', 'loadCrDebts', 'loadCrCash', src + '\nreturn crMt;')(S, () => calls.push('paint'), () => calls.push('debts'), () => calls.push('cash'));
+    return { S, f, calls };
+  };
+  let m = mk(); m.f('debts');
+  assert.equal(m.S.cr.mt, 'debts'); assert.equal(m.S.cr.dbt.open, null); assert.equal(m.S.cr.dbt.det, null); assert.equal(m.calls.join(), 'paint,debts');
+  m = mk(); m.S.cr.mt = 'debts'; m.f('cash'); assert.equal(m.calls.join(), 'paint,cash', 'в «Кассу»: грузится касса');
+  m = mk(); m.f('cash'); assert.equal(m.S.cr.dbt.open, 5, 'то же значение: ничего не происходит'); assert.equal(m.calls.length, 0);
+  assert.ok(/else if\(a==='crmt'\)crMt\(t\.dataset\.v\)/.test(html), 'нажатие на переключатель идёт через crMt');
+});
+
+await t('«Назад»: на полпути возврата путь не пересчитывается (перерисовка посреди открытия окна не стирает шаги)', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const n = navLab(html, { did: 'a', navDid: 'a', view: 'shop' }, { paintSync: true });
+  n.navSync(); n.go('courier'); n.navSync();
+  const q = (tab, mt, d) => { n.S.cr.tab = tab; n.S.cr.mt = mt; n.S.cr.dbt.open = d || null; n.navSync(); };
+  q('money', 'cash'); q('money', 'debts'); q('money', 'debts', 11); q('stats', 'debts');
+  const keys = () => n.S.nav.map(e => (e.tab || '') + (e.mt ? '/' + e.mt : '') + (e.dbt ? '/' + e.dbt : '')).join(' > ');
+  assert.equal(keys(), ' > today > money/cash > money/debts > money/debts/11', 'путь до «Назад»');
+  await n.navBack();
+  assert.equal(n.S.cr.dbt.open, 11, 'карточка открыта заново');
+  assert.equal(keys(), ' > today > money/cash > money/debts', 'шаг «список должников» не потерян, хотя в середине возврата карточка была закрыта');
+  await n.navBack(); assert.equal(n.S.cr.dbt.open, null); assert.equal(n.S.cr.mt, 'debts');
+  await n.navBack(); assert.equal(n.S.cr.mt, 'cash'); await n.navBack(); assert.equal(n.S.cr.tab, 'today');
+  await n.navBack(); assert.equal(n.S.view, 'shop');
+});
+
+await t('«Назад»: продавец — вкладки, карточка должника, карточка доставщика, категория; возврат открывает то же окно', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const n = navLab(html, { did: 'a', navDid: 'a', view: 'shop' });
+  const keys = () => n.S.nav.map(e => e.v + ':' + (e.tab || '') + (e.dbt ? ':d' + e.dbt : '') + (e.dv ? ':c' + e.dv + '/' + e.dvm : '') + (e.pcat ? ':p' + e.pcat : '')).join(' > ');
+  n.navSync(); n.go('seller'); n.navSync();
+  n.S.sellerTab = 'debts'; n.navSync();
+  n.S.dbt.open = 'u9'; n.navSync();
+  assert.equal(keys(), 'shop: > seller:orders > seller:debts', 'заказы → долги → карточка: два шага в пути');
+  // ушли на другую вкладку, не закрывая карточку, и вернулись «Назад»: карточка открыта заново
+  n.S.sellerTab = 'stock'; n.navSync();
+  assert.equal(keys(), 'shop: > seller:orders > seller:debts > seller:debts:du9', 'вкладка «Остатки» — шаг, карточка запомнена');
+  n.log.length = 0; await n.navBack();
+  assert.equal(n.S.sellerTab, 'debts'); assert.equal(n.S.dbt.open, 'u9', 'карточка должника открыта заново');
+  assert.ok(n.log.includes('debtOpen:u9'), 'через настоящее открытие карточки');
+  await n.navBack(); assert.equal(n.S.sellerTab, 'debts'); assert.equal(n.S.dbt.open, null, 'следом карточка закрыта (список должников)');
+  await n.navBack(); assert.equal(n.S.sellerTab, 'orders'); await n.navBack(); assert.equal(n.S.view, 'shop');
+  // карточка доставщика
+  const m = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'dlv' }); m.navSync();
+  m.S.dv.open = 'k1'; m.S.dv.mode = 'hand'; m.navSync();
+  m.S.sellerTab = 'orders'; m.navSync();
+  m.log.length = 0; await m.navBack();
+  assert.equal(m.S.sellerTab, 'dlv'); assert.equal(m.S.dv.open, 'k1'); assert.equal(m.S.dv.mode, 'hand'); assert.ok(m.log.includes('dvOpen:k1:hand'));
+  await m.navBack(); assert.equal(m.S.sellerTab, 'dlv'); assert.equal(m.S.dv.open, null, 'карточка доставщика закрылась');
+  // категория в «Каталоге»
+  const c = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'prod' }); c.navSync();
+  c.S.pcat = 'c1'; c.navSync(); assert.equal(c.S.nav.length, 1, 'открытая категория — шаг: список категорий лежит в пути');
+  c.S.sellerTab = 'stock'; c.navSync();
+  c.log.length = 0; await c.navBack();
+  assert.equal(c.S.sellerTab, 'prod'); assert.equal(c.S.pcat, 'c1', 'категория открыта заново'); assert.ok(c.log.includes('pcat:c1'));
+  // владелец: разделы — шаги
+  const o = navLab(html, { did: 'a', navDid: 'a', view: 'owner', own: { sec: 'dists' } }); o.navSync();
+  o.S.own.sec = 'team'; o.navSync(); o.S.own.sec = 'site'; o.navSync();
+  assert.equal(o.S.nav.map(e => e.tab).join('>'), 'dists>team');
+  await o.navBack(); assert.equal(o.S.own.sec, 'team'); await o.navBack(); assert.equal(o.S.own.sec, 'dists');
+});
+
+await t('«Назад»: положение прокрутки запоминается на каждом окне и восстанавливается; нижние панели «Оплата», «Кто повезёт», «Удалить продажу» закрываются раньше экрана', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const n = navLab(html, { did: 'a', navDid: 'a', view: 'courier' });
+  n.navSync();
+  n.w.scrollY = 480; n.navScrollTrack();                 // пролистали «Сегодня»
+  n.S.cr.tab = 'money'; n.w.scrollY = 0; n.navScrollTrack(); n.navSync();    // нажали «Деньги»: экран сброшен вверх, событие прокрутки старому окну ничего не пишет
+  n.w.scrollY = 150; n.navScrollTrack();
+  n.S.cr.dbt.open = 'u1'; n.w.scrollY = 0; n.navScrollTrack(); n.navSync();
+  assert.deepEqual(n.S.nav.map(e => e.y), [480, 150], 'у каждого шага своё положение');
+  await n.navBack(); assert.equal(n.w.scrollY, 150, 'вернулись в «Деньги» на то же место');
+  await n.navBack(); assert.equal(n.w.scrollY, 480, 'и в «Сегодня» на то же место');
+  // панели поверх экрана
+  const p = navLab(html, { did: 'a', navDid: 'a', view: 'seller' }); p.navSync();
+  p.S.pay = { id: 'o1' }; await p.navBack();
+  assert.ok(p.log.includes('paintSeller')); assert.equal(p.S.pay, null, 'панель оплаты закрылась'); assert.equal(p.S.view, 'seller', 'экран остался');
+  p.S.cp = { id: 'o1' }; p.log.length = 0; await p.navBack(); assert.equal(p.S.cp, null);
+  const c = navLab(html, { did: 'a', navDid: 'a', view: 'courier' }); c.navSync();
+  c.S.cr.pay = { id: 'o1' }; await c.navBack(); assert.equal(c.S.cr.pay, null); assert.equal(c.S.view, 'courier');
+  c.S.sv = { id: 'o1', busy: false }; await c.navBack(); assert.equal(c.S.sv, null, 'окно «Удалить продажу» закрылось'); assert.equal(c.S.view, 'courier');
+  c.S.sv = { id: 'o1', busy: true }; await c.navBack(); assert.ok(c.S.sv, 'пока идёт запрос, «Назад» ничего не делает'); assert.equal(c.S.view, 'courier', 'и не уводит с экрана');
 });
 
 await t('«Назад»: на экран, где уже были, возвращаемся без повторов; корзина и оформленный заказ', async () => {
