@@ -8987,7 +8987,7 @@ await t('меню: «Смотреть как» убирает чужие стр�
     m3.coOpen(); assert.deepEqual(m3.calls, [], 'нет компаний — ничего не открывается');
   }
   // обработчики и вход продавца в меню
-  assert.ok(/a==='sof'\)\{menuSet\(false\);enterSeller\(t\.dataset\.id,t\.dataset\.t\)\}/.test(html) && /a==='coopen'\)\{menuSet\(false\);coOpen\(\)\}/.test(html) && /a==='inbox'\)\{menuSet\(false\);inboxOpen\(\)\}/.test(html), 'обработчики закрывают меню и открывают нужный экран');
+  assert.ok(/a==='sof'\)\{menuSet\(false\);coSwitch\(t\.dataset\.id,t\.dataset\.t\)\}/.test(html) && /a==='coopen'\)\{menuSet\(false\);coOpen\(\)\}/.test(html) && /a==='inbox'\)\{menuSet\(false\);inboxOpen\(\)\}/.test(html), 'обработчики закрывают меню и открывают нужный экран');
   const es = html.slice(html.indexOf('async function enterSeller('), html.indexOf('/* Выйти из роли продавца'));
   assert.ok(/openShop\(did\)/.test(es) && /sellerOpen\(tab\)/.test(es) && /if\(!S\.admin\)\{go\('shop'\)/.test(es), 'открывает компанию, раздел; без прав — каталог');
 });
@@ -11681,30 +11681,94 @@ await t('владелец: «Обновить подписи в канале» �
   tgEditFail = '';
 });
 
-await t('переключатель компаний: квадратные плитки с фото компании и названием под ним; выбранная в рамке; без фото — буква; прокрутка сохраняется', () => {
+await t('переключатель компаний: сверху ряд маленьких фото, под ним крупная карточка открытой компании (фото и название); выбранная в рамке; без фото — буква; прокрутка сохраняется', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const me = ownerMe({ sells: [{ id: 'a', name: 'Альфа Опт' }, { id: 'b', name: 'Бета' }, { id: 'c', name: 'Гамма «Длинное название компании»' }] });
   const shops = [{ id: 'a', name: 'Альфа Опт', logo: 'v7' }, { id: 'b', name: 'Бета' }, { id: 'c', name: 'Гамма', logo: 'v2' }];
   const sl = menuLab(html, { view: 'seller', did: 'b', admin: true, sellerTab: 'orders', hub: { me, shops } });
-  const h = sl.barHTML(), co = h.slice(0, h.indexOf('<div class="tbar" role="group"'));
-  assert.equal((co.match(/class="cotile"/g) || []).length, 3, 'по плитке на компанию');
-  assert.ok(!/class="chip" data-act="sof"/.test(h), 'прежних плашек нет');
+  const h = sl.barHTML(), tabsAt = h.indexOf('<div class="tbar" role="group"'), co = h.slice(0, tabsAt);
+  assert.equal((co.match(/class="coi"/g) || []).length, 3, 'по маленькому фото на компанию');
+  assert.ok(!/cotile|cotx/.test(h), 'прежних плиток с подписью под фото нет');
+  assert.ok(co.indexOf('<div class="tbar co">') < co.indexOf('<div class="cobig') && co.indexOf('<div class="cobig') < tabsAt, 'порядок: ряд фото, крупная карточка, вкладки');
   assert.ok(/<span class="lgb" aria-hidden="true"><img src="\/img\/a\/_logo\?v=v7"/.test(co) && /<span class="lgb" aria-hidden="true"><img src="\/img\/c\/_logo\?v=v2"/.test(co), 'фото компании берётся из списка площадки');
-  assert.ok(/data-id="b"[^>]*>\s*<span class="lgb" aria-hidden="true">Б<\/span><span class="cotx">Бета<\/span>/.test(co), 'нет фото: первая буква названия');
+  assert.ok(/data-id="b"[^>]*aria-label="Бета" title="Бета"><span class="lgb" aria-hidden="true">Б<\/span><\/button>/.test(co), 'маленькое фото без подписи под ним: название в aria-label и title; нет фото — первая буква');
   assert.ok(/data-id="b" data-t="orders" aria-pressed="true"/.test(co) && /data-id="a" data-t="orders" aria-pressed="false"/.test(co), 'выбрана открытая компания, раздел сохраняется');
-  assert.ok(/<span class="cotx">Альфа Опт<\/span>/.test(co) && /<span class="cotx">Гамма «Длинное название компании»<\/span>/.test(co), 'название целиком в разметке, обрезается стилем');
+  assert.ok(/<div class="cobig" aria-live="polite"><span class="lgb" aria-hidden="true">Б<\/span><b class="cobn">Бета<\/b><\/div>/.test(co), 'в крупной карточке фото (буква) и название открытой компании');
+  assert.equal((co.match(/class="cobig/g) || []).length, 1, 'крупная карточка одна');
+  assert.ok(/aria-label="Гамма «Длинное название компании»"/.test(co), 'длинное название целиком в подписи кнопки');
   assert.equal((h.match(/class="tbar"/g) || []).length, 1, 'полоска разделов по-прежнему одна');
+  // другая компания открыта: в карточке её фото и название
+  const sa = menuLab(html, { view: 'seller', did: 'a', admin: true, sellerTab: 'orders', hub: { me, shops } }).barHTML();
+  assert.ok(/<div class="cobig" aria-live="polite"><span class="lgb" aria-hidden="true"><img src="\/img\/a\/_logo\?v=v7"[^>]*><\/span><b class="cobn">Альфа Опт<\/b><\/div>/.test(sa), 'крупная карточка: фото и название «Альфа Опт»');
   // у названия нет в списке площадки: берётся из «моих компаний»; а без фото и без названия — точка
   const sl2 = menuLab(html, { view: 'seller', did: 'a', admin: true, hub: { me: ownerMe({ sells: [{ id: 'a', name: 'Альфа' }, { id: 'z', name: '' }] }), shops: [] } });
-  assert.ok(/data-id="z"[^>]*>\s*<span class="lgb" aria-hidden="true">•<\/span>/.test(sl2.barHTML()), 'без названия и фото: точка, экран не ломается');
-  // стили: фото 72×72, рамка у выбранной, название в две строки, жирное и зелёное у выбранной
+  assert.ok(/data-id="z"[^>]*><span class="lgb" aria-hidden="true">•<\/span>/.test(sl2.barHTML()), 'без названия и фото: точка, экран не ломается');
+  // в «моих компаниях» названия нет, а в общем списке площадки есть: берётся оттуда (и в крупной карточке, и в подписи кнопки)
+  const sl3 = menuLab(html, { view: 'seller', did: 'a', admin: true, sellerTab: 'orders', hub: { me: ownerMe({ sells: [{ id: 'a', name: '' }, { id: 'b', name: 'Бета' }] }), shops: [{ id: 'a', name: 'Из списка' }, { id: 'b', name: 'Бета' }] } }).barHTML();
+  assert.ok(/<b class="cobn">Из списка<\/b>/.test(sl3) && /data-id="a"[^>]*aria-label="Из списка" title="Из списка"/.test(sl3), 'название из общего списка площадки');
+  // анимация: класс coin только если открытая компания сменилась с прошлого показа
+  assert.ok(!/class="cobig coin"/.test(h), 'в первый раз без анимации');
+  const sc = menuLab(html, { view: 'seller', did: 'a', admin: true, sellerTab: 'orders', coShown: 'b', hub: { me, shops } }).barHTML();
+  assert.ok(/class="cobig coin"/.test(sc), 'компания сменилась с прошлого показа: карточка появляется плавно');
+  assert.ok(!/class="cobig coin"/.test(menuLab(html, { view: 'seller', did: 'a', admin: true, sellerTab: 'orders', coShown: 'a', hub: { me, shops } }).barHTML()), 'та же компания: без анимации');
+  // стили: маленькое фото 46×46, у выбранного рамка; крупная карточка с фото 88×88 и названием в три строки; анимация только при разрешённом движении
   const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
-  assert.ok(/\.cotile \.lgb\{width:72px;height:72px;/.test(css) && /\.cotile\[aria-pressed="true"\] \.lgb\{border:3px solid var\(--accent\)\}/.test(css) && /\*\{[^}]*box-sizing:border-box/.test(css), 'плитка 72×72, у выбранной зелёная рамка 3px внутри тех же 72 (размер не прыгает)');
-  assert.ok(/-webkit-line-clamp:2/.test(css.slice(css.indexOf('.cotx{'))) && /\.cotile\[aria-pressed="true"\] \.cotx\{color:var\(--tx\);font-weight:700\}/.test(css), 'название в две строки; у выбранной жирное зелёное');
+  assert.ok(/\.coi \.lgb\{width:46px;height:46px;/.test(css) && /\.coi\[aria-pressed="true"\] \.lgb\{border:3px solid var\(--accent\)\}/.test(css) && /\*\{[^}]*box-sizing:border-box/.test(css), 'фото 46×46, у выбранного зелёная рамка');
+  assert.ok(/\.cobig \.lgb\{width:88px;height:88px;/.test(css) && /-webkit-line-clamp:3/.test(css.slice(css.indexOf('.cobn{'))) && /\.cobn\{[^}]*font:700 21px/.test(css), 'крупная карточка: фото 88×88, название крупно в три строки');
+  assert.ok(/@media \(prefers-reduced-motion:no-preference\)\{\.cobig\.coin\{animation:coin \.3s ease\}/.test(css) && /@keyframes coin\{from\{opacity:0;/.test(css), 'плавное появление выключается у тех, кто просит без движения');
   assert.ok(!/\.tbar\.co \.chip/.test(css), 'старых стилей плашек нет');
-  // прокрутка плиток не сбрасывается перерисовкой, открытая компания встаёт по центру только при первом показе и смене
+  // прокрутка ряда фото не сбрасывается перерисовкой, открытая компания встаёт по центру только при первом показе и смене
   const pb = html.slice(html.indexOf('function paintBar('), html.indexOf('function renderNav('));
-  assert.ok(/csl=oc\?oc\.scrollLeft:0/.test(pb) && /bar\.dataset\.did!==S\.did\)nc\.scrollLeft=Math\.max\(0,cu\.offsetLeft-\(nc\.clientWidth-cu\.offsetWidth\)\/2\);\s*else nc\.scrollLeft=csl/.test(pb) && /bar\.dataset\.did=S\.did/.test(pb), 'прокрутка плиток');
+  assert.ok(/csl=oc\?oc\.scrollLeft:0/.test(pb) && /bar\.dataset\.did!==S\.did\)nc\.scrollLeft=Math\.max\(0,cu\.offsetLeft-\(nc\.clientWidth-cu\.offsetWidth\)\/2\);\s*else nc\.scrollLeft=csl/.test(pb) && /bar\.dataset\.did=S\.did/.test(pb) && /S\.coShown=S\.did/.test(pb), 'прокрутка ряда и запоминание показанной компании');
+});
+
+await t('переключатель компаний: нажатие меняет крупную карточку сразу, а при неудаче возвращает прежнюю', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, name); const j = html.indexOf('\nfunction ', i + 10); const k = html.indexOf('\nasync function ', i + 10); return html.slice(i, Math.min(...[j, k].filter(x => x > 0))); };
+  const afn = name => { const i = html.indexOf('async function ' + name + '('); assert.ok(i > 0, name); const j = html.indexOf('\nfunction ', i + 10); const k = html.indexOf('\nasync function ', i + 10); return html.slice(i, Math.min(...[j, k].filter(x => x > 0))); };
+  const cst = name => { const m = html.match(new RegExp('\\nconst ' + name + '=[^\\n]*\\n')); assert.ok(m, name); return m[0]; };
+  const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const mkBtn = (id, i) => { const b = { dataset: { id }, attrs: {}, offsetLeft: 16 + i * 56, offsetWidth: 46, setAttribute(k, v) { b.attrs[k] = v; } }; return b; };
+  const mkEnv = (did, enter) => {
+    const btns = ['a', 'b', 'c'].map(mkBtn), classes = new Set(), big = { innerHTML: '', offsetWidth: 1, classList: { add: c => classes.add(c), remove: c => classes.delete(c) } };
+    const scrolls = [], row = { clientWidth: 100, scrollTo: o => scrolls.push(o) };
+    const cos = { querySelectorAll: () => btns, querySelector: q => (q === '.cobig' ? big : q === '.tbar.co' ? row : null) };
+    const S0 = { did, coShown: did, hub: { me: { sells: [{ id: 'a', name: 'Альфа', logo: 'L1' }, { id: 'b', name: 'Бета & Ко' }, { id: 'c', name: 'Гамма' }] }, shops: [] } };
+    const calls = [];
+    const win = { matchMedia: () => ({ matches: !!mkEnv.reduce }) };
+    const f = new Function('S', 'document', 'enterSeller', 'esc', 'logoBox', 'window', 'matchMedia', cst('coLogo') + cst('coInfo') + cst('coBigHTML') + fn('coPreview') + afn('coSwitch') + '\nreturn { coPreview, coSwitch };')(
+      S0, { querySelector: q => (q === '#tbar .cos' ? cos : null) }, async (id, tab) => { calls.push([id, tab, S0.coShown]); return enter(S0, id); }, esc, (nm, id, v) => '<lgb ' + nm + '|' + id + '|' + v + '>', win, win.matchMedia);
+    return Object.assign(f, { S: S0, btns, big, classes, calls, scrolls });
+  };
+  // успех: карточка и рамка меняются до ответа сервера, дальше открывается компания
+  const ok = mkEnv('a', (S0, id) => { S0.did = id; return true; });
+  await ok.coSwitch('b', 'orders');
+  assert.deepEqual(ok.btns.map(b => b.attrs['aria-pressed']), ['false', 'true', 'false'], 'рамка перешла на нажатую');
+  assert.equal(ok.big.innerHTML, '<lgb Бета & Ко|b|><b class="cobn">Бета &amp; Ко</b>', 'в карточке фото и название (экранировано)');
+  assert.ok(ok.classes.has('coin'), 'карточка появляется плавно');
+  assert.deepEqual(ok.calls, [['b', 'orders', 'b']], 'к моменту запроса карточка уже показана; раздел передан');
+  assert.deepEqual(ok.scrolls, [{ left: 45, behavior: 'smooth' }], 'ряд плавно прокручивается: нажатая компания (72 + 23) по центру ряда шириной 100 → 45');
+  mkEnv.reduce = true; const rd = mkEnv('a', (S0, id) => { S0.did = id; return true; }); await rd.coSwitch('c', 'orders'); mkEnv.reduce = false;
+  assert.deepEqual(rd.scrolls, [{ left: 101, behavior: 'auto' }], 'у просящих без движения прокрутка без плавности');
+  assert.equal(ok.S.coShown, 'b');
+  // та же компания: ничего не происходит
+  const same = mkEnv('a', (S0, id) => true);
+  await same.coSwitch('a', 'orders');
+  assert.deepEqual(same.calls, []); assert.equal(same.big.innerHTML, '');
+  // не открылась: карточка возвращается к прежней
+  const bad = mkEnv('a', () => false);
+  await bad.coSwitch('c', 'orders');
+  assert.deepEqual(bad.btns.map(b => b.attrs['aria-pressed']), ['true', 'false', 'false'], 'рамка вернулась');
+  assert.equal(bad.big.innerHTML, '<lgb Альфа|a|L1><b class="cobn">Альфа</b>', 'карточка вернулась к «Альфе»');
+  assert.equal(bad.S.coShown, 'a');
+  // неизвестная компания и повторный показ той же: ничего не меняют
+  const un = mkEnv('a', () => true); un.coPreview('zzz'); un.coPreview('a'); assert.equal(un.big.innerHTML, '');
+  // пока открывается другая компания, ряд фото, карточка и вкладки остаются на экране: надпись о загрузке только вместо содержимого под ними
+  const os = html.slice(html.indexOf('async function openShop('), html.indexOf('async function openShop(') + 1400);
+  assert.ok(/sb=S\.view==='seller'&&\$\('#tbar'\)\?\$\('#sbody'\):null/.test(os), 'внутри панели продавца подменяется только #sbody');
+  assert.ok(/if\(sb\)\{sb\.innerHTML=wait;const hr=view\.querySelector\('\.hrow'\);if\(hr\)hr\.style\.visibility='hidden'\}\s*else view\.innerHTML='<div class="wrap page">'\+wait\+'<\/div>'/.test(os), 'надпись вместо содержимого; шапка с названием прежней компании прячется; вне панели продавца экран заменяется целиком как раньше');
+  // обработчик нажатия идёт через coSwitch
+  assert.ok(/a==='sof'\)\{menuSet\(false\);coSwitch\(t\.dataset\.id,t\.dataset\.t\)\}/.test(html));
 });
 
 await t('лента компаний: фото берётся у самой компании (даже если её нет в общем списке); смена и удаление фото обновляют ленту сразу', () => {

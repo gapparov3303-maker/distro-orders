@@ -1110,12 +1110,16 @@ div.lgd{cursor:default}
 .tbar .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:none}
 .tbar .badge{height:16px;min-width:16px;padding:0 4px;font-size:10px}
 .tbar.co{gap:10px;margin-bottom:6px;padding-top:4px}
-/* переключатель компаний: квадратное фото, под ним название; выбранная в зелёной рамке */
-.cotile{flex:none;width:76px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;font-size:12px;line-height:1.2;color:var(--ink-2);text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.cotile .lgb{width:72px;height:72px;border-radius:18px;font-size:28px}
-.cotx{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%;overflow-wrap:anywhere}
-.cotile[aria-pressed="true"] .lgb{border:3px solid var(--accent)}
-.cotile[aria-pressed="true"] .cotx{color:var(--tx);font-weight:700}
+/* переключатель компаний: сверху ряд маленьких фото (выбранное в зелёной рамке), под ним крупная карточка открытой компании */
+.coi{flex:none;padding:0;border:0;background:none;cursor:pointer;opacity:.82;-webkit-tap-highlight-color:transparent}
+.coi .lgb{width:46px;height:46px;border-radius:12px;font-size:20px}
+.coi[aria-pressed="true"]{opacity:1}
+.coi[aria-pressed="true"] .lgb{border:3px solid var(--accent)}
+.cobig{display:flex;align-items:center;gap:16px;padding:14px;margin-bottom:10px;border:1.5px solid var(--edge);border-radius:20px;background:var(--surface)}
+.cobig .lgb{width:88px;height:88px;border-radius:20px;font-size:34px}
+.cobn{min-width:0;font:700 21px/1.2 var(--f-display);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+@keyframes coin{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){.cobig.coin{animation:coin .3s ease}.coi{transition:opacity .2s}}
 /* категории дистрибьюторов на первом экране */
 .catgrid{display:grid;gap:10px}
 .cat{appearance:none;display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:12px 14px;border:1.5px solid var(--edge);border-radius:16px;background:var(--surface);text-align:left;cursor:pointer;color:var(--ink)}
@@ -1799,11 +1803,38 @@ function barSpec(){
   }
   return null;
 }
+/* компания в переключателе: название (из «моих компаний», иначе из общего списка) и версия фото */
+const coInfo=c=>{const sh=(S.hub.shops||[]).find(x=>x.id===c.id);return {id:c.id,nm:c.name||(sh&&sh.name)||'',lg:coLogo(c,sh)}};
+const coBigHTML=i=>logoBox(i.nm,i.id,i.lg)+'<b class="cobn">'+esc(i.nm)+'</b>';
+/* Нажали на другую компанию: фото и название в крупной карточке меняются сразу (с плавным появлением), пока грузятся данные компании.
+   Если открыть её не вышло, карточка возвращается к прежней. */
+function coPreview(id){
+  const cos=document.querySelector('#tbar .cos'),mine=S.hub.me&&S.hub.me.sells||[],c=mine.find(x=>x.id===id);
+  if(!cos||!c||S.coShown===id)return;
+  let cu=null;
+  cos.querySelectorAll('.coi').forEach(b=>{const on=b.dataset.id===id;b.setAttribute('aria-pressed',String(on));if(on)cu=b});
+  // ряд фото плавно прокручивается так, чтобы нажатая компания встала по центру
+  const row=cos.querySelector('.tbar.co');
+  if(row&&cu&&row.scrollTo)row.scrollTo({left:Math.max(0,cu.offsetLeft-(row.clientWidth-cu.offsetWidth)/2),behavior:window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+  const big=cos.querySelector('.cobig');
+  if(big){big.innerHTML=coBigHTML(coInfo(c));big.classList.remove('coin');void big.offsetWidth;big.classList.add('coin')}
+  S.coShown=id;
+}
+async function coSwitch(id,tab){
+  if(!id||id===S.did)return;
+  coPreview(id);
+  const ok=await enterSeller(id,tab);
+  if(!ok&&S.did&&S.coShown!==S.did){S.coShown='';coPreview(S.did)}
+}
 function barHTML(){
   const b=barSpec();
   if(!b)return '';
   let h='';
-  if(b.cos.length)h+='<div class="tbar co" role="group" aria-label="'+esc(L('Компания','Kompaniya'))+'">'+b.cos.map(c=>{const sh=(S.hub.shops||[]).find(x=>x.id===c.id),nm=c.name||(sh&&sh.name)||'';return '<button type="button" class="cotile" data-act="sof" data-id="'+esc(c.id)+'" data-t="'+esc(S.sellerTab||'orders')+'" aria-pressed="'+(c.id===S.did)+'">'+logoBox(nm,c.id,coLogo(c,sh))+'<span class="cotx">'+esc(nm)+'</span></button>'}).join('')+'</div>';
+  if(b.cos.length){
+    const cur=b.cos.find(c=>c.id===S.did),ch=S.coShown&&S.coShown!==S.did;
+    h+='<div class="cos" role="group" aria-label="'+esc(L('Компания','Kompaniya'))+'"><div class="tbar co">'+b.cos.map(c=>{const i=coInfo(c);return '<button type="button" class="coi" data-act="sof" data-id="'+esc(c.id)+'" data-t="'+esc(S.sellerTab||'orders')+'" aria-pressed="'+(c.id===S.did)+'" aria-label="'+esc(i.nm)+'" title="'+esc(i.nm)+'">'+logoBox(i.nm,c.id,i.lg)+'</button>'}).join('')+'</div>'
+      +'<div class="cobig'+(ch?' coin':'')+'" aria-live="polite">'+(cur?coBigHTML(coInfo(cur)):'')+'</div></div>';
+  }
   return h+'<div class="tbar" role="group" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+b.tabs.map(x=>'<button type="button" class="chip" data-act="'+x.a+'"'+dataAttrs(x.d)+' aria-pressed="'+(b.cur===x.id)+'">'+esc(x.n)+badgeHTML(x.b,x.c)+'</button>').join('')+'</div>';
 }
 /* полоска перерисовывается вместе с меню, чтобы числа на вкладках не отставали; прокрутка в сторону не сбрасывается, а сменившийся раздел ставится по центру */
@@ -1820,6 +1851,7 @@ function paintBar(){
     else nc.scrollLeft=csl;
   }
   bar.dataset.did=S.did;
+  S.coShown=S.did;
   const tb=bar.querySelector('.tbar:not(.co)');
   if(!tb||!b)return;
   const on=tb.querySelector('[aria-pressed="true"]');
@@ -7250,7 +7282,10 @@ async function openShop(did){
   S.switching=true;
   try{
     if(S.did&&(S.dirty||S.saving))await flushSave();
-    view.innerHTML='<div class="wrap page"><div class="empty"><b>'+L('Загружаем каталог','Katalog yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div></div>';
+    const wait='<div class="empty"><b>'+L('Загружаем каталог','Katalog yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>',sb=S.view==='seller'&&$('#tbar')?$('#sbody'):null;
+    // смена компании внутри панели продавца: ряд компаний и вкладки остаются на экране, надпись о загрузке только вместо содержимого под ними
+    if(sb){sb.innerHTML=wait;const hr=view.querySelector('.hrow');if(hr)hr.style.visibility='hidden'}
+    else view.innerHTML='<div class="wrap page">'+wait+'</div>';
     let r=S.initData?await api('GET','/api/bootstrap',undefined,did):null;
     if(!r||r.status===401)r=await api('GET','/api/config',undefined,did);
     if(!r.ok||!r.data){
@@ -9141,7 +9176,7 @@ document.addEventListener('click',e=>{
     else toast(lab);
   }
   else if(a==='stab'){sellerOpen(t.dataset.t);menuSet(false)}
-  else if(a==='sof'){menuSet(false);enterSeller(t.dataset.id,t.dataset.t)}
+  else if(a==='sof'){menuSet(false);coSwitch(t.dataset.id,t.dataset.t)}
   else if(a==='leaverole'){leaveRole()}
   else if(a==='otab'){ownOpen(t.dataset.t);menuSet(false)}
   else if(a==='rdays'){const v=Number(t.dataset.v);if(RP_DAYS.includes(v)&&v!==S.rep.days){S.rep.days=v;S.rep.sel=-1;S.rep.hov=-1;S.rep.allP=false;loadReport()}}
