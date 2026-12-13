@@ -584,11 +584,14 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .csh3{font-size:15px;font-weight:600}
 .csh4,.csh5{font-size:13px;color:var(--ink-2);margin-top:6px}
 .csh5{margin-top:2px;font-weight:600}.csh5.up{color:var(--ok)}.csh5.down{color:var(--bad)}
-.csd{display:flex;justify-content:center;margin:10px 0 12px}
-.csdn{width:170px;height:170px;border-radius:50%;display:grid;place-items:center}
-.csdn>div{width:106px;height:106px;border-radius:50%;background:var(--surface);display:grid;place-items:center;text-align:center}
-.csdn b{font-family:var(--f-display);font-size:28px;display:block}
-.csdn small{display:block;font-size:12px;color:var(--ink-2)}
+.csd{display:flex;justify-content:center;margin:12px 0 14px}
+.csdn{position:relative;width:176px;height:176px}
+.csdn svg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
+.csdn .tr{stroke:var(--surface-2)}
+.csdn>div{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.csdn b{font:700 17px/1.1 var(--f-display);display:block;white-space:nowrap}
+.csdn small{display:block;font-size:12px;color:var(--ink-2);margin-top:4px}
+.csl span small{display:inline;font-size:12.5px;font-weight:500;color:var(--ink-2);white-space:nowrap}
 .csl{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
 .csl i{width:14px;height:14px;border-radius:50%;flex:none}
 .csl span{flex:1;min-width:0;font-weight:600}
@@ -4449,16 +4452,29 @@ function csOpenHTML(t,op){
     +rows.map(x=>'<div class="csl"><i style="background:'+x[3]+'"></i><span>'+x[0]+'</span><em>'+(LANG==='uz'?x[1]+' ta':ordTxt(x[1]))+'</em><b>'+esc(money(x[2]))+'</b></div>').join('')
     +'<p class="rnote">'+L('Новые и в работе — сколько их сейчас: они войдут в оборот, когда их выдадут. Отменены — за выбранный период, в оборот не входят.','Yangi va ishlanayotganlar hozirgi holat: ular topshirilganda aylanmaga kiradi. Bekor qilinganlar tanlangan davr uchun, aylanmaga kirmaydi.')+'</p></div>';
 }
-/* круглая диаграмма «Как заплатили»: из чего состоит оборот */
+/* кольцо «Как заплатили»: из чего состоит оборот */
 function csPayHTML(r){
   const seg=[['cash','#14C58A'],['card','#2D8CFF'],['bank','#8E5CF6'],['credit','#FF4B4B']].map(x=>[payShort(x[0]),(r.pm[x[0]]||{}).sum||0,x[1]]).filter(x=>x[1]>0);
   const tot=seg.reduce((a,x)=>a+x[1],0);
   if(!tot)return '';
+  /* кольцо из дуг (SVG): тонкое, у каждой доли закруглённые концы и просвет до соседних. Совсем малая доля всё равно рисуется короткой дугой (иначе её не видно и она налезает на соседние), лишнее вычитается из крупных долей; точные проценты в списке */
+  const R=40,SW=9,GAP=3,MIN=GAP+SW+2,C=2*Math.PI*R,f=v=>v.toFixed(2);
+  const lens=seg.map(x=>x[1]/tot*C);
+  let d=lens.map(v=>Math.max(v,MIN));
+  const ex=d.reduce((a,v)=>a+v,0)-C,room=lens.reduce((a,v)=>a+(v>MIN?v-MIN:0),0);
+  if(seg.length>1&&ex>0)d=d.map((v,i)=>lens[i]>MIN?v-ex*(lens[i]-MIN)/room:v);
   let acc=0;
-  const grad=seg.map(x=>{const a=acc/tot*360;acc+=x[1];return x[2]+' '+a.toFixed(2)+'deg '+(acc/tot*360).toFixed(2)+'deg'}).join(',');
+  const arcs=seg.map((x,i)=>{
+    const dash=d[i]-GAP-SW;
+    const h=seg.length===1?'<circle cx="50" cy="50" r="'+R+'" fill="none" stroke="'+x[2]+'" stroke-width="'+SW+'"/>'
+      :'<circle cx="50" cy="50" r="'+R+'" fill="none" stroke="'+x[2]+'" stroke-width="'+SW+'" stroke-linecap="round" stroke-dasharray="'+f(dash)+' '+f(C-dash)+'" stroke-dashoffset="-'+f(acc+GAP/2+SW/2)+'"/>';
+    acc+=d[i];
+    return h;
+  }).join('');
+  const pc=v=>{const n=Math.round(v/tot*100);return n<1?'&lt;1%':Math.min(n,seg.length>1?99:100)+'%'};
   return '<div class="card"><h3>'+L('Как заплатили','Qanday toʻlandi')+'</h3>'
-    +'<div class="csd"><div class="csdn" aria-hidden="true" style="background:conic-gradient('+grad+')"><div><b style="font-size:20px">'+esc(cCompact(tot))+'</b><small>'+L('сум','soʻm')+'</small></div></div></div>'
-    +seg.map(x=>'<div class="csl"><i style="background:'+x[2]+'"></i><span>'+esc(x[0])+'</span><b>'+esc(money(x[1]))+'</b></div>').join('')+'</div>';
+    +'<div class="csd"><div class="csdn" aria-hidden="true"><svg viewBox="0 0 100 100" focusable="false"><circle class="tr" cx="50" cy="50" r="'+R+'" fill="none" stroke-width="'+SW+'"/>'+arcs+'</svg><div><b>'+esc(cCompact(tot))+'</b><small>'+L('сум','soʻm')+'</small></div></div></div>'
+    +seg.map(x=>'<div class="csl"><i style="background:'+x[2]+'"></i><span>'+esc(x[0])+' <small>'+pc(x[1])+'</small></span><b>'+esc(money(x[1]))+'</b></div>').join('')+'</div>';
 }
 /* вкладка «Оборот» (в «Деньгах» у доставщика) и «Итоги доставки» у продавца */
 function crStatsHTML(){
@@ -6949,7 +6965,7 @@ const ABOUT_ROLES=[
   ['В меню ☰ внизу есть «Написать нам»: сообщите об ошибке, предложите новую функцию или напишите о другом. Ваше сообщение получит владелец площадки.','☰ menyuning pastida «Bizga yozish» bor: xato haqida xabar bering, yangi funksiya taklif qiling yoki boshqa narsa haqida yozing. Xabaringizni platforma egasi oladi.']]},
  {img:'cr-stats',h:['Оборот','Aylanma'],cap:['Оборот и продажи','Aylanma va sotuvlar'],li:[
   ['Кнопка «Оборот» в «Деньгах»: оборот — это сумма выданных заказов за «Сегодня», 7 дней, 30 дней или год. В карточке число выданных заказов, средний заказ, скидки и сравнение с прошлым периодом.','«Pul» boʻlimidagi «Aylanma» tugmasi: aylanma — bu «Bugun», 7 kun, 30 kun yoki yil uchun topshirilgan buyurtmalar summasi. Kartochkada topshirilgan buyurtmalar soni, oʻrtacha buyurtma, chegirmalar va oldingi davr bilan taqqoslash.'],
-  ['«Ещё не в обороте»: новые и в работе (сколько их сейчас) и отменённые за период. Ниже круглая диаграмма «Как заплатили» (наличные, карта, перечисление, в долг), график по дням (если выдачи были минимум в двух днях) и «Откуда продажи» (заказы с доставкой и продажа на месте).','«Hali aylanmada emas»: yangi va ishlanayotganlar (hozir nechtaligi) hamda davr ichida bekor qilinganlar. Pastda «Qanday toʻlandi» doiraviy diagrammasi (naqd, karta, oʻtkazma, qarzga), kunlar boʻyicha grafik (topshirish kamida ikki kunda boʻlsa) va «Sotuvlar qayerdan» (yetkazib berish buyurtmalari va joyida sotuv).'],
+  ['«Ещё не в обороте»: новые и в работе (сколько их сейчас) и отменённые за период. Ниже кольцо «Как заплатили» (наличные, карта, перечисление, в долг; в центре сумма оборота, в списке сумма и доля каждого способа), график по дням (если выдачи были минимум в двух днях) и «Откуда продажи» (заказы с доставкой и продажа на месте).','«Hali aylanmada emas»: yangi va ishlanayotganlar (hozir nechtaligi) hamda davr ichida bekor qilinganlar. Pastda «Qanday toʻlandi» halqasi (naqd, karta, oʻtkazma, qarzga; markazda aylanma summasi, roʻyxatda har bir usulning summasi va ulushi), kunlar boʻyicha grafik (topshirish kamida ikki kunda boʻlsa) va «Sotuvlar qayerdan» (yetkazib berish buyurtmalari va joyida sotuv).'],
   ['В самом низу список заказов: нажмите на строку, чтобы увидеть товары, телефон и адрес. Отменённая продажа или заказ в оборот не входят, они помечены «Отменена».','Eng pastda buyurtmalar roʻyxati: tovarlar, telefon va manzilni koʻrish uchun qatorni bosing. Bekor qilingan sotuv yoki buyurtma aylanmaga kirmaydi, u «Bekor qilingan» deb belgilangan.'],
   ['Доставщик видит только свои заказы. Продавец и владелец вверху переключают «Мои / Все доставщики» и видят ещё оборот по каждому доставщику; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца то же есть на вкладке «Итоги доставки».','Yetkazuvchi faqat oʻz buyurtmalarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi va har bir yetkazuvchi boʻyicha aylanmani ham koʻradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida xuddi shu «Yetkazish natijalari» boʻlimida bor.'],
   ['Если данных за весь период нет, вверху видна строка «Данные ведутся с …»: раньше этой даты приложение их не хранило.','Butun davr uchun maʼlumot boʻlmasa, tepada «Maʼlumotlar … dan yuritiladi» qatori koʻrinadi: bu sanadan oldin ilova ularni saqlamagan.']]},
