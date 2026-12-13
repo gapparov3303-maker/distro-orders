@@ -185,6 +185,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .strike{text-decoration:line-through;color:var(--ink-2)}
 .crpill{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--edge);white-space:nowrap}
 .crpill.bad{color:var(--bad);border-color:var(--bad)}
+.crpill.ok{color:var(--ok);border-color:var(--ok);background:var(--ok-soft)}
 .crdn .ordlist{padding-bottom:10px}
 .crx{padding:0 0 10px;font-size:13px}
 .crx .pmute{margin-top:4px}
@@ -4422,7 +4423,9 @@ function csRowHTML(x,all){
   const sub=[x.id,jrDate(x.t)];
   if(all)sub.push(x.crn||L('без доставщика','yetkazuvchisiz'));
   if(x.f)sub.push(L('на месте','joyida'));
-  const pill=cx?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':'<span class="crpill'+(x.pm==='credit'?' bad':'')+'">'+esc(payShort(x.pm))+'</span>';
+  /* «В долг» — красная метка; когда долг по заказу уже погашен (dc приходит с сервера), зелёная «Долг закрыт» */
+  const dcl=x.pm==='credit'&&!!x.dc;
+  const pill=cx?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':dcl?'<span class="crpill ok">'+L('Долг закрыт','Qarz yopilgan')+'</span>':'<span class="crpill'+(x.pm==='credit'?' bad':'')+'">'+esc(payShort(x.pm))+'</span>';
   let h='<div class="crdn"><button type="button" class="crrow" data-act="csrow" data-id="'+esc(x.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(x.nm||x.id)+'</b><small>'+esc(sub.join(' · '))+'</small></span><span class="s"><b'+(cx?' class="strike"':'')+'>'+money(x.a)+'</b>'+pill+'</span></button>';
   if(open){
     h+='<div class="crx">'+(x.it&&x.it.length?'<div class="pls">'+x.it.map(it=>'<div class="pl">'+itemRow(it)+'</div>').join('')+'</div>':'<div class="pmute">'+L('Состав заказа не сохранился','Buyurtma tarkibi saqlanmagan')+'</div>')

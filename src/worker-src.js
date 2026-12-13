@@ -1531,6 +1531,19 @@ function lgState(rows, base, all) {
   for (const q of queue) { const t = Math.min(q.r, paid); q.r -= t; paid -= t; }
   return { bal, open: queue.filter(q => q.r > 0) };
 }
+/* Какие из заказов ids уже погашены. Платежи гасят долги по очереди, старые первыми (как в lgState), поэтому заказ погашен, если его запись о долге есть в журнале и в очереди открытых её нет.
+   Если записи о заказе нет (она ушла в base), он погашен только когда у покупателя вообще нет долга. Пустой журнал ничего не говорит: такой заказ не считается погашенным. Отменённый платёж (rv) долг возвращает: lgState его не учитывает. */
+function lgClosed(lg, ids) {
+  const out = new Set();
+  if (!lg || !Array.isArray(lg.rows) || (!lg.rows.length && !lg.base)) return out;
+  const st = lgState(lg.rows, lg.base), open = new Set(st.open.map(q => q.ref));
+  const live = new Set(lg.rows.filter(r => r.k === 'ch' && r.ref).map(r => r.ref));
+  ids.forEach(id => {
+    if (live.has(id)) { if (!open.has(id)) out.add(id); }
+    else if (st.bal <= 0) out.add(id);
+  });
+  return out;
+}
 /* Когда срок и сколько просрочено на день today. */
 function lgDue(open, today) {
   let over = 0, days = 0;
@@ -2268,6 +2281,15 @@ export class Shop {
       x.ph = cleanStr(o.phone || '', 25); x.ad = cleanStr(o.address || '', 200);
       x.it = (o.items || []).slice(0, 100).map(it => ({ id: it.id, name: it.name, uz: it.uz || '', amount: it.amount, unit: it.unit, price: it.price, qty: it.qty, bp: it.bp, box: it.box, blk: it.blk }));
     });
+    // у заказов «в долг»: dc = 1, если долг по ним уже погашен (смотрим журнал расчётов покупателя)
+    const dc = r.list.filter(x => x.pm === 'credit' && !x.x && om.get(x.id) && om.get(x.id).uid);
+    if (dc.length) {
+      const uids = [...new Set(dc.map(x => om.get(x.id).uid))], lgs = await this.getMany(uids.map(u => 'lg:' + u));
+      uids.forEach(u => {
+        const done = lgClosed(lgs.get('lg:' + u), dc.filter(x => om.get(x.id).uid === u).map(x => x.id));
+        dc.forEach(x => { if (done.has(x.id)) x.dc = 1; });
+      });
+    }
     return r;
   }
   /* Процент комиссии площадки: у первого дистрибьютора по умолчанию 0, у остальных его ставит площадка при создании. */
