@@ -15776,6 +15776,10 @@ await t('доставка «Деньги»: три числа сверху (об
   e.S.cr.mt = 'turn';
   const tn = nb(e.crMoneyHTML());
   assert.ok(/data-v="turn" aria-pressed="true"/.test(tn) && /class="filters"/.test(tn) && !tn.includes('id="cashhist"') && !tn.includes('id="debts"'), 'на «Обороте» выбор периода и итоги');
+  // вёрстка верхней карточки: оборот на всю ширину, два других числа в одну строку под ним; шрифт сжимается по ширине экрана (у настоящего шрифта знаки широкие: три числа в ряд налезали друг на друга)
+  assert.ok(/\.crtop\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(crHtml) && /\.crtop>div:first-child\{grid-column:1\/-1/.test(crHtml), 'сетка: оборот на всю ширину, ниже две ячейки');
+  assert.ok(/\.crtop b\{[^}]*font:800 clamp\(13px,4\.2vw,16px\)[^}]*white-space:nowrap/.test(crHtml) && /\.crtop>div:first-child b\{font-size:clamp\(17px,6vw,22px\)\}/.test(crHtml), 'размер чисел зависит от ширины экрана, перенос запрещён');
+  assert.ok(!/\.crtop>div\{flex:1/.test(crHtml) && !/\.crtop\{display:flex/.test(crHtml), 'старой строки в три числа нет');
   e.S.cr.mt = 'debts'; e.S.cr.dbt.open = 55;
   const dd = e.crMoneyHTML();
   assert.ok(dd.includes('id="debts"') && !/crtop|crmt/.test(dd), 'карточка должника на весь экран, без верхней части');
