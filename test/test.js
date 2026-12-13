@@ -15225,13 +15225,13 @@ await t('новые заказы: экран — вторая вкладка, с
   const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i > 0, a); const j = html.indexOf(b, i + a.length); assert.ok(j > i, b); return html.slice(i, j); };
   // вкладка: последняя в ряду, только тем, кто может записывать, или у кого уже есть записи; в значок меню не входит
   const tabs = cut('const crTabs=', '\nfunction courierOpen');
-  assert.ok(/\['today'[^\n]*\n[^\n]*\['calls',L\('Новые','Yangi'\),S\.cr\.calls\.length\]/.test(tabs) && /onsCan\(\)\|\|S\.cr\.calls\.length/.test(tabs), 'вкладка «Новые» вторая, сразу после «Сегодня»');
+  assert.ok(/\['today'[^\n]*\n[^\n]*\['calls',L\('Заказы','Buyurtmalar'\),S\.cr\.calls\.length\]/.test(tabs) && /onsCan\(\)\|\|S\.cr\.calls\.length/.test(tabs), 'вкладка «Заказы» (записи по звонку) вторая, сразу после «Продажи»');
   assert.ok(/S\.cr\.tab==='calls'\?crCallsHTML\(\)/.test(html) && /if\(tab==='calls'\)\{loadCfg\(\);loadCrCalls\(\)\}/.test(html), 'вкладка рисуется и подгружает записи');
   assert.ok(/S\.ons\.edit\?L\('Изменить заказ'/.test(html) && /S\.ons\.mode==='rec'\?L\('Новый заказ'/.test(html), 'заголовки формы');
   assert.ok(/a==='crcnew'/.test(html) && /a==='crcedit'/.test(html) && /a==='crcsell'/.test(html) && /a==='crcdel'/.test(html) && /a==='crcsave'/.test(html) && /a==='crcdate'/.test(html), 'кнопки подключены');
   assert.ok(/\['calls',L\('Новые заказы','Yangi buyurtmalar'\),S\.sca\.list\.length\]/.test(html) && /S\.sellerTab==='calls'\)b\.innerHTML=sellerCallsHTML\(\)/.test(html) && /\/api\/admin\/calls/.test(html), 'вкладка у продавца');
   assert.ok(/\.\.\.\(o\.pre\?\{pre:o\.pre\}:\{\}\)/.test(html) && /e==='pre_gone'/.test(html), 'продажа по записи отправляет pre и понимает отказ');
-  assert.ok(html.includes("{h:['Новые заказы','Yangi buyurtmalar'],li:[") && html.includes('вкладка «Новые», кнопка «＋ Новый заказ»') && html.includes('«Yangi» boʻlimi, «＋ Yangi buyurtma» tugmasi') && html.includes('Запись ничего не откладывает') && html.includes('Yozuv hech narsani ajratib qoʻymaydi'), '«О нас»: раздел про новые заказы на двух языках');
+  assert.ok(html.includes("{h:['Новые заказы','Yangi buyurtmalar'],li:[") && html.includes('вкладка «Заказы», кнопка «＋ Новый заказ»') && html.includes('«Buyurtmalar» boʻlimi, «＋ Yangi buyurtma» tugmasi') && html.includes('Запись ничего не откладывает') && html.includes('Yozuv hech narsani ajratib qoʻymaydi'), '«О нас»: раздел про новые заказы на двух языках');
   assert.ok(/if\(\(o\.pre\|\|o\.edit\)&&o\.step==='goods'\)\{onsClose\(\);return\}/.test(html), '«Назад» из правки и из продажи по записи закрывает форму, на выбор покупателя не уходит');
   assert.ok(/askConfirm\(L\('Удалить запись[^\n]*async\(\)=>\{[\s\S]*\/api\/courier\/calls\/del/.test(cut('function crcDel(id){', 'function crcDiscMsg')), 'удаление записи с вопросом, запрос на удаление внутри ответа «да»');
   assert.ok(/async function crcSave\(\)\{[\s\S]*?onsPrBad\(\)[\s\S]*?api\('POST','\/api\/courier\/calls',body\)/.test(html), 'перед записью проверяется цена');
@@ -15599,7 +15599,7 @@ await t('итоги доставки в Excel: все доставщики ил�
 });
 
 
-/* ---------- экран «Доставка»: вкладки «Заказы» и «Деньги» (Оборот / Касса / Должники) ---------- */
+/* ---------- экран «Доставка»: вкладки «Продажа», «Заказы» и «Деньги» (Оборот / Касса / Должники) ---------- */
 const crHtml = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), crShared = fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8');
 /* кусок кода верхнего уровня по имени: до следующей строки, которая начинается не с пробела и не с «}» */
 const crTop = name => {
@@ -15629,7 +15629,7 @@ const crOrd = (id, status, over) => Object.assign({ id, status, mode: 'delivery'
 await t('доставка: настоящий код — «Оборот» открыт по умолчанию, строка лимита в «Кассе», «Деньги» перерисовываются при приходе оборота, шаг «Назад» без значения, подсказки про «Заказы»', async () => {
   // начальное состояние экрана берём из настоящей функции, а не из заготовки теста
   const nc = new Function('newDebts', crTop('newCour') + '\nreturn newCour;')(() => ({ open: null }));
-  assert.deepEqual([nc().tab, nc().mt], ['today', 'turn'], 'вкладка «Заказы», в «Деньгах» открыт «Оборот»');
+  assert.deepEqual([nc().tab, nc().mt], ['today', 'turn'], 'вкладка «Продажа», в «Деньгах» открыт «Оборот»');
   // «Касса»: строка с лимитом и сроком сдачи (раньше жила в большой карточке)
   const cashHtml = (lang, c) => {
     const S = { cr: Object.assign({ lim: 0, dl: 1, cash: 0, cs: '', late: 0, ask: 0, cashOk: false, nv: [], rows: [] }, c) };
@@ -15662,12 +15662,17 @@ await t('доставка: настоящий код — «Оборот» отк
   nv.S.cr.tab = 'calls'; nv.navSync();
   assert.equal(nv.S.nav.map(e => (e.tab || '') + (e.mt ? '/' + e.mt : '')).join(' > '), ' > today > money/turn', 'шаг «Деньги» без значения = «Оборот»');
   // подсказки в тексте
-  assert.ok(crHtml.includes('Найдите его на вкладке «Заказы» и нажмите «Доставлен покупателю».') && crHtml.includes('Uni «Buyurtmalar» boʻlimidan topib, «Xaridorga yetkazildi» tugmasini bosing.'), 'подсказка после неудачной выдачи: вкладка «Заказы»');
-  assert.ok(crHtml.includes('На вкладке «Заказы» вверху кнопка «＋ Продажа на месте».') && crHtml.includes('«Buyurtmalar» sahifasining tepasida «＋ Joyida sotuv» tugmasi bor.'), '«О нас»: продажа на месте — на «Заказах»');
+  assert.ok(crHtml.includes('Найдите его на вкладке «Продажа» и нажмите «Доставлен покупателю».') && crHtml.includes('Uni «Sotuv» boʻlimidan topib, «Xaridorga yetkazildi» tugmasini bosing.'), 'подсказка после неудачной выдачи: вкладка «Продажа»');
+  assert.ok(crHtml.includes('На вкладке «Продажа» вверху кнопка «＋ Продажа на месте».') && crHtml.includes('«Sotuv» sahifasining tepasida «＋ Joyida sotuv» tugmasi bor.'), '«О нас»: продажа на месте — на вкладке «Продажа»');
   assert.ok(!/на вкладке «Сегодня»/.test(crHtml) && !/«Сегодня» вверху/.test(crHtml), 'старого названия вкладки в подсказках нет');
+  // «О нас»: картинка с вкладкой «Продажа» подписана новым именем на обоих языках
+  assert.ok(crHtml.includes("{img:'cr-today',h:['Продажа','Sotuv'],cap:['Продажа: заказы на сегодня','Sotuv: bugungi buyurtmalar']"), '«О нас»: картинка «Продажа» подписана новым именем (RU и UZ)');
+  // README: новые названия вкладок, старые только как «раньше»
+  const rdm = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rdm.includes('Вкладки: «Продажа», «Заказы», «Деньги» (по-узбекски «Sotuv», «Buyurtmalar», «Pul»)') && rdm.includes('`crTabs` даёт `today` («Продажа»), `calls` («Заказы», условно) и `money` («Деньги»)'), 'README: вкладки доставщика названы по-новому');
 });
 
-await t('«Новые»: сводки сверху — число заказов, примерная сумма, «По продуктам» (количество, сумма, доля, полоса); сумма равна сумме карточек', async () => {
+await t('«Заказы» (записи по звонку): сводки сверху — число заказов, примерная сумма, «По продуктам» (количество, сумма, доля, полоса); сумма равна сумме карточек', async () => {
   const items = [
     { id: 'p1', name: 'Крылышки', uz: 'Qanotlar', price: 52000, amount: 1, unit: 'kg' },
     { id: 'p2', name: 'Окорочка', uz: 'Son', price: 35000, amount: 1, unit: 'kg' },
@@ -15725,7 +15730,7 @@ await t('«Новые»: сводки сверху — число заказов
   assert.ok(/return h\+crcStatsHTML\(c\.calls\)\+crcGroups\(c\.calls,crcToday\(\),false\);/.test(crHtml) && /return intro\+crcStatsHTML\(d\.list\)\+crcGroups\(d\.list,d\.today\|\|crcToday\(\),true\);/.test(crHtml), 'доставщик и продавец');
   const crCalls = crTop('crCallsHTML'); assert.ok(crCalls.indexOf('if(!c.calls.length)return') < crCalls.indexOf('crcStatsHTML'), 'при пустом списке сводок нет');
   // «О нас»: у доставщика и у продавца
-  assert.ok(crHtml.includes('Сверху вкладки «Новые» две сводки по всем записям.') && crHtml.includes('«По продуктам»: сколько чего нужно привезти') && crHtml.includes('«Yangi» sahifasining tepasida barcha yozuvlar boʻyicha ikkita xulosa.') && crHtml.includes('«Mahsulotlar boʻyicha»: nimadan qancha olib borish kerak'), '«О нас»: сводки описаны у доставщика на двух языках');
+  assert.ok(crHtml.includes('Сверху вкладки «Заказы» две сводки по всем записям.') && crHtml.includes('«По продуктам»: сколько чего нужно привезти') && crHtml.includes('«Buyurtmalar» sahifasining tepasida barcha yozuvlar boʻyicha ikkita xulosa.') && crHtml.includes('«Mahsulotlar boʻyicha»: nimadan qancha olib borish kerak'), '«О нас»: сводки описаны у доставщика на двух языках');
   assert.ok(crHtml.includes('Те же сводки (общая и «По продуктам») есть и там: они считают записи всех доставщиков вместе.') && crHtml.includes('Yuqoridagi xulosalar (jami va «Mahsulotlar boʻyicha») shu yerda ham bor'), '«О нас»: и у продавца');
   // вёрстка
   assert.ok(/\.crsh\{border-color:var\(--accent\)\}/.test(crHtml) && /\.crsh>b\{[^}]*clamp\(20px,6\.4vw,28px\)[^}]*white-space:nowrap/.test(crHtml) && /\.crsr1 b\{[^}]*white-space:nowrap/.test(crHtml) && /\.crsr1>span\{[^}]*min-width:0[^}]*overflow-wrap:anywhere/.test(crHtml) && /\.crsb\{display:flex;gap:2px;height:10px/.test(crHtml) && /\.crsb i\{min-width:3px\}/.test(crHtml), 'сумма крупно и не переносится; длинное название переносится, количество нет; полоса видна и при малой доле');
@@ -15770,16 +15775,16 @@ await t('«Как заплатили»: тонкое кольцо из дуг (�
   assert.ok(/\.csdn\{position:relative;width:176px;height:176px\}/.test(crHtml) && /\.csdn svg\{[^}]*transform:rotate\(-90deg\)/.test(crHtml) && /\.csdn b\{font:700 17px\/1\.1 var\(--f-display\);display:block;white-space:nowrap\}/.test(crHtml) && /\.csdn>div\{position:absolute;inset:0;display:grid;place-content:center/.test(crHtml) && /\.csl span small\{display:inline;/.test(crHtml), 'вёрстка кольца и процента');
 });
 
-await t('доставка: вкладки в один ряд — Заказы, Новые (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
+await t('доставка: вкладки в один ряд — Продажа, Заказы (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
   const names = f => f.crTabs().map(x => x[0]);
   const ru = crEnv('ru');
-  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Заказы'], ['calls', 'Новые'], ['money', 'Деньги']], 'агент: три вкладки, «Итогов» нет');
-  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Buyurtmalar', 'Yangi', 'Pul']);
+  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Продажа'], ['calls', 'Заказы'], ['money', 'Деньги']], 'агент: три вкладки, «Итогов» нет');
+  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Sotuv', 'Buyurtmalar', 'Pul']);
   const plain = crEnv('ru', { hub: { me: {} } });
-  assert.deepEqual(names(plain), ['today', 'money'], 'без права записывать вкладки «Новые» нет');
+  assert.deepEqual(names(plain), ['today', 'money'], 'без права записывать вкладки «Заказы» нет');
   plain.S.cr.calls = [{ id: 'q1' }, { id: 'q2' }];
   assert.deepEqual([names(plain), plain.crTabs()[1][2]], [['today', 'calls', 'money'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
-  // значки: «Заказы» — свободные заказы; «Деньги» — вопросы по сдаче, просрочка и просроченные должники (красный значок)
+  // значки: «Продажа» — заказы без доставщика; «Деньги» — вопросы по сдаче, просрочка и просроченные должники (красный значок)
   const e = crEnv('ru');
   e.S.cr.orders = [crOrd('N-1', 'ready'), crOrd('N-2', 'ready', { crn: 'Азиз' }), crOrd('N-3', 'ready'), crOrd('N-4', 'done')];
   Object.assign(e.S.cr, { ask: 2, late: 3 }); e.S.cr.dbt.late = 4;
@@ -15793,7 +15798,7 @@ await t('доставка: вкладки в один ряд — Заказы, �
   o.courierOpen('debts'); assert.deepEqual([o.S.cr.tab, o.S.cr.mt], ['money', 'debts']);
   o.courierOpen('turn'); assert.deepEqual([o.S.cr.tab, o.S.cr.mt], ['money', 'turn'], 'ссылка «Оборот за день, неделю, месяц» открывает «Оборот»');
   o.courierOpen('today'); o.courierOpen('stats'); assert.deepEqual([o.S.cr.tab, o.S.cr.mt], ['money', 'turn'], 'бывшая вкладка «Итоги» теперь «Оборот» внутри «Денег»');
-  o.courierOpen('nonsense'); assert.equal(o.S.cr.tab, 'today', 'неизвестное имя — «Заказы»');
+  o.courierOpen('nonsense'); assert.equal(o.S.cr.tab, 'today', 'неизвестное имя — «Продажа»');
   o.rec.calls.length = 0;
   o.courierOpen('money'); assert.ok(['loadCrDebts', 'loadCrCash', 'loadCrStats'].every(n => o.rec.calls.some(c => c[0] === n)), 'на «Деньгах» грузятся и касса, и должники, и оборот: все три числа сверху');
   assert.equal(crEnv('ru').S.cr.mt, 'turn', 'по умолчанию в «Деньгах» открыт «Оборот»');
@@ -15802,7 +15807,7 @@ await t('доставка: вкладки в один ряд — Заказы, �
   assert.ok(/t\.hidden=!x/.test(crHtml) && /if\(c\)c\.innerHTML=S\.ons\.open\?'':/.test(crHtml), 'в форме вкладок нет, а название есть');
 });
 
-await t('доставка «Заказы»: кнопка вместо большой карточки, одна рамка предупреждений, без денег и сумм, «Везти» / «Можно взять», чужие свёрнуты, сделанное — короткими строками', async () => {
+await t('доставка «Продажа»: кнопка вместо большой карточки, одна рамка предупреждений, без денег и сумм, «Везти» / «Можно взять», чужие свёрнуты, сделанное — короткими строками', async () => {
   const mk = (lang, over) => {
     const e = crEnv(lang, over);
     e.S.cr.orders = [crOrd('N-10', 'ready', { crn: 'Рустам', mine: true }), crOrd('N-11', 'ready'), crOrd('N-12', 'ready', { crn: 'Азиз', name: 'Нилуфар' }),
