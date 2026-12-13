@@ -15816,7 +15816,7 @@ await t('доставка «Заказы»: кнопка вместо больш
   assert.ok(!/crtodo/.test(h) && !/crsum/.test(h), 'пока ничего не мешает и наличных нет — рамки и строки нет');
   assert.deepEqual([...h.matchAll(/<h3 class="dsub">([^<]*)</g)].map(m => m[1]), ['Везти · 1', 'Можно взять · 1', 'Сделано сегодня · 2', 'Отменено сегодня · 1']);
   assert.ok(!x.replace(/<[^>]+>/g, '').includes('1 300 000') && !/class="pmute" style="font-weight:500"/.test(h), 'у «Сделано» общей суммы нет: деньги смотрят в «Деньгах»');
-  assert.ok(/<button type="button" class="btn ghost sm" style="margin:2px 0 10px" data-act="crtab" data-v="turn">Оборот за день, неделю, месяц →<\/button>/.test(h), 'под сделанным ссылка на «Оборот»');
+  assert.ok(/<\/div><button type="button" class="btn ghost" style="width:100%;margin:10px 0" data-act="crtab" data-v="turn">Оборот за день, неделю, месяц →<\/button>/.test(h), 'под сделанным ссылка на «Оборот»: на всю ширину и с отступом сверху, чтобы не прилипала к последней карточке');
   assert.ok(!/data-v="turn"/.test(crEnv('ru').crTodayHTML()), 'если сегодня ничего не сделано, ссылки нет');
   assert.deepEqual(e.rec.cards, ['N-10', 'N-11'], 'полные карточки только у «Везти» и «Можно взять»');
   assert.ok(/data-act="crother" aria-expanded="false"[^>]*><span class="l"><b>Взяли другие · 1<\/b>/.test(h) && !h.includes('Нилуфар'), 'чужие свёрнуты в одну строку');
