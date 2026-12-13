@@ -207,6 +207,22 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crc .note{overflow-wrap:anywhere}
 .btn.crc-del{color:var(--bad)}
 .crc-late{color:var(--bad)}
+.crsh{border-color:var(--accent)}
+.crsh small{display:block;font-size:12px;color:var(--ink-2)}
+.crsh>b{display:block;font:800 clamp(20px,6.4vw,28px)/1.15 var(--f-display);margin:4px 0 12px;white-space:nowrap}
+.crsh>b i{font-size:.55em;font-style:normal}
+.crsg{display:flex;gap:8px;flex-wrap:wrap}
+.crst{background:var(--surface-2);border:1.5px solid var(--edge);border-radius:999px;height:36px;padding:0 12px;font-size:13px;font-weight:600;display:inline-flex;align-items:center}
+.crsp h3{margin-bottom:0}
+.crsb{display:flex;gap:2px;height:10px;border-radius:6px;overflow:hidden;margin:10px 0 6px}
+.crsb i{min-width:3px}
+.crsr{padding:10px 0;border-top:1px solid var(--line)}
+.crsb+.crsr,.crsp>h3+.crsr{border-top:0}
+.crsr1{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.crsr1>span{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+.crsr1>span i{flex:none;width:10px;height:10px;border-radius:50%}
+.crsr1 b{font:700 16px var(--f-display);white-space:nowrap}
+.crsr2{display:flex;justify-content:space-between;gap:10px;margin:3px 0 0 18px;font-size:12.5px;color:var(--ink-2)}
 .pyrow input[type=date]{flex:1 1 150px;padding:8px 10px}
 .ons-buy{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:8px;background:var(--surface);border:1.5px solid var(--edge);border-radius:14px}
 .ons-buy>div{display:grid;gap:2px;min-width:0}
@@ -4143,6 +4159,38 @@ const crcQty=(p,q)=>isWt(p)?L(qtyStr(p,q),qtyTa(p,q)):L(q+' шт',q+' ta');
 const crcSum=x=>x.lines.reduce((s,l)=>{const p=crcProd(l.id);if(!p)return s;const b=unitPrice(p,l.q);return s+lineSum(l.p&&l.p<b?l.p:b,l.q)},0);
 const crcGoods=x=>x.lines.map(l=>{const p=crcProd(l.id);return p?esc(nm(p))+' · '+esc(crcQty(p,l.q)):'<i>'+esc(L('Товар удалён','Mahsulot oʻchirilgan'))+'</i>'}).join('<br>');
 const crcGoodsTxt=x=>x.lines.map(l=>{const p=crcProd(l.id);return p?nm(p)+' '+crcQty(p,l.q):L('товар удалён','mahsulot oʻchirilgan')}).join('; ');
+/* итоги по записям (вкладка «Новые» у доставщика и у продавца): сколько заказов, примерная сумма, по продуктам — сколько чего привезти, сумма и доля.
+   Сумма строки считается так же, как в карточке записи (цена каталога или своя пониже), поэтому общая сумма равна сумме карточек; удалённый товар не считается */
+const CRC_COL=['#14C58A','#2D8CFF','#FFB300','#8E5CF6','#FF4B4B','#7A8699'];
+const prodTxt=n=>LANG==='uz'?n+' ta mahsulot':n+' '+ruPl(n,['продукт','продукта','продуктов']);
+function crcStats(list){
+  const by={};let sum=0;
+  list.forEach(x=>x.lines.forEach(l=>{
+    const p=crcProd(l.id);
+    if(!p)return;
+    const b=unitPrice(p,l.q),v=lineSum(l.p&&l.p<b?l.p:b,l.q),r=by[l.id]||(by[l.id]={p,q:0,s:0});
+    r.q=r2(r.q+l.q);r.s+=v;sum+=v;
+  }));
+  const rows=Object.values(by).sort((a,b)=>b.s-a.s||(nm(a.p)<nm(b.p)?-1:1));
+  return {n:list.length,sum,rows};
+}
+function crcStatsHTML(list){
+  const t=crcStats(list),rows=t.rows,tag=x=>'<span class="crst">'+x+'</span>';
+  const ks=[...new Set(rows.map(r=>qtyKind(r.p)))],tot=ks.length===1?r2(rows.reduce((a,r)=>a+r.q,0)):0;
+  const big=num(t.sum).length>11?cCompact(t.sum):num(t.sum);
+  let h='<div class="card crsh"><small>'+L('Новые заказы, примерно','Yangi buyurtmalar, taxminan')+'</small><b>'+esc(big)+' <i>'+L('сум','soʻm')+'</i></b>'
+    +'<div class="crsg">'+tag(ordTxt(t.n))+(rows.length?tag(prodTxt(rows.length)):'')+(tot>0?tag(esc(qtyN(tot)+' '+pcsWord(rows[0].p)+' '+L('всего','jami'))):'')+'</div></div>';
+  if(!rows.length)return h;
+  const all=rows.reduce((a,r)=>a+r.s,0),col=i=>CRC_COL[Math.min(i,CRC_COL.length-1)];
+  h+='<div class="card crsp"><h3>'+L('По продуктам','Mahsulotlar boʻyicha')+'</h3>'
+    +(all>0?'<div class="crsb">'+rows.map((r,i)=>r.s>0?'<i style="flex:'+r.s+';background:'+col(i)+'"></i>':'').join('')+'</div>':'')
+    +rows.map((r,i)=>{
+      const pc=all>0&&r.s>0?Math.round(r.s/all*100):-1;
+      return '<div class="crsr"><div class="crsr1"><span><i style="background:'+col(i)+'"></i>'+esc(nm(r.p))+'</span><b>'+esc(crcQty(r.p,r.q))+'</b></div>'
+        +(r.s>0?'<div class="crsr2"><span>≈ '+money(r.s)+'</span><span>'+(pc<1?'&lt;1%':pc+'%')+'</span></div>':'')+'</div>';
+    }).join('')+'</div>';
+  return h;
+}
 function crcCardHTML(x,seller){
   const ph=[x.ph,x.ad].filter(Boolean).join(' · '),id=esc(x.id);
   return '<div class="card crc"><div class="crc-h"><b>'+esc(x.nm)+'</b><b class="crc-s">≈ '+money(crcSum(x))+'</b></div>'
@@ -4166,7 +4214,7 @@ function crCallsHTML(){
   if(onsCan())h+='<button type="button" class="btn" style="width:100%;margin-bottom:6px" data-act="crcnew">＋ '+L('Новый заказ','Yangi buyurtma')+'</button>';
   if(!c.callsOk)return h+loadingHTML();
   if(!c.calls.length)return h+'<div class="empty"><b>'+L('Записей пока нет','Hozircha yozuv yoʻq')+'</b>'+L('Покупатель позвонил и просит привезти товар? Запишите это здесь, а на месте поправьте вес и цену и продайте.','Xaridor qoʻngʻiroq qilib mahsulot keltirishni soʻradimi? Shu yerga yozing, joyida ogʻirlik va narxni tuzatib soting.')+'</div>';
-  return h+crcGroups(c.calls,crcToday(),false);
+  return h+crcStatsHTML(c.calls)+crcGroups(c.calls,crcToday(),false);
 }
 async function loadCrCalls(){
   if(!S.courier||!S.did)return;
@@ -4319,7 +4367,7 @@ function sellerCallsHTML(){
   const intro='<div class="pmute" style="margin-bottom:8px">'+L('Заказы по звонку, которые записали доставщики. Продать, изменить или удалить запись может только сам доставщик. Товар не откладывается.','Yetkazuvchilar yozgan qoʻngʻiroq buyurtmalari. Yozuvni faqat yetkazuvchining oʻzi sotadi, oʻzgartiradi yoki oʻchiradi. Mahsulot ajratib qoʻyilmaydi.')+'</div>';
   if(!d.ok)return intro+loadingHTML();
   if(!d.list.length)return intro+'<div class="empty"><b>'+L('Записей пока нет','Hozircha yozuv yoʻq')+'</b>'+L('Когда доставщик запишет заказ по звонку, он появится здесь.','Yetkazuvchi qoʻngʻiroq buyurtmasini yozsa, shu yerda paydo boʻladi.')+'</div>';
-  return intro+crcGroups(d.list,d.today||crcToday(),true);
+  return intro+crcStatsHTML(d.list)+crcGroups(d.list,d.today||crcToday(),true);
 }
 
 /* ---------- итоги доставки: доставщик видит свои, продавец и владелец ещё и всех доставщиков ---------- */
@@ -6917,8 +6965,9 @@ const ABOUT_ROLES=[
  {h:['Новые заказы','Yangi buyurtmalar'],li:[
   ['Покупатель позвонил или написал и просит привезти товар? Запишите это заранее: вкладка «Новые», кнопка «＋ Новый заказ». Выберите покупателя из базы, товары, когда привезти и, если нужно, заметку (например «к 10:00»). Как и «Продажа на месте», это доступно доставщику, который одновременно агент.','Xaridor qoʻngʻiroq qildi yoki yozdi va mahsulot keltirishni soʻrayaptimi? Buni oldindan yozib qoʻying: «Yangi» boʻlimi, «＋ Yangi buyurtma» tugmasi. Bazadan xaridorni, mahsulotlarni, qachon yetkazishni va kerak boʻlsa izohni (masalan, «soat 10 ga») tanlang. «Joyida sotuv» kabi, buni ham agent boʻlgan yetkazuvchi qila oladi.'],
   ['Запись ничего не откладывает: остаток на складе, касса, долги и отчёты её не видят. Количество и цену можно вписать примерно, потом всё поправите. Товар на вес можно записать с точностью до 10 г. У каждой записи есть «Изменить» и «Удалить». Записей не больше 50, дата не дальше чем на 30 дней вперёд.','Yozuv hech narsani ajratib qoʻymaydi: ombor qoldigʻi, kassa, qarzlar va hisobotlar uni koʻrmaydi. Miqdor va narxni taxminan yozish mumkin, keyin hammasini tuzatasiz. Ogʻirlik boʻyicha mahsulotni 10 g aniqlikda yozish mumkin. Har bir yozuvda «Oʻzgartirish» va «Oʻchirish» bor. Yozuvlar 50 tadan oshmaydi, sana 30 kundan uzoq boʻlmasin.'],
+  ['Сверху вкладки «Новые» две сводки по всем записям. Первая: сколько заказов, на какую примерную сумму и сколько продуктов (если все в кг или все в штуках, ещё и сколько всего). Вторая, «По продуктам»: сколько чего нужно привезти, примерная сумма и доля каждого продукта; чем длиннее цветная полоса, тем больше доля. Суммы считаются по ценам каталога (или по своей цене, если она ниже), как в карточках записей.','«Yangi» sahifasining tepasida barcha yozuvlar boʻyicha ikkita xulosa. Birinchisi: nechta buyurtma, taxminan qancha summa va nechta mahsulot (hammasi kg yoki hammasi dona boʻlsa, jami qancha ekani ham). Ikkinchisi, «Mahsulotlar boʻyicha»: nimadan qancha olib borish kerak, taxminiy summa va har bir mahsulotning ulushi; rangli chiziq qancha uzun boʻlsa, ulush shuncha katta. Summalar katalogdagi narxlar boʻyicha (yoki oʻzingiz yozgan past narx boʻyicha) hisoblanadi, yozuv kartochkalaridagidek.'],
   ['Привезли товар? Нажмите «Продать» у записи: откроется «Продажа на месте» с покупателем и товарами из записи. Поправьте вес и цену по факту (цену проверяют так же, как в «Своя цена»), выберите оплату. Запись исчезает только когда продажа оформлена; если не получилось, она остаётся. Остаток проверяется при продаже: если товара нет, строка пропадёт, и приложение об этом скажет.','Mahsulot keltirildimi? Yozuvdagi «Sotish»ni bosing: yozuvdagi xaridor va mahsulotlar bilan «Joyida sotuv» ochiladi. Ogʻirlik va narxni haqiqatga qarab tuzating (narx «Oʻz narxim»dagi kabi tekshiriladi), toʻlovni tanlang. Yozuv faqat sotuv rasmiylashtirilgach yoʻqoladi; chiqmasa, qoladi. Qoldiq sotuv paytida tekshiriladi: mahsulot boʻlmasa, qator tushib qoladi va ilova bu haqda aytadi.'],
-  ['Продавец видит все записи доставщиков на своей вкладке «Новые заказы», но только смотрит: продать, изменить или удалить запись может сам доставщик.','Sotuvchi barcha yetkazuvchilarning yozuvlarini oʻzining «Yangi buyurtmalar» boʻlimida koʻradi, lekin faqat koʻradi: yozuvni yetkazuvchining oʻzi sotadi, oʻzgartiradi yoki oʻchiradi.']]}
+  ['Продавец видит все записи доставщиков на своей вкладке «Новые заказы», но только смотрит: продать, изменить или удалить запись может сам доставщик. Те же сводки (общая и «По продуктам») есть и там: они считают записи всех доставщиков вместе.','Sotuvchi barcha yetkazuvchilarning yozuvlarini oʻzining «Yangi buyurtmalar» boʻlimida koʻradi, lekin faqat koʻradi: yozuvni yetkazuvchining oʻzi sotadi, oʻzgartiradi yoki oʻchiradi. Yuqoridagi xulosalar (jami va «Mahsulotlar boʻyicha») shu yerda ham bor: ular barcha yetkazuvchilarning yozuvlarini birga hisoblaydi.']]}
  ]},
 {k:'agent',n:['Агент','Agent'],
  lead:['Вы ходите по точкам: магазины, мини-маркеты, супермаркеты, HoReCa, фастфуд. Рассказываете о Sarbon, добавляете и проверяете покупателей в общей базе и отмечаете их на карте. Вход: отправьте боту /agent и ваш код (его выдаёт владелец). В меню ☰ появится «База».','Siz nuqtalarni aylanasiz: doʻkonlar, minimarketlar, supermarketlar, HoReCa, fast-fud. Sarbon haqida aytasiz, umumiy bazaga xaridorlarni qoʻshasiz, tekshirasiz va xaritada belgilaysiz. Kirish: botga /agent va kodingizni yuboring (kodni ega beradi). ☰ menyuda «Baza» paydo boʻladi.'],

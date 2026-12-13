@@ -15667,6 +15667,70 @@ await t('доставка: настоящий код — «Оборот» отк
   assert.ok(!/на вкладке «Сегодня»/.test(crHtml) && !/«Сегодня» вверху/.test(crHtml), 'старого названия вкладки в подсказках нет');
 });
 
+await t('«Новые»: сводки сверху — число заказов, примерная сумма, «По продуктам» (количество, сумма, доля, полоса); сумма равна сумме карточек', async () => {
+  const items = [
+    { id: 'p1', name: 'Крылышки', uz: 'Qanotlar', price: 52000, amount: 1, unit: 'kg' },
+    { id: 'p2', name: 'Окорочка', uz: 'Son', price: 35000, amount: 1, unit: 'kg' },
+    { id: 'p3', name: 'Масло', uz: 'Yogʻ', price: 98000 },
+    { id: 'p4', name: 'Без цены', uz: 'Narxsiz', price: 0, amount: 1, unit: 'kg' },
+    { id: 'p6', name: 'Копейка', uz: 'Tiyin', price: 100 },
+    { id: 'p7', name: '<b>Хитрый</b>', uz: '<b>Hiyla</b>', price: 1000 }
+  ];
+  const env = (lang, its) => new Function('S', crShared + ';setLang(' + JSON.stringify(lang) + ');' + ['crcProd', 'crcQty', 'crcSum', 'CRC_COL', 'prodTxt', 'crcStats', 'crcStatsHTML', 'ruPl', 'ordTxt', 'cCompact'].map(crTop).join('\n') + '\nreturn {crcStats,crcStatsHTML,crcSum};')({ prod: { items: its || items } });
+  const rec = lines => ({ lines });
+  const ru = env('ru');
+  // цифры: одинаковый товар из разных записей складывается, своя цена ниже каталожной учитывается, удалённого из каталога товара нет
+  const list = [rec([{ id: 'p1', q: 10 }, { id: 'p2', q: 5 }]), rec([{ id: 'p1', q: 10.5, p: 50000 }]), rec([{ id: 'zz', q: 3 }])];
+  const st = ru.crcStats(list);
+  assert.deepEqual([st.n, st.sum, st.rows.map(r => [r.p.id, r.q, r.s])], [3, 1220000, [['p1', 20.5, 1045000], ['p2', 5, 175000]]], 'сложили по товарам; 10 кг по 52 000 и 10,5 кг по своей цене 50 000; «zz» пропущен');
+  assert.equal(st.sum, list.reduce((a, x) => a + ru.crcSum(x), 0), 'итог равен сумме карточек записей');
+  assert.equal(env('ru').crcStats([rec([{ id: 'p1', q: 0.1 }]), rec([{ id: 'p1', q: 0.2 }])]).rows[0].q, 0.3, 'дробный вес без хвоста плавающей точки (0,1 + 0,2)');
+  assert.deepEqual(env('ru').crcStats([rec([{ id: 'p1', q: 1 }]), rec([{ id: 'p2', q: 4 }]), rec([{ id: 'p1', q: 1 }]), rec([{ id: 'p2', q: 1 }])]).rows.map(r => r.p.id), ['p2', 'p1'], 'порядок по убыванию суммы: Окорочка 175 000, Крылышки 104 000');
+  const eq = [{ id: 'b', name: 'Б', uz: 'B', price: 1000 }, { id: 'a', name: 'А', uz: 'A', price: 1000 }];
+  assert.deepEqual(env('ru', eq).crcStats([rec([{ id: 'b', q: 1 }, { id: 'a', q: 1 }])]).rows.map(r => r.p.id), ['a', 'b'], 'при равных суммах по названию');
+  // вид, русский
+  const h = nb(ru.crcStatsHTML(list));
+  assert.ok(h.startsWith('<div class="card crsh"><small>Новые заказы, примерно</small><b>1 220 000 <i>сум</i></b><div class="crsg"><span class="crst">3 заказа</span><span class="crst">2 продукта</span><span class="crst">25,5 кг всего</span></div></div><div class="card crsp"><h3>По продуктам</h3>'), 'верхняя карточка и заголовок «По продуктам»: ' + h.slice(0, 420));
+  assert.ok(h.includes('<div class="crsb"><i style="flex:1045000;background:#14C58A"></i><i style="flex:175000;background:#2D8CFF"></i></div>'), 'полоса: доли по сумме, цвета по порядку');
+  assert.ok(h.includes('<div class="crsr"><div class="crsr1"><span><i style="background:#14C58A"></i>Крылышки</span><b>20,5 кг</b></div><div class="crsr2"><span>≈ 1 045 000 сум</span><span>86%</span></div></div>') && h.includes('<span><i style="background:#2D8CFF"></i>Окорочка</span><b>5 кг</b></div><div class="crsr2"><span>≈ 175 000 сум</span><span>14%</span>'), 'строки: количество, сумма, доля');
+  // значок «всего»: только если все товары одного вида
+  assert.ok(!nb(ru.crcStatsHTML([rec([{ id: 'p1', q: 2 }, { id: 'p3', q: 3 }])])).includes('всего'), 'кг и штуки вместе: общей цифры нет');
+  assert.ok(nb(ru.crcStatsHTML([rec([{ id: 'p3', q: 3 }]), rec([{ id: 'p6', q: 4 }])])).includes('<span class="crst">7 шт всего</span>'), 'все в штуках: «7 шт всего»');
+  assert.ok(nb(ru.crcStatsHTML([rec([{ id: 'p3', q: 1 }])])).includes('1 продукт</span>') && nb(ru.crcStatsHTML([rec([{ id: 'p3', q: 1 }]), rec([{ id: 'p3', q: 1 }])])).includes('2 заказа</span>'), 'склонение: 1 продукт, 2 заказа');
+  // доли
+  const tiny = nb(ru.crcStatsHTML([rec([{ id: 'p1', q: 10 }, { id: 'p6', q: 1 }])]));
+  assert.ok(tiny.includes('<span>&lt;1%</span>') && tiny.includes('<span>100%</span>'), 'доля меньше процента: «<1%» (в HTML экранировано), у большой доли 100%');
+  const nul = nb(ru.crcStatsHTML([rec([{ id: 'p4', q: 5 }])]));
+  assert.ok(!nul.includes('class="crsb"') && !nul.includes('crsr2') && nul.includes('<b>5 кг</b>') && nul.includes('<b>0 <i>сум</i></b>'), 'всё без цены: полосы, суммы и процентов нет, количество есть');
+  const mix = nb(ru.crcStatsHTML([rec([{ id: 'p1', q: 1 }, { id: 'p4', q: 5 }])]));
+  assert.ok(mix.includes('<i style="flex:52000;background:#14C58A"></i></div>') && mix.includes('<b>5 кг</b></div></div>'), 'товар без цены в полосу не попадает, но в списке есть без суммы');
+  // много продуктов: шестой и дальше серые
+  const many = Array.from({ length: 8 }, (_, i) => ({ id: 'm' + i, name: 'Т' + i, uz: 'T' + i, price: 1000 * (9 - i) }));
+  const mh = env('ru', many).crcStatsHTML([rec(many.map(m => ({ id: m.id, q: 1 })))]);
+  assert.equal((mh.match(/#7A8699/g) || []).length, 6, 'шестой, седьмой и восьмой: серые и в полосе, и в точке');
+  assert.equal((mh.match(/#14C58A/g) || []).length, 2);
+  // только удалённые товары: итог «0 сум», блока «По продуктам» нет
+  const gone = nb(ru.crcStatsHTML([rec([{ id: 'zz', q: 1 }])]));
+  assert.ok(gone.includes('<b>0 <i>сум</i></b>') && gone.includes('1 заказ</span>') && !gone.includes('продукт') && !gone.includes('crsp'), 'нет известных товаров: только верхняя карточка');
+  // название товара экранируется
+  assert.ok(ru.crcStatsHTML([rec([{ id: 'p7', q: 1 }])]).includes('&lt;b&gt;Хитрый&lt;/b&gt;') && !/<b>Хитрый/.test(ru.crcStatsHTML([rec([{ id: 'p7', q: 1 }])])), 'название не превращается в разметку');
+  // огромная сумма сжимается
+  const big = [{ id: 'g', name: 'Г', uz: 'G', price: 1234567890 }];
+  assert.ok(env('ru', big).crcStatsHTML([rec([{ id: 'g', q: 1 }])]).includes('<b>1,2 млрд <i>сум</i></b>'), 'длиннее 11 знаков: «1,2 млрд»');
+  // узбекский: ни одного русского слова (названия берутся по-узбекски)
+  const uz = nb(env('uz').crcStatsHTML(list));
+  assert.ok(uz.includes('Yangi buyurtmalar, taxminan') && uz.includes('<b>1 220 000 <i>soʻm</i></b>') && uz.includes('3 ta buyurtma') && uz.includes('2 ta mahsulot') && uz.includes('25,5 kg jami') && uz.includes('Mahsulotlar boʻyicha') && uz.includes('<b>20,5 kg</b>') && uz.includes('≈ 1 045 000 soʻm'), 'узбекские подписи: ' + uz.slice(0, 300));
+  assert.ok(!/[А-Яа-яЁё]/.test(uz), 'в узбекском виде нет русских слов');
+  // подключение: у доставщика и у продавца, перед списком по дням; в пустом списке сводок нет
+  assert.ok(/return h\+crcStatsHTML\(c\.calls\)\+crcGroups\(c\.calls,crcToday\(\),false\);/.test(crHtml) && /return intro\+crcStatsHTML\(d\.list\)\+crcGroups\(d\.list,d\.today\|\|crcToday\(\),true\);/.test(crHtml), 'доставщик и продавец');
+  const crCalls = crTop('crCallsHTML'); assert.ok(crCalls.indexOf('if(!c.calls.length)return') < crCalls.indexOf('crcStatsHTML'), 'при пустом списке сводок нет');
+  // «О нас»: у доставщика и у продавца
+  assert.ok(crHtml.includes('Сверху вкладки «Новые» две сводки по всем записям.') && crHtml.includes('«По продуктам»: сколько чего нужно привезти') && crHtml.includes('«Yangi» sahifasining tepasida barcha yozuvlar boʻyicha ikkita xulosa.') && crHtml.includes('«Mahsulotlar boʻyicha»: nimadan qancha olib borish kerak'), '«О нас»: сводки описаны у доставщика на двух языках');
+  assert.ok(crHtml.includes('Те же сводки (общая и «По продуктам») есть и там: они считают записи всех доставщиков вместе.') && crHtml.includes('Yuqoridagi xulosalar (jami va «Mahsulotlar boʻyicha») shu yerda ham bor'), '«О нас»: и у продавца');
+  // вёрстка
+  assert.ok(/\.crsh\{border-color:var\(--accent\)\}/.test(crHtml) && /\.crsh>b\{[^}]*clamp\(20px,6\.4vw,28px\)[^}]*white-space:nowrap/.test(crHtml) && /\.crsr1 b\{[^}]*white-space:nowrap/.test(crHtml) && /\.crsr1>span\{[^}]*min-width:0[^}]*overflow-wrap:anywhere/.test(crHtml) && /\.crsb\{display:flex;gap:2px;height:10px/.test(crHtml) && /\.crsb i\{min-width:3px\}/.test(crHtml), 'сумма крупно и не переносится; длинное название переносится, количество нет; полоса видна и при малой доле');
+});
+
 await t('доставка: вкладки в один ряд — Заказы, Новые (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
   const names = f => f.crTabs().map(x => x[0]);
   const ru = crEnv('ru');
