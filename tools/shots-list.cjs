@@ -14,7 +14,7 @@ const CR_STATS = (() => {
   const row = (id, h, m, d, nm, crn, pm, a, extra) => Object.assign({ id, t: created(h, m, d), nm, cr: 'k1', crn, pm, a }, extra || {});
   return {
     days: 7, from: dayStr(-6), to: dayStr(0), since: dayStr(-60), thin: false,
-    tot: { n: 14, sum: 6480000, disc: 120000, cx: 1, avg: 462857 }, prev: { n: 11, sum: 5780000 },
+    tot: { n: 14, sum: 6480000, disc: 120000, cx: 1, cxs: 250000, avg: 462857 }, prev: { n: 11, sum: 5780000 }, op: { nw: { n: 2, sum: 1200000 }, wk: { n: 1, sum: 540000 } },
     series: sums.map((sum, i) => ({ d: dayStr(i - 6), n: ns[i], sum })),
     pm: { cash: { n: 8, sum: 3900000 }, card: { n: 2, sum: 1100000 }, bank: { n: 1, sum: 580000 }, credit: { n: 3, sum: 900000 } },
     ch: { o: { n: 10, sum: 4830000 }, f: { n: 4, sum: 1650000 } },

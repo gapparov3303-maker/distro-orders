@@ -1863,10 +1863,10 @@ function reportBuild(o) {
 /* ---------- итоги доставки ----------
    Каждая выданная доставка (заказ с доставкой или продажа на месте) записывается в журнал дня dl:<день>: короткая запись без товаров.
    id, t — время выдачи, nm — покупатель, cr / crn — доставщик, pm — как заплатили (cash, card, bank, credit), a — сумма, d — скидки,
-   f — продажа на месте, x — продажу потом отменили. Отменённая продажа остаётся в журнале с x и в суммы не входит; стёртая убирается совсем.
+   f — продажа на месте, x — продажу потом отменили, c — заказ с доставкой отменили, не выдав. Отменённая продажа или заказ остаётся в журнале с x и в суммы не входит; стёртая убирается совсем.
    Товары, телефон и адрес берутся из самого заказа, только для строк, которые показываются. Дней хранится столько же, сколько у отчётов;
    dlx — список дней, dl0 — с какого дня журнал ведётся (его создают по последним завершённым заказам). Дальняя доставка в итоги не входит. */
-const DL_CAP = 300, DL_RANGES = [1, 7, 30, 365], DL_LIM = 30, DL_LIM_MAX = 300, DL_XLS_MAX = 2000;
+const DL_CAP = 300, DL_RANGES = [1, 7, 30, 365], DL_LIM = 10, DL_LIM_MAX = 300, DL_XLS_MAX = 2000;
 const dlOk = o => !!o && typeof o === 'object' && o.mode === 'delivery' && !o.far;
 const dlPm = o => { const m = o.pay && o.pay.m; return m === 'card' || m === 'bank' || m === 'credit' ? m : 'cash'; };
 function dlRec(o, t, x) {
@@ -1874,20 +1874,20 @@ function dlRec(o, t, x) {
   const d = (Number(o.disc) || 0) + (Number(o.md) || 0);
   if (d > 0) r.d = d;
   if (o.fs) r.f = 1;
-  if (x) r.x = 1;
+  if (x) { r.x = 1; if (x === 'c') r.c = 1; }   // x — продажу потом отменили, c — заказ отменили, не дойдя до выдачи
   return r;
 }
 /* recs — записи журнала с полем day (день продажи). cid — только этого доставщика (пусто: все). lim — сколько строк списка вернуть. */
 function dlvBuild(o) {
   const { days, today, recs, cid } = o, lim = o.lim;
   const from = addDays(today, -(days - 1)), pFrom = addDays(from, -days), since = o.since || today;
-  const mine = recs.filter(r => !cid || r.cr === cid);
+  const mine = recs.filter(r => !cid || r.cr === cid || (r.c && !r.cr));   // у доставщика ещё и отменённые заказы, которые ни за кем не были закреплены
   const cur = mine.filter(r => r.day >= from && r.day <= today);
-  const tot = { n: 0, sum: 0, disc: 0, cx: 0 };
+  const tot = { n: 0, sum: 0, disc: 0, cx: 0, cxs: 0 };
   const pm = { cash: { n: 0, sum: 0 }, card: { n: 0, sum: 0 }, bank: { n: 0, sum: 0 }, credit: { n: 0, sum: 0 } }, ch = { o: { n: 0, sum: 0 }, f: { n: 0, sum: 0 } };
   const byDay = new Map(), crs = new Map();
   for (const r of cur) {
-    if (r.x) { tot.cx += 1; continue; }
+    if (r.x) { tot.cx += 1; tot.cxs += r.a; continue; }
     tot.n += 1; tot.sum += r.a; tot.disc += r.d || 0;
     const p = pm[r.pm] || pm.cash; p.n += 1; p.sum += r.a;
     const c = ch[r.f ? 'f' : 'o']; c.n += 1; c.sum += r.a;
@@ -1916,11 +1916,12 @@ function dlvSheets(r, lang, scope) {
   const nmx = it => L(it.name, it.uz || it.name);
   const rows = [[L('№ заказа', 'Buyurtma №'), L('Выдан', 'Topshirilgan'), L('Покупатель', 'Xaridor'), L('Телефон', 'Telefon'), L('Адрес', 'Manzil'), L('Доставщик', 'Yetkazuvchi'), L('Откуда', 'Qayerdan'), L('Оплата', 'Toʻlov'),
     L('Сумма, сум', 'Summa, soʻm'), L('Скидки, сум', 'Chegirmalar, soʻm'), L('Состояние', 'Holat'), L('Товары', 'Mahsulotlar')]];
-  r.list.forEach(x => rows.push([x.id, shopTime(x.t), x.nm || '', x.ph || '', x.ad || '', x.crn || '', x.f ? L('Продажа на месте', 'Joyida sotuv') : L('Заказ с доставкой', 'Yetkazib berish buyurtmasi'), payX(x.pm),
-    x.a, x.d || 0, x.x ? L('Продажа отменена', 'Sotuv bekor qilingan') : L('Выдан', 'Topshirilgan'), (x.it || []).map(it => nmx(it) + ' × ' + qtyStr(it, it.qty)).join('; ')]));
+  r.list.forEach(x => rows.push([x.id, shopTime(x.t), x.nm || '', x.ph || '', x.ad || '', x.crn || '', x.f ? L('Продажа на месте', 'Joyida sotuv') : L('Заказ с доставкой', 'Yetkazib berish buyurtmasi'), x.c ? '' : payX(x.pm),
+    x.a, x.d || 0, x.x ? (x.c ? L('Заказ отменён', 'Buyurtma bekor qilingan') : L('Продажа отменена', 'Sotuv bekor qilingan')) : L('Выдан', 'Topshirilgan'), (x.it || []).map(it => nmx(it) + ' × ' + qtyStr(it, it.qty)).join('; ')]));
   const sum = [[L('Показатель', 'Koʻrsatkich'), L('Заказов', 'Buyurtmalar'), L('Сумма, сум', 'Summa, soʻm')],
     [L('Период: ', 'Davr: ') + ruDay(r.from) + ' — ' + ruDay(r.to) + (scope === 'all' ? L(' (все доставщики)', ' (barcha yetkazuvchilar)') : L(' (мои)', ' (meniki)')), '', ''],
-    [L('Всего', 'Jami'), r.tot.n, r.tot.sum], [L('Скидки', 'Chegirmalar'), '', r.tot.disc], [L('Продаж отменено', 'Bekor qilingan sotuvlar'), r.tot.cx, '']];
+    [L('Всего', 'Jami'), r.tot.n, r.tot.sum], [L('Скидки', 'Chegirmalar'), '', r.tot.disc], [L('Отменено (заказы и продажи)', 'Bekor qilingan (buyurtmalar va sotuvlar)'), r.tot.cx, r.tot.cxs || 0]];
+  if (r.op) sum.push([L('Новые, сейчас', 'Yangi, hozir'), r.op.nw.n, r.op.nw.sum], [L('В работе, сейчас', 'Ishlanmoqda, hozir'), r.op.wk.n, r.op.wk.sum]);
   ['cash', 'card', 'bank', 'credit'].forEach(k => sum.push([L('Оплата: ', 'Toʻlov: ') + payX(k), r.pm[k].n, r.pm[k].sum]));
   sum.push([L('Заказы с доставкой', 'Yetkazib berish buyurtmalari'), r.ch.o.n, r.ch.o.sum], [L('Продажи на месте', 'Joyidagi sotuvlar'), r.ch.f.n, r.ch.f.sum]);
   if (scope === 'all') r.cr.forEach(c => sum.push([L('Доставщик: ', 'Yetkazuvchi: ') + (c.name || L('без доставщика', 'yetkazuvchisiz')), c.n, c.sum]));
@@ -2226,12 +2227,12 @@ export class Shop {
     upd.dlx = idx;
   }
   /* Выданный заказ попадает в журнал своего дня. Повторно тот же заказ не пишется; больше DL_CAP записей в день не хранится (защита от лимита ключа). */
-  async dlAdd(upd, o) {
+  async dlAdd(upd, o, x) {
     if (!dlOk(o)) return;
     const day = dayOf(o.statusAt), key = 'dl:' + day;
     const cur = key in upd ? upd[key] : await this.st.get(key), list = Array.isArray(cur) ? cur : [];
     if (list.some(x => x.id === o.id) || list.length >= DL_CAP) return;
-    upd[key] = list.concat([dlRec(o)]);
+    upd[key] = list.concat([dlRec(o, undefined, x)]);
     await this.dlIdx(upd, day);
   }
   /* Продажу отменили (op = void: запись остаётся с пометкой x) или стёрли (op = del: запись убирается). */
@@ -2252,6 +2253,14 @@ export class Shop {
     const recs = [];
     idx.forEach(d => { const a = map.get('dl:' + d); if (Array.isArray(a)) a.forEach(x => recs.push(Object.assign({ day: d }, x))); });
     const r = dlvBuild({ days, today, recs, since: (await this.st.get('dl0')) || today, cid: cid || '', lim });
+    // что ещё не выдано, на сейчас (не за период): новые и в работе (принят, готов); у доставщика ещё и ничьи заказы, свои закреплённые считаются в любом случае
+    const op = { nw: { n: 0, sum: 0 }, wk: { n: 0, sum: 0 } };
+    (await this.getOrders((await this.st.get('act')) || [])).forEach(o => {
+      if (!dlOk(o) || o.fs || !NEXT[o.status] || (cid && o.cr && o.cr !== cid)) return;
+      const a = o.status === 'new' ? op.nw : op.wk;
+      a.n += 1; a.sum += Number(o.total) || 0;
+    });
+    r.op = op;
     const om = new Map((await this.getOrders(r.list.map(x => x.id))).map(o => [o.id, o]));
     r.list.forEach(x => {
       const o = om.get(x.id);
@@ -4092,6 +4101,8 @@ export class Shop {
           upd.rpx = idx;
         }
       }
+      // отменённый заказ с доставкой остаётся в журнале «Итогов» с пометкой (в суммы не входит, считается в «Отменены»)
+      if (to === 'cancelled' && !o.fs) await this.dlAdd(upd, o, 'c');
       // оплата: как заплатил магазин; выдача в долг (и часть, оплаченная сразу) попадает в журнал расчётов
       if (to === 'done') {
         o.pay = payRec;
