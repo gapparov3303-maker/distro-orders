@@ -15731,6 +15731,45 @@ await t('«Новые»: сводки сверху — число заказов
   assert.ok(/\.crsh\{border-color:var\(--accent\)\}/.test(crHtml) && /\.crsh>b\{[^}]*clamp\(20px,6\.4vw,28px\)[^}]*white-space:nowrap/.test(crHtml) && /\.crsr1 b\{[^}]*white-space:nowrap/.test(crHtml) && /\.crsr1>span\{[^}]*min-width:0[^}]*overflow-wrap:anywhere/.test(crHtml) && /\.crsb\{display:flex;gap:2px;height:10px/.test(crHtml) && /\.crsb i\{min-width:3px\}/.test(crHtml), 'сумма крупно и не переносится; длинное название переносится, количество нет; полоса видна и при малой доле');
 });
 
+await t('«Как заплатили»: тонкое кольцо из дуг (просветы, закруглённые концы, малые доли видны), проценты в списке, цифра в центре, узбекский', async () => {
+  const pay = (lang, pm) => nb(new Function(crShared + ';setLang(' + JSON.stringify(lang) + ');' + ['payShort', 'PAYN', 'cCompact', 'csPayHTML'].map(crTop).join('\n') + '\nreturn csPayHTML;')()({ pm }));
+  const sum = x => ({ n: 1, sum: x });
+  const C = 2 * Math.PI * 40;
+  const arcs = h => [...h.matchAll(/<circle cx="50" cy="50" r="40" fill="none" stroke="(#\w+)" stroke-width="9" stroke-linecap="round" stroke-dasharray="([\d.]+) ([\d.]+)" stroke-dashoffset="-([\d.]+)"\/>/g)].map(m => ({ c: m[1], dash: +m[2], off: +m[4] }));
+  // просвет между соседними дугами всегда 3 (с закруглёнными концами: от конца одной до начала другой), в том числе через верх кольца
+  const gaps = a => a.map((x, i) => { const y = a[(i + 1) % a.length]; return +(((y.off - 4.5 + (i + 1 === a.length ? C : 0)) - (x.off + x.dash + 4.5))).toFixed(1); });
+  for (const pm of [
+    { cash: sum(100), card: sum(100), bank: sum(100), credit: sum(100) },
+    { cash: sum(900000), credit: sum(100000) },
+    { cash: sum(5), card: sum(4000000), bank: sum(7), credit: sum(3000000) },
+    { cash: sum(1000000), card: sum(300000), credit: sum(200000) }
+  ]) {
+    const a = arcs(pay('ru', pm)); assert.equal(a.length, Object.keys(pm).length, 'все дуги нашлись'); assert.deepEqual(gaps(a), a.map(() => 3), 'просвет 3 между всеми дугами: ' + JSON.stringify(a));
+  }
+  // малая доля рисуется короткой дугой и берёт место у больших: вместе по-прежнему вся окружность
+  const tiny = pay('ru', { cash: sum(9990000), credit: sum(10000) });
+  const ta = arcs(tiny);
+  assert.equal(ta.length, 2); assert.equal(ta[1].dash, 2, 'доля 0,1% — дуга минимальной длины (точка с закруглёнными концами)');
+  assert.equal(+(ta.reduce((a, x) => a + x.dash + 12, 0)).toFixed(0), +C.toFixed(0), 'дуги с просветами занимают всю окружность');
+  assert.ok(tiny.includes('<span>Наличные <small>99%</small></span>') && tiny.includes('<span>В долг <small>&lt;1%</small></span>'), 'проценты: больше 99 при нескольких долях не пишем, меньше процента — «<1%»');
+  const two = arcs(pay('ru', { cash: sum(1), credit: sum(1) }));
+  assert.deepEqual(two.map(x => x.dash), [113.66, 113.66], 'две равные доли');
+  // способы без суммы не рисуются; порядок и цвета
+  const four = pay('ru', { cash: sum(3900000), card: sum(1100000), bank: sum(580000), credit: sum(900000) });
+  assert.deepEqual(arcs(four).map(x => x.c), ['#14C58A', '#2D8CFF', '#8E5CF6', '#FF4B4B']);
+  assert.deepEqual([...four.matchAll(/<span>([^<]+) <small>([^<]+)<\/small><\/span><b>([^<]+)<\/b>/g)].map(m => m.slice(1)), [['Наличные', '60%', '3 900 000 сум'], ['Карта', '17%', '1 100 000 сум'], ['Перечисление', '9%', '580 000 сум'], ['В долг', '14%', '900 000 сум']]);
+  assert.ok(four.includes('<b>6,5 млн</b><small>сум</small>') && four.includes('class="tr"') && four.includes('aria-hidden="true"'), 'в центре сумма, дорожка под дугами, кольцо скрыто от чтения (всё есть в списке)');
+  assert.equal(arcs(pay('ru', { cash: sum(5), card: { n: 0, sum: 0 } })).length, 0, 'одна доля — сплошное кольцо, дуг нет');
+  assert.equal(pay('ru', {}), '', 'нет оплат — карточки нет');
+  assert.ok(!/conic-gradient/.test(crHtml.slice(crHtml.indexOf('function csPayHTML'), crHtml.indexOf('function crStatsHTML'))), 'старой круглой заливки нет');
+  // узбекский
+  const uz = pay('uz', { cash: sum(1000000), credit: sum(200000) });
+  assert.ok(uz.includes('Qanday toʻlandi') && uz.includes('<b>1,2 mln</b><small>soʻm</small>') && /<span>Naqd <small>83%<\/small><\/span><b>1 000 000 soʻm<\/b>/.test(uz) && !/[А-Яа-яЁё]/.test(uz), 'узбекские подписи, русских слов нет');
+  assert.ok(crHtml.includes('Ниже кольцо «Как заплатили» (наличные, карта, перечисление, в долг; в центре сумма оборота, в списке сумма и доля каждого способа)') && crHtml.includes('Pastda «Qanday toʻlandi» halqasi (naqd, karta, oʻtkazma, qarzga; markazda aylanma summasi, roʻyxatda har bir usulning summasi va ulushi)'), '«О нас»: кольцо описано на двух языках');
+  // вёрстка: кольцо не больше карточки, цифра в центре не переносится, процент в списке переносится на следующую строку вместе с пробелом
+  assert.ok(/\.csdn\{position:relative;width:176px;height:176px\}/.test(crHtml) && /\.csdn svg\{[^}]*transform:rotate\(-90deg\)/.test(crHtml) && /\.csdn b\{font:700 17px\/1\.1 var\(--f-display\);display:block;white-space:nowrap\}/.test(crHtml) && /\.csdn>div\{position:absolute;inset:0;display:grid;place-content:center/.test(crHtml) && /\.csl span small\{display:inline;/.test(crHtml), 'вёрстка кольца и процента');
+});
+
 await t('доставка: вкладки в один ряд — Заказы, Новые (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
   const names = f => f.crTabs().map(x => x[0]);
   const ru = crEnv('ru');
@@ -16552,7 +16591,7 @@ await t('«Оборот» доставки: сумма выданных, «Ещ�
   assert.ok(h.includes('Выдано: 3 заказа · в среднем 553 350 сум') && h.includes('Скидки покупателям: 32 700 сум') && /class="csh5 flat">Неделей раньше оборота не было</.test(h) && !/csh2/.test(h), h.slice(0, 900));
   assert.ok(!/class="rcol"/.test(h) && !/Оборот по дням/.test(h), 'выдачи в один день: графика нет');
   assert.ok(!/Ещё не в обороте/.test(h) && !/Заказы по статусам/.test(h), 'новых, в работе и отменённых нет: карточки нет; диаграммы по статусам больше нет');
-  assert.ok(/background:conic-gradient\(#14C58A 0\.00deg 360\.00deg\)/.test(h) && /<b style="font-size:20px">1,7 млн<\/b><small>сум<\/small>/.test(h), 'как заплатили: одна доля, в центре сумма');
+  assert.ok(h.includes('<circle cx="50" cy="50" r="40" fill="none" stroke="#14C58A" stroke-width="9"/>') && !h.includes('stroke-linecap') && /<b>1,7 млн<\/b><small>сум<\/small>/.test(h) && h.includes('<span>Наличные <small>100%</small></span>'), 'как заплатили: одна доля — сплошное кольцо без просветов, в центре сумма, 100%');
   assert.ok(h.indexOf('Как заплатили') < h.indexOf('Откуда продажи') && h.indexOf('Откуда продажи') < h.indexOf('Заказы · 3'), 'порядок: карточка, как заплатили, откуда, список в конце');
   // «Ещё не в обороте»: новые, в работе, отменены; выдано в эту карточку не входит
   const full = base({ tot: { n: 3, sum: 1660050, disc: 0, cx: 1, cxs: 250000, avg: 553350 }, op: { nw: { n: 2, sum: 1200000 }, wk: { n: 1, sum: 540000 } } });
@@ -16566,9 +16605,9 @@ await t('«Оборот» доставки: сумма выданных, «Ещ�
   // как заплатили: доли по сумме, нулевые способы не рисуются, цвета яркие
   const pay = base({ tot: { n: 3, sum: 1500000, disc: 0, cx: 0, cxs: 0, avg: 500000 }, pm: { cash: { n: 1, sum: 1000000 }, card: { n: 1, sum: 300000 }, bank: { n: 0, sum: 0 }, credit: { n: 1, sum: 200000 } } });
   h = nb(ready('ru', pay).crStatsHTML());
-  assert.ok(h.includes('conic-gradient(#14C58A 0.00deg 240.00deg,#2D8CFF 240.00deg 312.00deg,#FF4B4B 312.00deg 360.00deg)'), 'доли по сумме: наличные 240°, карта 72°, долг 48°');
-  assert.deepEqual([...h.slice(h.indexOf('Как заплатили'), h.indexOf('Откуда продажи')).matchAll(/<div class="csl"><i style="background:(#\w+)"><\/i><span>([^<]+)<\/span><b>([^<]+)<\/b>/g)].map(m => m.slice(1)), [['#14C58A', 'Наличные', '1 000 000 сум'], ['#2D8CFF', 'Карта', '300 000 сум'], ['#FF4B4B', 'В долг', '200 000 сум']]);
-  assert.ok(/<b style="font-size:20px">1,5 млн<\/b>/.test(h), 'в центре сумма оборота');
+  assert.deepEqual([...h.matchAll(/<circle cx="50" cy="50" r="40" fill="none" stroke="(#\w+)" stroke-width="9" stroke-linecap="round" stroke-dasharray="([\d.]+) ([\d.]+)" stroke-dashoffset="-([\d.]+)"\/>/g)].map(m => m.slice(1)), [['#14C58A', '155.55', '95.78', '6.00'], ['#2D8CFF', '38.27', '213.06', '173.55'], ['#FF4B4B', '21.51', '229.82', '223.82']], 'доли по сумме: наличные 2/3, карта 1/5, долг 2/15 окружности (за вычетом просвета)');
+  assert.deepEqual([...h.slice(h.indexOf('Как заплатили'), h.indexOf('Откуда продажи')).matchAll(/<div class="csl"><i style="background:(#\w+)"><\/i><span>([^<]+) <small>([^<]+)<\/small><\/span><b>([^<]+)<\/b>/g)].map(m => m.slice(1)), [['#14C58A', 'Наличные', '67%', '1 000 000 сум'], ['#2D8CFF', 'Карта', '20%', '300 000 сум'], ['#FF4B4B', 'В долг', '13%', '200 000 сум']], 'список: цвет, название, доля, сумма');
+  assert.ok(/<b>1,5 млн<\/b><small>сум<\/small>/.test(h), 'в центре сумма оборота');
   // только новые и ничего выданного за период: экран не пустой, диаграммы оплаты нет
   const onlyNew = base({ tot: { n: 0, sum: 0, disc: 0, cx: 0, cxs: 0, avg: 0 }, found: 0, list: [], series: base().series.map(x => ({ d: x.d, n: 0, sum: 0 })), op: { nw: { n: 2, sum: 800000 }, wk: { n: 0, sum: 0 } } });
   h = nb(ready('ru', onlyNew).crStatsHTML());
