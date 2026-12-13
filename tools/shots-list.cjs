@@ -27,6 +27,7 @@ const CR_STATS = (() => {
     more: true, found: 14
   };
 })();
+const CR_MONEY = { '/api/courier/cash': () => COURIER_CASH, '/api/courier/debts': () => ({ debtors: DEBTORS, total: 4580000, overdue: 2750000, n: 3, late: 2, fl: 0 }), '/api/courier/stats': () => ({ stats: CR_STATS }) };
 const baseApi = role => (req, u) => {
   const q = (u.searchParams.get('q') || '').toLowerCase(), qd = q.replace(/\D/g, '');
   const rows = BASE_ITEMS.filter(b => !q || b.name.toLowerCase().includes(q) || D.toUz(b.name).toLowerCase().includes(q) || (qd.length >= 3 && [b.phone].concat(b.ph || []).some(x => x.replace(/\D/g, '').includes(qd))));
@@ -90,11 +91,11 @@ const SHOTS = [
 
   // доставщик
   { name: 'cr-today', role: 'courier', url: U + 'courier', data: CR_ORD },
-  { name: 'cr-money', role: 'courier', url: U + 'courier', data: Object.assign({ '/api/courier/cash': () => COURIER_CASH, '/api/courier/debts': () => ({ debtors: DEBTORS, total: 4580000, overdue: 2750000, n: 3, late: 2, fl: 0 }) }, CR_ORD), prep: async (page) => {
-    await page.evaluate(() => courierOpen('money')); await wait(page, 700);
+  { name: 'cr-money', role: 'courier', url: U + 'courier', data: Object.assign({}, CR_MONEY, CR_ORD), prep: async (page) => {
+    await page.evaluate(() => courierOpen('cash')); await wait(page, 900);
   } },
-  { name: 'cr-stats', role: 'courier', url: U + 'courier', data: Object.assign({ '/api/courier/stats': () => ({ stats: CR_STATS }) }, CR_ORD), prep: async (page) => {
-    await page.evaluate(() => courierOpen('stats')); await wait(page, 700);
+  { name: 'cr-stats', role: 'courier', url: U + 'courier', data: Object.assign({}, CR_MONEY, CR_ORD), prep: async (page) => {
+    await page.evaluate(() => courierOpen('turn')); await wait(page, 900);
   } },
 
   // агент
