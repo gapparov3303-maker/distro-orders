@@ -15599,6 +15599,48 @@ await t('итоги доставки в Excel: все доставщики ил�
 });
 
 
+await t('итоги доставки: у заказа «в долг» приходит dc, когда долг по нему погашен — платежи гасят старые долги первыми, чужой долг и наличные не в счёт, отменённый платёж возвращает долг', async () => {
+  const { sid } = await dvWorld();
+  const st = shopSt(sid), A = newUser(), B = newUser(), cr = iR2();
+  const o1 = await dvDeliver(sid, A, ONE, cr, { m: 'credit', days: 7 });
+  const o2 = await dvDeliver(sid, A, ONE, cr, { m: 'credit', days: 7 });
+  const o3 = await dvDeliver(sid, B, ONE, cr, { m: 'credit', days: 7 });
+  const o4 = await dvDeliver(sid, A, ONE, cr, { m: 'cash' });
+  const dcs = async () => { const l = (await jsonOf(await dvStats(sid, 7, cr))).stats.list; return Object.fromEntries(l.map(x => [x.id, x.dc || 0])); };
+  const pay = (u, amount) => crq(sid, 'POST', '/api/admin/debts/' + u.u.id + '/pay', iD(), { amount, m: 'cash' });
+  assert.deepEqual(await dcs(), { [o1.id]: 0, [o2.id]: 0, [o3.id]: 0, [o4.id]: 0 }, 'пока никто не заплатил: ни у кого нет отметки');
+  // платёж на сумму первого заказа гасит первый (старый), второй остаётся в долгу
+  assert.equal((await pay(A, o1.total)).status, 200);
+  assert.deepEqual(await dcs(), { [o1.id]: 1, [o2.id]: 0, [o3.id]: 0, [o4.id]: 0 }, 'закрыт только самый старый заказ покупателя; долг другого покупателя и наличные не тронуты');
+  // половина второго: всё ещё в долгу
+  assert.equal((await pay(A, o2.total / 2)).status, 200);
+  assert.equal((await dcs())[o2.id], 0, 'оплачена только часть — не закрыт');
+  // остаток: теперь закрыт и второй
+  assert.equal((await pay(A, o2.total - o2.total / 2)).status, 200);
+  assert.deepEqual(await dcs(), { [o1.id]: 1, [o2.id]: 1, [o3.id]: 0, [o4.id]: 0 });
+  // то же в итогах владельца и у продавца с видом «все доставщики»
+  const all = (await jsonOf(await dvAll(sid, 7))).stats.list;
+  assert.deepEqual(all.map(x => [x.id, x.dc || 0]).sort(), [[o1.id, 1], [o2.id, 1], [o3.id, 0], [o4.id, 0]].sort(), 'владелец видит те же отметки');
+  // платёж отменили (ошиблись суммой): долг возвращается, отметка пропадает
+  const pn = (await st.get('lg:' + A.u.id)).rows.filter(r => r.k === 'pay').pop().n;
+  assert.equal((await crq(sid, 'POST', '/api/admin/debts/' + A.u.id + '/void', iD(), { n: pn, reason: 'ошиблись суммой' })).status, 200);
+  assert.deepEqual(await dcs(), { [o1.id]: 1, [o2.id]: 0, [o3.id]: 0, [o4.id]: 0 }, 'последний платёж отменён: второй заказ снова в долгу, первый закрыт');
+  // журнала нет совсем: ничего не утверждаем; запись ушла в base и долга не осталось — закрыт; в base остался долг — открыт
+  await st.put('lg:' + B.u.id, { rows: [], base: null, seq: 0 });
+  assert.equal((await dcs())[o3.id], 0, 'пустой журнал ничего не говорит');
+  await st.put('lg:' + B.u.id, { rows: [], base: { d: 0, due: '' }, seq: 9 });
+  assert.equal((await dcs())[o3.id], 1, 'старые записи свёрнуты в base, долга нет — закрыт');
+  await st.put('lg:' + B.u.id, { rows: [], base: { d: 50000, due: '2026-12-31' }, seq: 9 });
+  assert.equal((await dcs())[o3.id], 0, 'в base остался долг — открыт');
+  // отменённая продажа остаётся в списке без отметки (у неё метка «Отменена»)
+  const day = svDay(), jl = await st.get('dl:' + day);
+  assert.equal((await dcs())[o1.id], 1);
+  await st.put('dl:' + day, jl.map(x => x.id === o1.id ? Object.assign({}, x, { x: 1 }) : x));
+  assert.equal((await dcs())[o1.id], 0, 'отменённая запись: отметки долга нет');
+  // у доставщика, чьих заказов нет в списке, ничего лишнего: чужой доставщик видит только свои строки
+  assert.deepEqual((await jsonOf(await dvStats(sid, 7, iR()))).stats.list.filter(x => x.dc), [], 'у другого доставщика этих заказов нет');
+});
+
 /* ---------- экран «Доставка»: вкладки «Продажа», «Заказы» и «Деньги» (Оборот / Касса / Должники) ---------- */
 const crHtml = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), crShared = fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8');
 /* кусок кода верхнего уровня по имени: до следующей строки, которая начинается не с пробела и не с «}» */
@@ -15671,6 +15713,22 @@ await t('доставка: настоящий код — «Оборот» отк
   const rdm = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   assert.ok(rdm.includes('Вкладки: «Продажа», «Заказы», «Деньги» (по-узбекски «Sotuv», «Buyurtmalar», «Pul»)') && rdm.includes('`crTabs` даёт `today` («Продажа»), `calls` («Заказы», условно) и `money` («Деньги»)'), 'README: вкладки доставщика названы по-новому');
 });
+
+await t('«Оборот»: у заказа «в долг» красная метка «В долг», после погашения зелёная «Долг закрыт» (RU и UZ); у наличных и отменённых метки долга нет', () => {
+  const row = over => Object.assign({ id: 'Z-1', t: '2026-12-13T05:00:00.000Z', nm: 'Покупатель', pm: 'credit', a: 100000 }, over);
+  for (const [lang, bad, ok, cash, cx] of [['ru', 'В долг', 'Долг закрыт', 'Наличные', 'Отменена'], ['uz', 'Qarzga', 'Qarz yopilgan', 'Naqd', 'Bekor qilingan']]) {
+    const h = x => crEnv(lang).csRowHTML(x, false);
+    assert.ok(h(row()).includes('<span class="crpill bad">' + bad + '</span>') && !h(row()).includes('crpill ok'), lang + ': долг не закрыт — красная метка');
+    assert.ok(h(row({ dc: 1 })).includes('<span class="crpill ok">' + ok + '</span>') && !h(row({ dc: 1 })).includes('crpill bad'), lang + ': долг закрыт — зелёная метка');
+    assert.ok(h(row({ pm: 'cash', dc: 1 })).includes('<span class="crpill">' + cash + '</span>'), lang + ': у наличных отметка dc ничего не меняет');
+    assert.ok(h(row({ x: 1, dc: 1 })).includes('<span class="crpill bad">' + cx + '</span>') && !h(row({ x: 1, dc: 1 })).includes('crpill ok'), lang + ': отменённая запись остаётся «Отменена»');
+  }
+  assert.ok(/\.crpill\.ok\{color:var\(--ok\);border-color:var\(--ok\);background:var\(--ok-soft\)\}/.test(crHtml), 'у зелёной метки есть стиль');
+  assert.ok((crHtml.match(/--ok-soft:/g) || []).length >= 2, 'цвет фона метки задан и для светлой, и для тёмной темы');
+  const rdm2 = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rdm2.includes('она становится зелёной «Долг закрыт» (по-узбекски «Qarz yopilgan»)') && rdm2.includes('`dc: 1`') && rdm2.includes('`lgClosed(lg, ids)`'), 'README: метка и серверное поле описаны');
+});
+
 
 await t('«Заказы» (записи по звонку): сводки сверху — число заказов, примерная сумма, «По продуктам» (количество, сумма, доля, полоса); сумма равна сумме карточек', async () => {
   const items = [
