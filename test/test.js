@@ -15599,7 +15599,7 @@ await t('итоги доставки в Excel: все доставщики ил�
 });
 
 
-/* ---------- экран «Доставка»: вкладки, «Сегодня», «Деньги», «Итоги» ---------- */
+/* ---------- экран «Доставка»: вкладки «Заказы» и «Деньги» (Оборот / Касса / Должники) ---------- */
 const crHtml = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), crShared = fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8');
 /* кусок кода верхнего уровня по имени: до следующей строки, которая начинается не с пробела и не с «}» */
 const crTop = name => {
@@ -15608,56 +15608,98 @@ const crTop = name => {
   const rest = crHtml.slice(m.index), e = rest.search(/\n(?![ \t}\n)\]])/);
   return e < 0 ? rest : rest.slice(0, e);
 };
-const CR_NAMES = ['crTabs', 'crFree', 'crLimHit', 'dlName', 'hmTxt', 'payShort', 'PAYN', 'crDoneRow', 'crTodayHTML', 'crMoneyHTML', 'courierOpen', 'csScope', 'csBase', 'csRange', 'CS_DAYS', 'csRowHTML', 'csChartHTML', 'csHeroHTML', 'csDonutHTML', 'crStatsHTML',
+const CR_NAMES = ['crTabs', 'crFree', 'crLimHit', 'dlName', 'hmTxt', 'payShort', 'PAYN', 'crDoneRow', 'crTodayHTML', 'crMoneyHTML', 'crTopHTML', 'courierOpen', 'csScope', 'csBase', 'csRange', 'CS_DAYS', 'csRowHTML', 'csChartHTML', 'csHeroHTML', 'csOpenHTML', 'csPayHTML', 'crStatsHTML',
   'repBuckets', 'readHTML', 'rankHTML', 'deltaHTML', 'ordTxt', 'ruPl', 'cCompact', 'niceMax', 'fDay', 'jrDate', 'itemRow', 'MO_S_RU', 'mShort', 'mFull', 'MO_F_RU', 'dShort', 'readTxt'];
 function crEnv(lang, over) {
   const S0 = Object.assign({
     view: 'courier', admin: false, did: 'd1', auth: true, courier: { id: 'k1' }, hub: { me: { agent: true } }, ons: { open: false }, sv: null, sellerTab: 'dstat',
-    cr: { ok: true, tab: 'today', mt: 'cash', dx: {}, oth: false, orders: [], calls: [], cash: 0, lim: 0, late: 0, ask: 0, nvn: 0, soon: 0, dl: 1, cs: '', dbt: { late: 0, open: null, det: null }, pay: null },
+    cr: { ok: true, tab: 'today', mt: 'turn', dx: {}, oth: false, orders: [], calls: [], cash: 0, lim: 0, late: 0, ask: 0, nvn: 0, soon: 0, dl: 1, cs: '', dbt: { ok: true, total: 0, overdue: 0, late: 0, open: null, det: null }, pay: null },
     cs: { days: 7, scope: 'mine', lim: 10, data: null, dk: '', err: false, seq: 0, open: {}, sel: -1 }
   }, over || {});
   const rec = { cards: [], calls: [] };
   const mkRec = n => (...a) => { rec.calls.push([n, ...a]); };
   const f = new Function('S', 'orderCard', 'loadingHTML', 'debtsHTML', 'crCashHTML', 'onsCan', 'xbtn', 'newOns', 'go', 'paintCrTabs', 'paintCourier', 'loadCrDebts', 'loadCrCash', 'loadCfg', 'loadCrCalls', 'loadCrStats', 'clearTimeout', 'window',
-    crShared + ';setLang(' + JSON.stringify(lang) + ');' + CR_NAMES.map(crTop).join('\n') + '\nreturn {crTabs,crTodayHTML,crMoneyHTML,crStatsHTML,csRowHTML,crDoneRow,courierOpen};')(
+    crShared + ';setLang(' + JSON.stringify(lang) + ');' + CR_NAMES.map(crTop).join('\n') + '\nreturn {crTabs,crTodayHTML,crMoneyHTML,crTopHTML,crStatsHTML,csRowHTML,crDoneRow,courierOpen};')(
     S0, o => { rec.cards.push(o.id); return '<div class="oc" data-id="' + o.id + '"></div>'; }, () => '<div class="empty">load</div>', () => '<div id="debts"></div>', () => '<div id="cashhist"></div>', () => S0.view === 'courier' && S0.hub.me.agent === true, k => '<button data-act="xport" data-v="' + k + '"></button>',
     () => ({ open: false }), mkRec('go'), mkRec('paintCrTabs'), mkRec('paintCourier'), mkRec('loadCrDebts'), mkRec('loadCrCash'), mkRec('loadCfg'), mkRec('loadCrCalls'), mkRec('loadCrStats'), () => {}, { scrollTo: () => {} });
   return Object.assign(f, { S: S0, rec });
 }
 const crOrd = (id, status, over) => Object.assign({ id, status, mode: 'delivery', name: 'Покупатель ' + id, total: 100000, statusAt: '2026-12-12T07:30:00.000Z', items: [] }, over || {});
 
-await t('доставка: вкладки в один ряд — Сегодня, Новые (если можно записывать или есть записи), Деньги, Итоги; значки; старые названия вкладок ведут в «Деньги»', async () => {
+await t('доставка: настоящий код — «Оборот» открыт по умолчанию, строка лимита в «Кассе», «Деньги» перерисовываются при приходе оборота, шаг «Назад» без значения, подсказки про «Заказы»', async () => {
+  // начальное состояние экрана берём из настоящей функции, а не из заготовки теста
+  const nc = new Function('newDebts', crTop('newCour') + '\nreturn newCour;')(() => ({ open: null }));
+  assert.deepEqual([nc().tab, nc().mt], ['today', 'turn'], 'вкладка «Заказы», в «Деньгах» открыт «Оборот»');
+  // «Касса»: строка с лимитом и сроком сдачи (раньше жила в большой карточке)
+  const cashHtml = (lang, c) => {
+    const S = { cr: Object.assign({ lim: 0, dl: 1, cash: 0, cs: '', late: 0, ask: 0, cashOk: false, nv: [], rows: [] }, c) };
+    return nb(new Function('S', 'loadingHTML', crShared + ';setLang(' + JSON.stringify(lang) + ');' + ['dlName', 'crCashHTML'].map(crTop).join('\n') + '\nreturn crCashHTML;')(S, () => '<i>load</i>')());
+  };
+  const k1 = cashHtml('ru', { lim: 500000 });
+  assert.ok(k1.startsWith('<p class="crsum" style="margin:0 0 6px">Лимит 500 000 сум · срок сдачи: 1 дн.</p>'), 'лимит и срок сдачи в одной строке: ' + k1.slice(0, 140));
+  const k0 = cashHtml('ru', { lim: 0, dl: -1 });
+  assert.ok(k0.startsWith('<p class="crsum" style="margin:0 0 6px">срок сдачи: без срока</p>') && !k0.includes('Лимит '), 'без лимита строка начинается со срока');
+  const ku = cashHtml('uz', { lim: 500000 });
+  assert.ok(ku.includes('Limit 500 000') && ku.includes('topshirish muddati: 1 kun') && !/Лимит|срок сдачи/.test(ku), 'то же по-узбекски');
+  // приход оборота перерисовывает «Деньги»; открытую карточку должника и форму продажи не трогаем
+  const pcs = over => {
+    const S = Object.assign({ view: 'courier', sellerTab: 'orders', ons: { open: false }, cr: { tab: 'money', mt: 'turn', dbt: { open: null } } }, over || {});
+    const rec = []; const el = { innerHTML: '' };
+    new Function('S', '$', 'paintCourier', 'crStatsHTML', crTop('paintCs') + '\nreturn paintCs;')(S, () => el, () => rec.push('courier'), () => 'STATS')();
+    return rec.join() + (el.innerHTML ? '|' + el.innerHTML : '');
+  };
+  assert.equal(pcs(), 'courier', 'оборот пришёл, открыты «Деньги»: перерисовка');
+  assert.equal(pcs({ cr: { tab: 'money', mt: 'debts', dbt: { open: null } } }), 'courier', 'список должников обновляется');
+  assert.equal(pcs({ cr: { tab: 'money', mt: 'debts', dbt: { open: 55 } } }), '', 'карточка должника с полями ввода не затирается');
+  assert.equal(pcs({ cr: { tab: 'today', mt: 'turn', dbt: { open: null } } }), '', 'на «Заказах» оборот не рисуется');
+  assert.equal(pcs({ ons: { open: true } }), '', 'форма продажи открыта: не трогаем');
+  assert.equal(pcs({ view: 'seller', sellerTab: 'dstat' }), '|STATS', 'у продавца «Итоги доставки» перерисовываются сами');
+  assert.equal(pcs({ view: 'seller', sellerTab: 'orders' }), '', 'у продавца другая вкладка — ничего');
+  // «Назад»: в «Деньгах» без записанного значения шаг запоминается как «Оборот»
+  const nv = navLab(crHtml, { did: 'a', navDid: 'a', view: 'shop' }, { paintSync: true });
+  nv.navSync(); nv.go('courier'); nv.navSync();
+  nv.S.cr.tab = 'money'; nv.S.cr.mt = ''; nv.navSync();
+  nv.S.cr.tab = 'calls'; nv.navSync();
+  assert.equal(nv.S.nav.map(e => (e.tab || '') + (e.mt ? '/' + e.mt : '')).join(' > '), ' > today > money/turn', 'шаг «Деньги» без значения = «Оборот»');
+  // подсказки в тексте
+  assert.ok(crHtml.includes('Найдите его на вкладке «Заказы» и нажмите «Доставлен покупателю».') && crHtml.includes('Uni «Buyurtmalar» boʻlimidan topib, «Xaridorga yetkazildi» tugmasini bosing.'), 'подсказка после неудачной выдачи: вкладка «Заказы»');
+  assert.ok(crHtml.includes('На вкладке «Заказы» вверху кнопка «＋ Продажа на месте».') && crHtml.includes('«Buyurtmalar» sahifasining tepasida «＋ Joyida sotuv» tugmasi bor.'), '«О нас»: продажа на месте — на «Заказах»');
+  assert.ok(!/на вкладке «Сегодня»/.test(crHtml) && !/«Сегодня» вверху/.test(crHtml), 'старого названия вкладки в подсказках нет');
+});
+
+await t('доставка: вкладки в один ряд — Заказы, Новые (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
   const names = f => f.crTabs().map(x => x[0]);
   const ru = crEnv('ru');
-  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Сегодня'], ['calls', 'Новые'], ['money', 'Деньги'], ['stats', 'Итоги']], 'агент: четыре вкладки');
-  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Bugun', 'Yangi', 'Pul', 'Natijalar']);
+  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Заказы'], ['calls', 'Новые'], ['money', 'Деньги']], 'агент: три вкладки, «Итогов» нет');
+  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Buyurtmalar', 'Yangi', 'Pul']);
   const plain = crEnv('ru', { hub: { me: {} } });
-  assert.deepEqual(names(plain), ['today', 'money', 'stats'], 'без права записывать вкладки «Новые» нет');
+  assert.deepEqual(names(plain), ['today', 'money'], 'без права записывать вкладки «Новые» нет');
   plain.S.cr.calls = [{ id: 'q1' }, { id: 'q2' }];
-  assert.deepEqual([names(plain), plain.crTabs()[1][2]], [['today', 'calls', 'money', 'stats'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
-  // значки: «Сегодня» — свободные заказы; «Деньги» — вопросы по сдаче, просрочка и просроченные должники (красный значок)
+  assert.deepEqual([names(plain), plain.crTabs()[1][2]], [['today', 'calls', 'money'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
+  // значки: «Заказы» — свободные заказы; «Деньги» — вопросы по сдаче, просрочка и просроченные должники (красный значок)
   const e = crEnv('ru');
   e.S.cr.orders = [crOrd('N-1', 'ready'), crOrd('N-2', 'ready', { crn: 'Азиз' }), crOrd('N-3', 'ready'), crOrd('N-4', 'done')];
   Object.assign(e.S.cr, { ask: 2, late: 3 }); e.S.cr.dbt.late = 4;
   const tb = e.crTabs();
-  assert.deepEqual([tb[0][2], tb[2][2], tb[2][3], tb[3][2], tb[3][3]], [2, 7, 'warn', undefined, undefined], 'свободных 2; к деньгам 2 вопроса + просрочка + 4 должника = 7');
+  assert.deepEqual([tb[0][2], tb[2][2], tb[2][3], tb.length], [2, 7, 'warn', 3], 'свободных 2; к деньгам 2 вопроса + просрочка + 4 должника = 7');
   e.S.cr.late = 0; e.S.cr.ask = 0; e.S.cr.dbt.late = 0;
   assert.equal(e.crTabs()[2][2], 0, 'всё спокойно — значка нет (ноль не рисуется)');
   // старые названия вкладок
   const o = crEnv('ru');
   o.courierOpen('cash'); assert.deepEqual([o.S.cr.tab, o.S.cr.mt], ['money', 'cash']);
   o.courierOpen('debts'); assert.deepEqual([o.S.cr.tab, o.S.cr.mt], ['money', 'debts']);
-  o.courierOpen('nonsense'); assert.equal(o.S.cr.tab, 'today', 'неизвестное имя — «Сегодня»');
+  o.courierOpen('turn'); assert.deepEqual([o.S.cr.tab, o.S.cr.mt], ['money', 'turn'], 'ссылка «Оборот за день, неделю, месяц» открывает «Оборот»');
+  o.courierOpen('today'); o.courierOpen('stats'); assert.deepEqual([o.S.cr.tab, o.S.cr.mt], ['money', 'turn'], 'бывшая вкладка «Итоги» теперь «Оборот» внутри «Денег»');
+  o.courierOpen('nonsense'); assert.equal(o.S.cr.tab, 'today', 'неизвестное имя — «Заказы»');
   o.rec.calls.length = 0;
-  o.courierOpen('stats'); assert.ok(o.rec.calls.some(c => c[0] === 'loadCrStats') && !o.rec.calls.some(c => c[0] === 'loadCrDebts'), 'на «Итогах» грузятся итоги, а не долги');
-  o.rec.calls.length = 0;
-  o.courierOpen('money'); assert.ok(o.rec.calls.some(c => c[0] === 'loadCrDebts') && o.rec.calls.some(c => c[0] === 'loadCrCash'), 'на «Деньгах» грузятся и касса, и должники (для значка)');
+  o.courierOpen('money'); assert.ok(['loadCrDebts', 'loadCrCash', 'loadCrStats'].every(n => o.rec.calls.some(c => c[0] === n)), 'на «Деньгах» грузятся и касса, и должники, и оборот: все три числа сверху');
+  assert.equal(crEnv('ru').S.cr.mt, 'turn', 'по умолчанию в «Деньгах» открыт «Оборот»');
   // в коде: ряд один, равные доли; название страницы прячется, пока нет формы
   assert.ok(/<div class="crseg" style="--n:'\+tabs\.length\+'">/.test(crHtml) && /\.crseg\{[^}]*grid-template-columns:repeat\(var\(--n,4\),minmax\(0,1fr\)\)/.test(crHtml), 'сетка из равных долей по числу вкладок');
   assert.ok(/t\.hidden=!x/.test(crHtml) && /if\(c\)c\.innerHTML=S\.ons\.open\?'':/.test(crHtml), 'в форме вкладок нет, а название есть');
 });
 
-await t('доставка «Сегодня»: кнопка вместо большой карточки, одна рамка предупреждений, «Везти» / «Можно взять», чужие свёрнуты, сделанное — короткими строками', async () => {
+await t('доставка «Заказы»: кнопка вместо большой карточки, одна рамка предупреждений, без денег и сумм, «Везти» / «Можно взять», чужие свёрнуты, сделанное — короткими строками', async () => {
   const mk = (lang, over) => {
     const e = crEnv(lang, over);
     e.S.cr.orders = [crOrd('N-10', 'ready', { crn: 'Рустам', mine: true }), crOrd('N-11', 'ready'), crOrd('N-12', 'ready', { crn: 'Азиз', name: 'Нилуфар' }),
@@ -15669,8 +15711,10 @@ await t('доставка «Сегодня»: кнопка вместо боль
   assert.ok(/^<button type="button" class="btn crbig" data-act="onsopen">＋ Продажа на месте<\/button>/.test(h), 'кнопка сверху');
   assert.ok(!/ons-card|ons-new|Новое/.test(h), 'большой карточки и значка «Новое» нет');
   assert.ok(!/crtodo/.test(h) && !/crsum/.test(h), 'пока ничего не мешает и наличных нет — рамки и строки нет');
-  assert.deepEqual([...h.matchAll(/<h3 class="dsub">([^<]*)</g)].map(m => m[1]), ['Везти · 1', 'Можно взять · 1', 'Сделано сегодня · 2 ', 'Отменено сегодня · 1']);
-  assert.ok(x.replace(/<[^>]+>/g, '').includes('Сделано сегодня · 2 · 1 300 000 сум'), 'у «Сделано» сумма');
+  assert.deepEqual([...h.matchAll(/<h3 class="dsub">([^<]*)</g)].map(m => m[1]), ['Везти · 1', 'Можно взять · 1', 'Сделано сегодня · 2', 'Отменено сегодня · 1']);
+  assert.ok(!x.replace(/<[^>]+>/g, '').includes('1 300 000') && !/class="pmute" style="font-weight:500"/.test(h), 'у «Сделано» общей суммы нет: деньги смотрят в «Деньгах»');
+  assert.ok(/<button type="button" class="btn ghost sm" style="margin:2px 0 10px" data-act="crtab" data-v="turn">Оборот за день, неделю, месяц →<\/button>/.test(h), 'под сделанным ссылка на «Оборот»');
+  assert.ok(!/data-v="turn"/.test(crEnv('ru').crTodayHTML()), 'если сегодня ничего не сделано, ссылки нет');
   assert.deepEqual(e.rec.cards, ['N-10', 'N-11'], 'полные карточки только у «Везти» и «Можно взять»');
   assert.ok(/data-act="crother" aria-expanded="false"[^>]*><span class="l"><b>Взяли другие · 1<\/b>/.test(h) && !h.includes('Нилуфар'), 'чужие свёрнуты в одну строку');
   assert.deepEqual([...h.matchAll(/data-act="crdone" data-id="([^"]+)" aria-expanded="(\w+)"/g)].map(m => [m[1], m[2]]), [['N-13', 'false'], ['Z-AB12C', 'false'], ['Z-CD34E', 'false']]);
@@ -15688,14 +15732,14 @@ await t('доставка «Сегодня»: кнопка вместо боль
   e.S.cr.oth = true; e.rec.cards.length = 0;
   const h3 = e.crTodayHTML();
   assert.ok(e.rec.cards.includes('N-12') && /Взяли другие · 1<\/b>[\s\S]*Свернуть/.test(h3));
-  // предупреждения собраны в одну рамку с кнопкой «Деньги»; наличные и «ждёт сверки» — серой строкой
+  // предупреждения собраны в одну рамку с кнопкой «Деньги»
   Object.assign(e.S.cr, { lim: 500000, cash: 640000, late: 2, ask: 1, nvn: 2, soon: 1, cs: '2026-12-10T05:00:00.000Z' });
   const w = nb(e.crTodayHTML());
   assert.equal((w.match(/class="note warnnote crtodo"/g) || []).length, 1, 'рамка одна');
   assert.ok(!/class="note warnnote"/.test(w) && /class="note warnnote crtodo"><div>[^]*?<\/div><div>[^]*?<\/div><div>[^]*?<\/div><button/.test(w), 'все три причины внутри этой рамки, отдельных предупреждений нет');
   assert.ok(w.includes('Лимит наличных достигнут (500 000 сум)') && w.includes('просрочка 2 дн.') && w.includes('подтвердите «Верно» или «Не так» (1)'), 'три причины внутри одной рамки');
-  assert.ok(/data-act="crtab" data-v="money">Открыть «Деньги»<\/button><\/div>/.test(w), 'кнопка ведёт в «Деньги»');
-  assert.ok(w.includes('Наличные у вас: <b>640 000 сум</b> · Ждут сверки продавцом: 2 · Собирается заказов: 1'), 'информация одной строкой: ' + w.slice(0, 900));
+  assert.ok(/data-act="crtab" data-v="cash">Открыть «Деньги»<\/button><\/div>/.test(w), 'кнопка ведёт в «Деньги», сразу в «Кассу»');
+  assert.ok(w.includes('<p class="crsum">Собирается заказов: 1</p>') && !w.includes('Наличные у вас') && !w.includes('Ждут сверки') && !w.includes('640 000'), 'на «Заказах» остаётся только «Собирается», деньги в «Деньгах»: ' + w.slice(0, 900));
   // без права агента кнопки «Продажа на месте» нет
   const na = mk('ru', { hub: { me: {} } });
   assert.ok(!/onsopen/.test(na.crTodayHTML()), 'не агент — кнопки нет');
@@ -15705,7 +15749,7 @@ await t('доставка «Сегодня»: кнопка вместо боль
   em.S.cr.ok = true; assert.ok(/Заказов на доставку пока нет/.test(em.crTodayHTML()));
   // узбекский
   const u = mk('uz'), uh = u.crTodayHTML();
-  assert.ok(uh.includes('＋ Joyida sotuv') && uh.includes('Yetkazish · 1') && uh.includes('Olish mumkin · 1') && uh.includes('Boshqalar olgan · 1') && uh.includes('Bugun bajarilgan · 2') && uh.includes('Bugun bekor qilingan · 1') && uh.includes('Bekor qilingan</span>'));
+  assert.ok(uh.includes('＋ Joyida sotuv') && uh.includes('Yetkazish · 1') && uh.includes('Olish mumkin · 1') && uh.includes('Boshqalar olgan · 1') && uh.includes('Bugun bajarilgan · 2') && uh.includes('Bugun bekor qilingan · 1') && uh.includes('Bekor qilingan</span>') && uh.includes('Kun, hafta, oy boʻyicha aylanma →'));
   // чужой текст не превращается в разметку
   const xs = crEnv('ru'); xs.S.cr.orders = [crOrd('N-9', 'done', { name: '<img src=x onerror=alert(1)>', pay: { m: 'cash' } })];
   assert.ok(!/<img src=x/.test(xs.crTodayHTML()) && /&lt;img src=x/.test(xs.crTodayHTML()), 'имя покупателя экранируется');
@@ -15713,35 +15757,52 @@ await t('доставка «Сегодня»: кнопка вместо боль
   assert.ok(/a==='crdone'\)\{S\.cr\.dx\[t\.dataset\.id\]=!S\.cr\.dx\[t\.dataset\.id\];paintCourier\(\)\}/.test(crHtml) && /a==='crother'\)\{S\.cr\.oth=!S\.cr\.oth;paintCourier\(\)\}/.test(crHtml), 'строки раскрываются нажатием');
 });
 
-await t('доставка «Деньги»: крупно наличные, лимит и срок; переключатель «Касса / Должники» со значками; у должников своя вкладка внутри', async () => {
+await t('доставка «Деньги»: три числа сверху (оборот, на руках, вам должны); кнопки «Оборот / Касса / Должники» со значками; в «Кассе» лимит и срок; у должников своя вкладка внутри', async () => {
   const e = crEnv('ru');
-  Object.assign(e.S.cr, { tab: 'money', cash: 640000, lim: 2000000, dl: 1, cs: '2026-12-11T04:30:00.000Z', ask: 1, late: 2 }); e.S.cr.dbt.late = 3;
+  Object.assign(e.S.cr, { tab: 'money', mt: 'cash', cash: 640000, lim: 2000000, dl: 1, cs: '2026-12-11T04:30:00.000Z', ask: 1, late: 2 });
+  Object.assign(e.S.cr.dbt, { late: 3, total: 4580000, overdue: 2750000 });
+  e.S.cs.data = { days: 7, tot: { n: 14, sum: 6480000 } }; e.S.cs.dk = '7|mine';
   const h = nb(e.crMoneyHTML());
-  assert.ok(/<div class="crcash"><small>Наличные у вас<\/small><b>640 000 сум<\/b><small>Лимит 2 000 000 сум · срок сдачи: 1 дн\. · самые старые деньги с /.test(h), h.slice(0, 400));
+  assert.ok(h.startsWith('<div class="card crtop"><div><small>Оборот</small><b>6 480 000</b><small>за 7 дней</small></div><div><small>На руках</small><b>640 000</b><small>сдать продавцу</small></div><div><small>Вам должны</small><b class="bad">4 580 000</b><small>просрочено 2 750 000</small></div></div>'), h.slice(0, 500));
   const sw = [...h.matchAll(/<button type="button" data-act="crmt" data-v="(\w+)" aria-pressed="(\w+)">([^]*?)<\/button>/g)].map(m => [m[1], m[2], m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()]);
-  assert.deepEqual(sw, [['cash', 'true', 'Касса 2'], ['debts', 'false', 'Должники 3']], 'в «Кассе» вопрос и просрочка (по одному), у должников — просроченные');
-  assert.ok(h.includes('id="cashhist"') && !h.includes('id="debts"'), 'открыта касса');
+  assert.deepEqual(sw, [['turn', 'false', 'Оборот'], ['cash', 'true', 'Касса 2'], ['debts', 'false', 'Должники 3']], 'три кнопки; в «Кассе» вопрос и просрочка (по одному), у должников — просроченные, у «Оборота» значка нет');
+  assert.ok(h.includes('id="cashhist"') && !h.includes('id="debts"') && !/class="filters"/.test(h), 'открыта касса, периодов нет');
+  // «Касса»: лимит, срок сдачи и самые старые деньги переехали из старой карточки «Наличные у вас»
+  const cash = crTop('crCashHTML');
+  assert.ok(cash.includes("L('Лимит ','Limit ')+money(c.lim)") && cash.includes("L('срок сдачи: ','topshirish muddati: ')+dlName(c.dl)") && cash.includes("L('самые старые деньги с ','eng eski pul ')+esc(jrDate(c.cs))") && cash.includes('c.cash>0&&c.cs'), 'в «Кассе» лимит, срок сдачи и самые старые деньги');
   e.S.cr.mt = 'debts';
   const d = nb(e.crMoneyHTML());
-  assert.deepEqual([d.includes('id="debts"'), d.includes('id="cashhist"'), /data-v="debts" aria-pressed="true"/.test(d), d.includes('<b>640 000 сум</b>')], [true, false, true, true], 'на «Должниках» наличные видны сверху');
-  e.S.cr.dbt.open = 55;
+  assert.deepEqual([d.includes('id="debts"'), d.includes('id="cashhist"'), /data-v="debts" aria-pressed="true"/.test(d), d.includes('<b>640 000</b>')], [true, false, true, true], 'на «Должниках» три числа видны сверху');
+  e.S.cr.mt = 'turn';
+  const tn = nb(e.crMoneyHTML());
+  assert.ok(/data-v="turn" aria-pressed="true"/.test(tn) && /class="filters"/.test(tn) && !tn.includes('id="cashhist"') && !tn.includes('id="debts"'), 'на «Обороте» выбор периода и итоги');
+  e.S.cr.mt = 'debts'; e.S.cr.dbt.open = 55;
   const dd = e.crMoneyHTML();
-  assert.ok(dd.includes('id="debts"') && !/crcash|crmt/.test(dd), 'карточка должника на весь экран, без верхней части');
-  // без лимита и без наличных
-  const z = crEnv('ru'); z.S.cr.tab = 'money';
+  assert.ok(dd.includes('id="debts"') && !/crtop|crmt/.test(dd), 'карточка должника на весь экран, без верхней части');
+  // пока грузится — многоточие; нулевые значения; очень большие суммы сжимаются
+  const z = crEnv('ru'); z.S.cr.tab = 'money'; z.S.cr.dbt.ok = false;
   const zh = nb(z.crMoneyHTML());
-  assert.ok(/<b>0 сум<\/b><small>срок сдачи: /.test(zh) && !/Лимит/.test(zh) && !/самые старые/.test(zh) && !/<i class="w">/.test(zh), zh.slice(0, 300));
+  assert.ok(zh.includes('<b>…</b><small>за 7 дней</small>') && zh.includes('<b>0</b><small>сдать продавцу</small>') && zh.includes('<b>…</b><small>просрочки нет</small>') && !/<i class="w">/.test(zh), zh.slice(0, 400));
+  z.S.cr.dbt.ok = true; z.S.cr.cash = 123456789; z.S.cs.data = { days: 7, tot: { sum: 0 } }; z.S.cs.dk = '7|mine';
+  const zz = nb(z.crTopHTML());
+  assert.ok(zz.includes('<b>123,5 млн</b>') && zz.includes('<b>0</b><small>за 7 дней</small>') && zz.includes('<b>0</b><small>просрочки нет</small>'), 'огромные суммы короче: ' + zz);
+  // у владельца в режиме «Все доставщики» оборот сверху — общий, это сказано в подписи
+  const ow = crEnv('ru', { admin: true }); ow.S.cs.scope = 'all'; ow.S.cs.data = { days: 30, tot: { sum: 9000000 } }; ow.S.cs.dk = '30|all'; ow.S.cs.days = 30;
+  assert.ok(nb(ow.crTopHTML()).includes('<b>9 000 000</b><small>все доставщики, за 30 дней</small>'), 'подпись «все доставщики»');
   // узбекский
-  const u = crEnv('uz'); Object.assign(u.S.cr, { tab: 'money', cash: 5000, lim: 9000 });
+  const u = crEnv('uz'); Object.assign(u.S.cr, { tab: 'money', cash: 5000 });
+  u.S.cs.data = { days: 7, tot: { sum: 7000 } }; u.S.cs.dk = '7|mine'; Object.assign(u.S.cr.dbt, { total: 3000, overdue: 1000 });
   const uh = nb(u.crMoneyHTML());
-  assert.ok(uh.includes('Sizdagi naqd') && uh.includes('Limit 9 000 soʻm') && uh.includes('>Kassa<') && uh.includes('>Qarzdorlar<'), uh.slice(0, 300));
+  assert.ok(uh.includes('<small>Aylanma</small><b>7 000</b><small>7 kun ichida</small>') && uh.includes('<small>Qoʻlingizda</small><b>5 000</b><small>sotuvchiga topshirish</small>') && uh.includes('<small>Sizga qarzdorlar</small><b class="bad">3 000</b><small>muddati oʻtgan: 1 000</small>') && uh.includes('>Aylanma<') && uh.includes('>Kassa<') && uh.includes('>Qarzdorlar<'), uh.slice(0, 500));
+  // события и загрузка
+  assert.ok(/function crMt\(v\)\{[^}]*if\(v==='debts'\)loadCrDebts\(\);else if\(v==='turn'\)loadCrStats\(\);else loadCrCash\(\)/.test(crHtml.replace(/\n\s*/g, '')), 'кнопки подгружают своё');
 });
 
-await t('доставка «Итоги»: период, цифры, график, оплата, откуда продажи, список с раскрытием; «Мои / Все доставщики» и Excel только владельцу; сохранность чужого текста', async () => {
+await t('доставка «Оборот»: период, цифры, график, оплата, откуда продажи, список с раскрытием; «Мои / Все доставщики» и Excel только владельцу; сохранность чужого текста', async () => {
   const day = '2026-12-12';
   const stats = (over) => Object.assign({
     days: 7, from: '2026-12-06', to: day, since: '2026-11-20', thin: false,
-    tot: { n: 3, sum: 1500000, disc: 40000, cx: 1, avg: 500000 }, prev: { n: 2, sum: 1000000 },
+    tot: { n: 3, sum: 1500000, disc: 40000, cx: 1, cxs: 90000, avg: 500000 }, prev: { n: 2, sum: 1000000 }, op: { nw: { n: 2, sum: 1200000 }, wk: { n: 1, sum: 540000 } },
     series: [0, 0, 0, 200000, 0, 300000, 1000000].map((sum, i) => ({ d: '2026-12-' + String(6 + i).padStart(2, '0'), n: sum ? 1 : 0, sum })),
     pm: { cash: { n: 1, sum: 1000000 }, card: { n: 1, sum: 300000 }, bank: { n: 0, sum: 0 }, credit: { n: 1, sum: 200000 } },
     ch: { o: { n: 2, sum: 1200000 }, f: { n: 1, sum: 300000 } },
@@ -15752,17 +15813,18 @@ await t('доставка «Итоги»: период, цифры, график
       { id: 'Z-2', t: day + 'T04:00:00.000Z', nm: 'Сардор', cr: 'k1', crn: 'Рустам', pm: 'cash', a: 90000, f: 1, x: 1 }],
     more: true, found: 4
   }, over || {});
-  const ready = (lang, over, st) => { const e = crEnv(lang, over); e.S.cr.tab = 'stats'; e.S.cs.data = st || stats(); e.S.cs.dk = '7|' + (e.S.view === 'seller' || (e.S.cs.scope === 'all' && e.S.admin) ? 'all' : 'mine'); return e; };
+  const ready = (lang, over, st) => { const e = crEnv(lang, over); e.S.cr.tab = 'money'; e.S.cs.data = st || stats(); e.S.cs.dk = '7|' + (e.S.view === 'seller' || (e.S.cs.scope === 'all' && e.S.admin) ? 'all' : 'mine'); return e; };
   // доставщик: свои цифры, без переключателя и Excel
   const e = ready('ru'), h = nb(e.crStatsHTML());
   assert.deepEqual([...h.matchAll(/data-act="csdays" data-v="(\d+)" aria-pressed="(\w+)">([^<]+)</g)].map(m => [m[1], m[2], m[3]]), [['1', 'false', 'Сегодня'], ['7', 'true', '7 дней'], ['30', 'false', '30 дней'], ['365', 'false', 'Год']]);
   assert.ok(!/cssc/.test(h) && !/xport/.test(h) && !/По доставщикам/.test(h), 'у доставщика нет ни переключателя, ни Excel, ни «По доставщикам»');
-  assert.ok(/class="csh2">1 500 000 сум</.test(h) && h.includes('За 7 дней: продано покупателям') && h.includes('3 заказа · в среднем 500 000 сум') && h.includes('Скидки покупателям: 40 000 сум') && !/class="stat rkpi"/.test(h), 'крупная карточка вместо четырёх плиток');
-  assert.ok(/class="csh5 up">▲ \+50% к прошлому периоду</.test(h), 'сравнение с прошлым периодом: +50% к выручке');
-  assert.ok(h.includes('Продажи по дням') && (h.match(/class="rcol"/g) || []).length === 7, 'график: семь столбцов');
+  assert.ok(!/csh2/.test(h) && !/cshero/.test(h) && h.includes('Выдано: 3 заказа · в среднем 500 000 сум') && h.includes('Скидки покупателям: 40 000 сум') && !/class="stat rkpi"/.test(h), 'у доставщика большой суммы здесь нет: она в верхней карточке «Денег»');
+  assert.ok(/class="csh5 up">▲ \+50% к прошлому периоду</.test(h), 'сравнение с прошлым периодом: +50% к обороту');
+  assert.ok(h.includes('Оборот по дням') && (h.match(/class="rcol"/g) || []).length === 7, 'график: семь столбцов');
   assert.ok(h.includes('Как заплатили') && h.includes('Откуда продажи') && h.includes('Заказы с доставкой') && h.includes('Продажа на месте'));
+  assert.deepEqual(['Выдано: 3', 'Ещё не в обороте', 'Как заплатили', 'Оборот по дням', 'Откуда продажи', 'Заказы · 4'].map(k => h.indexOf(k)).every((v, i, a) => v > (a[i - 1] ?? -1)), true, 'порядок: карточка, «Ещё не в обороте», как заплатили, график, откуда, список');
   assert.ok(h.includes('Заказы · 4') && (h.match(/data-act="csrow"/g) || []).length === 4 && h.includes('Показать ещё'));
-  assert.ok(!/Итоги ведутся с/.test(h), 'журнал идёт со времён до периода — пометки нет');
+  assert.ok(!/Данные ведутся с/.test(h), 'журнал идёт со времён до периода — пометки нет');
   assert.ok(/<b class="strike">90 000 сум<\/b>[^]*?Отменена/.test(h) && /<span class="crpill bad">В долг<\/span>/.test(h), 'отменённая зачёркнута, долг красным');
   assert.ok(!/<b>Малика<\/b>/.test(h) && /&lt;b&gt;Малика&lt;\/b&gt;/.test(h), 'имя покупателя экранируется');
   assert.ok(/<small>Z-1 · [^<]*· на месте</.test(h), 'у продажи на месте пометка, номер мелко под именем');
@@ -15774,9 +15836,9 @@ await t('доставка «Итоги»: период, цифры, график
   assert.ok(/aria-expanded="true"/.test(o));
   // «Сегодня»: графика нет
   const d1 = ready('ru', {}, stats({ days: 1, series: [{ d: day, n: 3, sum: 1500000 }], prev: { n: 0, sum: 0 } })); d1.S.cs.dk = '1|mine'; d1.S.cs.days = 1;
-  assert.ok(!/Продажи по дням/.test(d1.crStatsHTML()), 'за один день график не нужен');
+  assert.ok(!/Оборот по дням/.test(d1.crStatsHTML()), 'за один день график не нужен');
   // журнал короче периода
-  assert.ok(/Итоги ведутся с 10\.12\.2026, раньше данных нет\./.test(ready('ru', {}, stats({ since: '2026-12-10', prev: null })).crStatsHTML()), 'пометка про начало журнала');
+  assert.ok(/Данные ведутся с 10\.12\.2026, раньше данных нет\./.test(ready('ru', {}, stats({ since: '2026-12-10', prev: null })).crStatsHTML()), 'пометка про начало журнала');
   assert.ok(!/к прошлому периоду/.test(ready('ru', {}, stats({ prev: null })).crStatsHTML()), 'без прошлого периода сравнения нет');
   // владелец в экране доставщика: переключатель «Мои / Все доставщики», Excel, строка «По доставщикам» только в режиме «Все»
   const ow = ready('ru', { admin: true });
@@ -15791,20 +15853,21 @@ await t('доставка «Итоги»: период, цифры, график
   const sv = ready('ru', { view: 'seller', admin: true, courier: null });
   const sh = nb(sv.crStatsHTML());
   assert.ok(/По доставщикам/.test(sh) && !/cssc/.test(sh) && /data-v="dlv"/.test(sh), 'продавец: все доставщики, без переключателя, Excel есть');
+  assert.ok(/class="card cshero"><div class="csh1">За 7 дней: оборот<\/div><div class="csh2">1 500 000 сум<\/div>/.test(sh), 'на вкладке продавца «Итоги доставки» сумма оборота крупно в самой карточке');
   // устаревшие данные (другой период или область) не показываются: «Загружаем»
   const stale = ready('ru'); stale.S.cs.dk = '30|mine';
-  assert.ok(/load/.test(stale.crStatsHTML()) && !/csh2/.test(stale.crStatsHTML()));
+  assert.ok(/load/.test(stale.crStatsHTML()) && !/Выдано: 3/.test(stale.crStatsHTML()));
   // область «все» без права владельца не действует: показываются свои цифры
   const fk = ready('ru', { admin: false }); fk.S.cs.scope = 'all'; fk.S.cs.dk = '7|mine';
-  assert.ok(/csh2/.test(fk.crStatsHTML()) && !/По доставщикам/.test(fk.crStatsHTML()), 'у не-владельца «Все» не включается');
+  assert.ok(/Выдано: 3 заказа/.test(fk.crStatsHTML()) && !/По доставщикам/.test(fk.crStatsHTML()), 'у не-владельца «Все» не включается');
   // ошибка и пусто
   const er = crEnv('ru'); er.S.cs.err = true;
-  assert.ok(/Не удалось загрузить итоги/.test(er.crStatsHTML()) && /data-act="csretry"/.test(er.crStatsHTML()));
-  const emp = ready('ru', {}, stats({ found: 0, list: [], more: false, tot: { n: 0, sum: 0, disc: 0, cx: 0, avg: 0 } }));
-  assert.ok(/За этот период продаж нет/.test(emp.crStatsHTML()) && !/Заказы · /.test(emp.crStatsHTML()));
+  assert.ok(/Не удалось загрузить оборот/.test(er.crStatsHTML()) && /data-act="csretry"/.test(er.crStatsHTML()));
+  const emp = ready('ru', {}, stats({ found: 0, list: [], more: false, tot: { n: 0, sum: 0, disc: 0, cx: 0, avg: 0 }, op: { nw: { n: 0, sum: 0 }, wk: { n: 0, sum: 0 } } }));
+  assert.ok(/За этот период оборота нет/.test(emp.crStatsHTML()) && !/Заказы · /.test(emp.crStatsHTML()));
   // узбекский
   const u = nb(ready('uz').crStatsHTML());
-  assert.ok(u.includes('7 kun ichida: xaridorlarga sotildi') && u.includes('Xaridorlarga chegirmalar: ') && u.includes('oʻrtacha') && u.includes('Qanday toʻlandi') && u.includes('Sotuvlar qayerdan') && u.includes('Buyurtmalar · 4') && u.includes('Yana koʻrsatish') && u.includes('Bekor qilingan') && u.includes('Kunlar boʻyicha sotuvlar') && u.includes('7 kun') && u.includes('Yil'));
+  assert.ok(u.includes('Topshirilgan: 3 ta buyurtma') && u.includes('Xaridorlarga chegirmalar: ') && u.includes('oʻrtacha') && u.includes('Qanday toʻlandi') && u.includes('Sotuvlar qayerdan') && u.includes('Buyurtmalar · 4') && u.includes('Yana koʻrsatish') && u.includes('Bekor qilingan') && u.includes('Kunlar boʻyicha aylanma') && u.includes('Hali aylanmada emas') && u.includes('7 kun') && u.includes('Yil'));
   // события и запросы
   assert.ok(/a==='csdays'\)\{const n=Number\(t\.dataset\.v\);if\(CS_DAYS\.includes\(n\)&&S\.cs\.days!==n\)\{S\.cs\.days=n;csReset\(\);loadCrStats\(\)\}\}/.test(crHtml), 'период только из списка');
   assert.ok(/a==='cssc'\)\{if\(S\.admin&&S\.cs\.scope!==t\.dataset\.v\)/.test(crHtml), 'переключатель только у владельца');
@@ -16404,8 +16467,8 @@ await t('«В корзину» для заказа дальней доставк
   assert.equal((await trashList(sid)).length, 2);
 });
 
-await t('«Итоги» доставки: крупная карточка, круглая диаграмма (выдано, в работе, новые, отменены), график только с двумя днями продаж, список сразу под диаграммой', async () => {
-  const day = '2026-12-12', nb = x => x.replace(/ /g, ' ');
+await t('«Оборот» доставки: сумма выданных, «Ещё не в обороте» (новые, в работе, отменены), круглая диаграмма «Как заплатили», график только с двумя днями, список в конце', async () => {
+  const day = '2026-12-12';
   const base = (over) => Object.assign({
     days: 7, from: '2026-12-06', to: day, since: '2026-11-20', thin: false,
     tot: { n: 3, sum: 1660050, disc: 32700, cx: 0, cxs: 0, avg: 553350 }, prev: { n: 0, sum: 0 },
@@ -16415,44 +16478,57 @@ await t('«Итоги» доставки: крупная карточка, кр�
     list: [{ id: 'N-1', t: day + 'T07:00:00.000Z', nm: 'Шахло', cr: 'k1', crn: 'Рустам', pm: 'cash', a: 1660050 }], more: false, found: 3,
     op: { nw: { n: 0, sum: 0 }, wk: { n: 0, sum: 0 } }
   }, over || {});
-  const ready = (lang, st, over) => { const e = crEnv(lang, over); e.S.cr.tab = 'stats'; e.S.cs.data = st; e.S.cs.dk = '7|mine'; return e; };
-  // пример пользователя: три выдачи в один день, прошлой недели продаж не было, новых нет
+  const ready = (lang, st, over) => { const e = crEnv(lang, over); e.S.cr.tab = 'money'; e.S.cs.data = st; e.S.cs.dk = '7|mine'; return e; };
+  // пример пользователя: три выдачи в один день, прошлой недели оборота не было, новых нет
   let h = nb(ready('ru', base()).crStatsHTML());
-  assert.ok(h.includes('За 7 дней: продано покупателям') && /class="csh2">1 660 050 сум</.test(h) && h.includes('3 заказа · в среднем 553 350 сум') && h.includes('Скидки покупателям: 32 700 сум') && /class="csh5 flat">Неделей раньше продаж не было</.test(h), h.slice(0, 900));
-  assert.ok(!/class="rcol"/.test(h) && !/Продажи по дням/.test(h), 'продажи в один день: графика нет');
-  assert.ok(/background:conic-gradient\(#14C58A 0\.00deg 360\.00deg\)/.test(h) && /<b>3<\/b><small>заказа?/.test(h.replace('заказов','заказа')) , 'одна доля, в центре число заказов');
-  assert.ok(h.indexOf('Заказы по статусам') < h.indexOf('Заказы · 3') && h.indexOf('Заказы · 3') < h.indexOf('Как заплатили'), 'порядок: карточка, диаграмма, список, остальное');
-  // все четыре доли: выдано 3, в работе 1, новые 2, отменены 1
+  assert.ok(h.includes('Выдано: 3 заказа · в среднем 553 350 сум') && h.includes('Скидки покупателям: 32 700 сум') && /class="csh5 flat">Неделей раньше оборота не было</.test(h) && !/csh2/.test(h), h.slice(0, 900));
+  assert.ok(!/class="rcol"/.test(h) && !/Оборот по дням/.test(h), 'выдачи в один день: графика нет');
+  assert.ok(!/Ещё не в обороте/.test(h) && !/Заказы по статусам/.test(h), 'новых, в работе и отменённых нет: карточки нет; диаграммы по статусам больше нет');
+  assert.ok(/background:conic-gradient\(#14C58A 0\.00deg 360\.00deg\)/.test(h) && /<b style="font-size:20px">1,7 млн<\/b><small>сум<\/small>/.test(h), 'как заплатили: одна доля, в центре сумма');
+  assert.ok(h.indexOf('Как заплатили') < h.indexOf('Откуда продажи') && h.indexOf('Откуда продажи') < h.indexOf('Заказы · 3'), 'порядок: карточка, как заплатили, откуда, список в конце');
+  // «Ещё не в обороте»: новые, в работе, отменены; выдано в эту карточку не входит
   const full = base({ tot: { n: 3, sum: 1660050, disc: 0, cx: 1, cxs: 250000, avg: 553350 }, op: { nw: { n: 2, sum: 1200000 }, wk: { n: 1, sum: 540000 } } });
   h = nb(ready('ru', full).crStatsHTML());
-  const deg = [3, 1, 2, 1].map((n, i, a) => (a.slice(0, i + 1).reduce((x, y) => x + y, 0) / 7 * 360).toFixed(2));
-  assert.ok(h.includes('conic-gradient(#14C58A 0.00deg ' + deg[0] + 'deg,#FFB300 ' + deg[0] + 'deg ' + deg[1] + 'deg,#2D8CFF ' + deg[1] + 'deg ' + deg[2] + 'deg,#FF4B4B ' + deg[2] + 'deg ' + deg[3] + 'deg)'), 'доли по числу заказов, цвета яркие');
-  const rows = [...h.matchAll(/<div class="csl"><i style="background:(#\w+)"><\/i><span>([^<]+)<\/span><em>([^<]+)<\/em><b>([^<]+)<\/b>/g)].map(m => m.slice(1));
-  assert.deepEqual(rows, [['#14C58A', 'Выдано', '3 заказа', '1 660 050 сум'], ['#FFB300', 'В работе', '1 заказ', '540 000 сум'], ['#2D8CFF', 'Новые', '2 заказа', '1 200 000 сум'], ['#FF4B4B', 'Отменены', '1 заказ', '250 000 сум']]);
-  assert.ok(/<b>7<\/b><small>заказов</.test(h) && /В выручку входят только выданные заказы/.test(h) && /1 660 050 сум</.test(h.slice(0, h.indexOf('Заказы по статусам'))), 'в центре 7, выручка только выданные');
-  // только новые и ничего выданного за период: экран не пустой, в карточке нули
-  const onlyNew = base({ tot: { n: 0, sum: 0, disc: 0, cx: 0, cxs: 0, avg: 0 }, found: 0, list: [], pm: base().pm, series: base().series.map(x => ({ d: x.d, n: 0, sum: 0 })), op: { nw: { n: 2, sum: 800000 }, wk: { n: 0, sum: 0 } } });
+  const rows = [...h.slice(h.indexOf('Ещё не в обороте'), h.indexOf('Как заплатили')).matchAll(/<div class="csl"><i style="background:(#\w+)"><\/i><span>([^<]+)<\/span><em>([^<]+)<\/em><b>([^<]+)<\/b>/g)].map(m => m.slice(1));
+  assert.deepEqual(rows, [['#2D8CFF', 'Новые', '2 заказа', '1 200 000 сум'], ['#FFB300', 'В работе', '1 заказ', '540 000 сум'], ['#FF4B4B', 'Отменены', '1 заказ', '250 000 сум']]);
+  assert.ok(/Новые и в работе — сколько их сейчас[^<]*Отменены — за выбранный период, в оборот не входят/.test(h), 'пояснение под карточкой');
+  // только новые: показываем только строку «Новые»
+  h = nb(ready('ru', base({ op: { nw: { n: 1, sum: 100000 }, wk: { n: 0, sum: 0 } } })).crStatsHTML());
+  assert.deepEqual([...h.slice(h.indexOf('Ещё не в обороте'), h.indexOf('Как заплатили')).matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]), ['Новые'], 'нулевые строки не рисуются');
+  // как заплатили: доли по сумме, нулевые способы не рисуются, цвета яркие
+  const pay = base({ tot: { n: 3, sum: 1500000, disc: 0, cx: 0, cxs: 0, avg: 500000 }, pm: { cash: { n: 1, sum: 1000000 }, card: { n: 1, sum: 300000 }, bank: { n: 0, sum: 0 }, credit: { n: 1, sum: 200000 } } });
+  h = nb(ready('ru', pay).crStatsHTML());
+  assert.ok(h.includes('conic-gradient(#14C58A 0.00deg 240.00deg,#2D8CFF 240.00deg 312.00deg,#FF4B4B 312.00deg 360.00deg)'), 'доли по сумме: наличные 240°, карта 72°, долг 48°');
+  assert.deepEqual([...h.slice(h.indexOf('Как заплатили'), h.indexOf('Откуда продажи')).matchAll(/<div class="csl"><i style="background:(#\w+)"><\/i><span>([^<]+)<\/span><b>([^<]+)<\/b>/g)].map(m => m.slice(1)), [['#14C58A', 'Наличные', '1 000 000 сум'], ['#2D8CFF', 'Карта', '300 000 сум'], ['#FF4B4B', 'В долг', '200 000 сум']]);
+  assert.ok(/<b style="font-size:20px">1,5 млн<\/b>/.test(h), 'в центре сумма оборота');
+  // только новые и ничего выданного за период: экран не пустой, диаграммы оплаты нет
+  const onlyNew = base({ tot: { n: 0, sum: 0, disc: 0, cx: 0, cxs: 0, avg: 0 }, found: 0, list: [], series: base().series.map(x => ({ d: x.d, n: 0, sum: 0 })), op: { nw: { n: 2, sum: 800000 }, wk: { n: 0, sum: 0 } } });
   h = nb(ready('ru', onlyNew).crStatsHTML());
-  assert.ok(!/За этот период продаж нет/.test(h) && /class="csh2">0 сум</.test(h) && h.includes('Выданных заказов пока нет') && /<span>Новые<\/span><em>2 заказа<\/em><b>800 000 сум<\/b>/.test(h) && !/Как заплатили/.test(h), h.slice(0, 700));
+  assert.ok(!/За этот период оборота нет/.test(h) && h.includes('Выданных заказов пока нет') && /<span>Новые<\/span><em>2 заказа<\/em><b>800 000 сум<\/b>/.test(h) && !/Как заплатили/.test(h), h.slice(0, 700));
   // нет ничего: пусто
-  assert.ok(/За этот период продаж нет/.test(ready('ru', base({ tot: onlyNew.tot, found: 0, list: [] })).crStatsHTML()));
-  // график: два дня с продажами — есть, один — нет; «Сегодня» — нет
+  assert.ok(/За этот период оборота нет/.test(ready('ru', base({ tot: onlyNew.tot, found: 0, list: [] })).crStatsHTML()));
+  // график: два дня с выдачами — есть, один — нет; «Сегодня» — нет
   const two = base({ series: [0, 0, 0, 0, 0, 600000, 1060050].map((sum, i) => ({ d: '2026-12-' + String(6 + i).padStart(2, '0'), n: sum ? 1 : 0, sum })) });
   h = nb(ready('ru', two).crStatsHTML());
-  assert.ok(/Продажи по дням/.test(h) && (h.match(/class="rcol"/g) || []).length === 7 && h.indexOf('Заказы · 3') < h.indexOf('Продажи по дням'), 'два дня с продажами: график есть, ниже списка');
+  assert.ok(/Оборот по дням/.test(h) && (h.match(/class="rcol"/g) || []).length === 7 && h.indexOf('Как заплатили') < h.indexOf('Оборот по дням') && h.indexOf('Оборот по дням') < h.indexOf('Заказы · 3'), 'два дня с выдачами: график есть, между оплатой и списком');
   // сравнение: рост и падение
   assert.ok(/class="csh5 up">▲ \+66% к прошлому периоду/.test(nb(ready('ru', base({ prev: { n: 1, sum: 1000000 } })).crStatsHTML())));
   assert.ok(/class="csh5 down">▼ -20% к прошлому периоду/.test(nb(ready('ru', base({ tot: Object.assign({}, base().tot, { sum: 800000 }), prev: { n: 1, sum: 1000000 } })).crStatsHTML())));
-  // подписи периодов
-  for (const [d, a, b] of [[1, 'Сегодня: продано покупателям', 'Вчера продаж не было'], [30, 'За 30 дней: продано покупателям', 'Месяцем раньше продаж не было'], [365, 'За год: продано покупателям', 'Годом раньше продаж не было']]) {
+  // подписи «ничего не было раньше» по периодам
+  for (const [d, b] of [[1, 'Вчера оборота не было'], [30, 'Месяцем раньше оборота не было'], [365, 'Годом раньше оборота не было']]) {
     const e = ready('ru', base({ days: d })); e.S.cs.dk = d + '|mine'; e.S.cs.days = d;
-    const x = e.crStatsHTML(); assert.ok(x.includes(a) && x.includes(b), d);
+    assert.ok(e.crStatsHTML().includes(b), d);
+  }
+  // у продавца («Итоги доставки») большая сумма и подпись периода в самой карточке
+  for (const [d, a] of [[1, 'Сегодня: оборот'], [7, 'За 7 дней: оборот'], [30, 'За 30 дней: оборот'], [365, 'За год: оборот']]) {
+    const e = ready('ru', base({ days: d }), { view: 'seller', admin: true, courier: null }); e.S.cs.dk = d + '|all'; e.S.cs.days = d;
+    const x = nb(e.crStatsHTML()); assert.ok(x.includes('<div class="csh1">' + a + '</div><div class="csh2">1 660 050 сум</div>'), d);
   }
   // узбекский
   const u = nb(ready('uz', full).crStatsHTML());
-  assert.ok(u.includes('7 kun ichida: xaridorlarga sotildi') && u.includes('Buyurtmalar holati boʻyicha') && /<span>Ishlanmoqda<\/span>/.test(u) && /<span>Yangi<\/span>/.test(u) && /<span>Bekor qilingan<\/span>/.test(u) && /<span>Topshirilgan<\/span>/.test(u) && u.includes('Tushumga faqat topshirilgan buyurtmalar kiradi'), 'узбекский');
+  assert.ok(u.includes('Hali aylanmada emas') && /<span>Yangi<\/span>/.test(u) && /<span>Ishlanmoqda<\/span>/.test(u) && /<span>Bekor qilingan<\/span>/.test(u) && u.includes('Qanday toʻlandi') && u.includes('Topshirilgan: 3 ta buyurtma') && u.includes('aylanmaga kirmaydi'), 'узбекский');
   // в узбекской легенде число без слова «buyurtma», чтобы строка не переносилась на узком экране
-  assert.ok(/<span>Topshirilgan<\/span><em>\d+ ta<\/em><b>/.test(u) && !/<span>Yangi<\/span><em>[^<]*buyurtma/.test(u), 'узбекская легенда: число и «ta»');
+  assert.ok(/<span>Yangi<\/span><em>\d+ ta<\/em><b>/.test(u) && !/<span>Yangi<\/span><em>[^<]*buyurtma/.test(u), 'узбекская легенда: число и «ta»');
   assert.ok(!/[А-Яа-яЁё]/.test(u.replace(/Шахло|Рустам/g, '').replace(/<[^>]+>/g, ' ').replace(/сум|soʻm/g, '')), 'в узбекском нет русских слов (кроме имён)');
 });
 
