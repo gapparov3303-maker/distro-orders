@@ -557,6 +557,22 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .rkpi small.dl.down{color:var(--bad)}
 .rkpi small.dl.flat{color:var(--ink-2)}
 .rnote{font-size:12px;color:var(--ink-2);margin:6px 0 0}
+.cshero{background:var(--accent-soft);border-color:var(--bc-edge)}
+.csh1{font-size:13px;font-weight:600;color:var(--ink-2)}
+.csh2{font-family:var(--f-display);font-size:26px;font-weight:800;margin:4px 0 6px}
+.csh3{font-size:15px;font-weight:600}
+.csh4,.csh5{font-size:13px;color:var(--ink-2);margin-top:6px}
+.csh5{margin-top:2px;font-weight:600}.csh5.up{color:var(--ok)}.csh5.down{color:var(--bad)}
+.csd{display:flex;justify-content:center;margin:10px 0 12px}
+.csdn{width:170px;height:170px;border-radius:50%;display:grid;place-items:center}
+.csdn>div{width:106px;height:106px;border-radius:50%;background:var(--surface);display:grid;place-items:center;text-align:center}
+.csdn b{font-family:var(--f-display);font-size:28px;display:block}
+.csdn small{display:block;font-size:12px;color:var(--ink-2)}
+.csl{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.csl i{width:14px;height:14px;border-radius:50%;flex:none}
+.csl span{flex:1;min-width:0;font-weight:600}
+.csl em{font-style:normal;color:var(--ink-2);margin-right:6px;white-space:nowrap}
+.csl b{white-space:nowrap}
 .rread{min-height:20px;font-size:13px;margin:6px 0 8px;color:var(--ink)}
 .rread b{font-variant-numeric:tabular-nums}
 .rchart{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px;padding-top:8px}
@@ -4293,12 +4309,12 @@ function sellerCallsHTML(){
 
 /* ---------- итоги доставки: доставщик видит свои, продавец и владелец ещё и всех доставщиков ---------- */
 const CS_DAYS=[1,7,30,365];
-function newCs(){return {days:7,scope:'mine',lim:30,data:null,dk:'',err:false,seq:0,open:{},sel:-1}}
+function newCs(){return {days:7,scope:'mine',lim:10,data:null,dk:'',err:false,seq:0,open:{},sel:-1}}
 /* у продавца на его вкладке всегда все доставщики; у доставщика-продавца есть переключатель «Мои / Все доставщики» */
 const csScope=()=>S.view==='seller'||(S.cs.scope==='all'&&S.admin)?'all':'mine';
 const csBase=()=>S.cs.days+'|'+csScope();
 const csRange=d=>({1:L('Сегодня','Bugun'),7:L('7 дней','7 kun'),30:L('30 дней','30 kun'),365:L('Год','Yil')})[d];
-const csReset=()=>{S.cs.lim=30;S.cs.sel=-1;S.cs.open={}};
+const csReset=()=>{S.cs.lim=10;S.cs.sel=-1;S.cs.open={}};
 function paintCs(){
   const b=S.view==='courier'&&S.cr.tab==='stats'&&!S.ons.open?$('#cbody'):S.view==='seller'&&S.sellerTab==='dstat'?$('#sbody'):null;
   if(b)b.innerHTML=crStatsHTML();
@@ -4345,6 +4361,31 @@ function csRowHTML(x,all){
   }
   return h+'</div>';
 }
+/* крупная карточка «Итогов»: сколько продано покупателям за период, число заказов, средний заказ, скидки, сравнение с прошлым периодом */
+function csHeroHTML(r,t,pv){
+  const ttl={1:L('Сегодня: продано покупателям','Bugun: xaridorlarga sotildi'),7:L('За 7 дней: продано покупателям','7 kun ichida: xaridorlarga sotildi'),30:L('За 30 дней: продано покупателям','30 kun ichida: xaridorlarga sotildi'),365:L('За год: продано покупателям','Bir yil ichida: xaridorlarga sotildi')}[r.days];
+  const none={1:L('Вчера продаж не было','Kecha sotuv boʻlmagan'),7:L('Неделей раньше продаж не было','Oldingi haftada sotuv boʻlmagan'),30:L('Месяцем раньше продаж не было','Oldingi oyda sotuv boʻlmagan'),365:L('Годом раньше продаж не было','Oldingi yilda sotuv boʻlmagan')}[r.days];
+  let cmp='';
+  if(r.prev){
+    if(pv.sum>0){const p=Math.round((t.sum-pv.sum)/pv.sum*100),cls=p>0?'up':p<0?'down':'flat';cmp='<div class="csh5 '+cls+'">'+(p>0?'▲':p<0?'▼':'•')+' '+(p>0?'+':'')+p+'% '+L('к прошлому периоду','oldingi davrga nisbatan')+'</div>'}
+    else if(t.n>0)cmp='<div class="csh5 flat">'+none+'</div>';
+  }
+  return '<div class="card cshero"><div class="csh1">'+ttl+'</div><div class="csh2">'+esc(money(t.sum))+'</div>'
+    +'<div class="csh3">'+(t.n?ordTxt(t.n)+' · '+L('в среднем ','oʻrtacha ')+esc(money(t.avg)):L('Выданных заказов пока нет','Topshirilgan buyurtmalar hali yoʻq'))+'</div>'
+    +(t.disc>0?'<div class="csh4">'+L('Скидки покупателям: ','Xaridorlarga chegirmalar: ')+esc(money(t.disc))+'</div>':'')+cmp+'</div>';
+}
+/* круглая диаграмма: выдано и отменено за период, новые и в работе на сейчас */
+function csDonutHTML(r,t,op){
+  const seg=[[L('Выдано','Topshirilgan'),t.n,t.sum,'#14C58A'],[L('В работе','Ishlanmoqda'),op.wk.n,op.wk.sum,'#FFB300'],[L('Новые','Yangi'),op.nw.n,op.nw.sum,'#2D8CFF'],[L('Отменены','Bekor qilingan'),t.cx,t.cxs||0,'#FF4B4B']].filter(x=>x[1]>0);
+  const tot=seg.reduce((a,x)=>a+x[1],0);
+  if(!tot)return '';
+  let acc=0;
+  const grad=seg.map(x=>{const a=acc/tot*360;acc+=x[1];return x[3]+' '+a.toFixed(2)+'deg '+(acc/tot*360).toFixed(2)+'deg'}).join(',');
+  return '<div class="card"><h3>'+L('Заказы по статусам','Buyurtmalar holati boʻyicha')+'</h3>'
+    +'<div class="csd"><div class="csdn" aria-hidden="true" style="background:conic-gradient('+grad+')"><div><b>'+tot+'</b><small>'+L('заказов','buyurtma')+'</small></div></div></div>'
+    +seg.map(x=>'<div class="csl"><i style="background:'+x[3]+'"></i><span>'+x[0]+'</span><em>'+(LANG==='uz'?x[1]+' ta':ordTxt(x[1]))+'</em><b>'+esc(money(x[2]))+'</b></div>').join('')
+    +'<p class="rnote">'+L('Выдано и отменено — за выбранный период, новые и в работе — сколько их сейчас. В выручку входят только выданные заказы.','Topshirilgan va bekor qilinganlar tanlangan davr uchun, yangi va ishlanayotganlar hozirgi holat. Tushumga faqat topshirilgan buyurtmalar kiradi.')+'</p></div>';
+}
 function crStatsHTML(){
   const s=S.cs,r=s.data,all=csScope()==='all';
   let h='';
@@ -4355,23 +4396,21 @@ function crStatsHTML(){
     return h+loadingHTML();
   }
   if(r.since>r.from)h+='<p class="rnote" style="margin:0 0 8px">'+L('Итоги ведутся с '+fDay(r.since)+', раньше данных нет.','Natijalar '+fDay(r.since)+' dan yuritiladi, undan oldin maʼlumot yoʻq.')+'</p>';
-  if(!r.found)return h+'<div class="empty"><b>'+L('За этот период продаж нет','Bu davrda sotuv yoʻq')+'</b>'+L('Заказ попадает в итоги, когда его выдали покупателю.','Buyurtma xaridorga topshirilganda natijalarga tushadi.')+'</div>';
-  const t=r.tot,pv=r.prev||{n:0,sum:0};
-  const kpi=(lab,v,ex)=>'<div class="stat rkpi"><small>'+lab+'</small><b>'+v+'</b>'+(ex||'')+'</div>';
-  h+='<div class="stats">'+kpi(L('Выручка','Tushum'),esc(money(t.sum)),deltaHTML(t.sum,pv.sum,r))
-    +kpi(L('Заказов','Buyurtmalar'),t.n,deltaHTML(t.n,pv.n,r)+(t.cx?'<small>'+L('отменено: '+t.cx,'bekor qilingan: '+t.cx)+'</small>':''))
-    +kpi(L('Средний заказ','Oʻrtacha buyurtma'),esc(money(t.avg)))+kpi(L('Скидки','Chegirmalar'),esc(money(t.disc)))+'</div>';
+  const t=r.tot,pv=r.prev||{n:0,sum:0},op=r.op||{nw:{n:0,sum:0},wk:{n:0,sum:0}};
+  if(!r.found&&!op.nw.n&&!op.wk.n)return h+'<div class="empty"><b>'+L('За этот период продаж нет','Bu davrda sotuv yoʻq')+'</b>'+L('Заказ попадает в итоги, когда его выдали покупателю.','Buyurtma xaridorga topshirilganda natijalarga tushadi.')+'</div>';
+  h+=csHeroHTML(r,t,pv)+csDonutHTML(r,t,op);
+  h+='<h3 class="dsub">'+L('Заказы · ','Buyurtmalar · ')+r.found+'</h3>';
+  if(S.admin&&S.did)h+='<div class="xtools">'+xbtn('dlv')+'</div>';
+  h+='<div class="crlist" style="margin-bottom:10px">'+r.list.map(x=>csRowHTML(x,all)).join('')+'</div>';
+  if(r.more)h+='<button type="button" class="btn ghost sm" style="margin:-2px 0 10px" data-act="csmore">'+L('Показать ещё','Yana koʻrsatish')+'</button>';
   if(t.n){
     const rows=a=>a.filter(x=>x.v>0).sort((x,y)=>y.v-x.v);
-    if(r.days>1)h+='<div class="card"><h3>'+(r.days<=30?L('Выручка по дням','Kunlar boʻyicha tushum'):L('Выручка по месяцам','Oylar boʻyicha tushum'))+'</h3>'+csChartHTML(r)+'</div>';
+    // график нужен, когда продажи были минимум в двух разных днях (месяцах); с одним столбцом он ничего не говорит
+    if(r.days>1&&repBuckets(r).filter(b=>b.sum>0).length>=2)h+='<div class="card"><h3>'+(r.days<=30?L('Продажи по дням','Kunlar boʻyicha sotuvlar'):L('Продажи по месяцам','Oylar boʻyicha sotuvlar'))+'</h3>'+csChartHTML(r)+'</div>';
     h+='<div class="card"><h3>'+L('Как заплатили','Qanday toʻlandi')+'</h3>'+rankHTML(rows(['cash','card','bank','credit'].map(k=>({t:payShort(k),s:ordTxt(r.pm[k].n),v:r.pm[k].sum}))))+'</div>';
     h+='<div class="card"><h3>'+L('Откуда продажи','Sotuvlar qayerdan')+'</h3>'+rankHTML(rows([{t:L('Заказы с доставкой','Yetkazib berish buyurtmalari'),s:ordTxt(r.ch.o.n),v:r.ch.o.sum},{t:L('Продажа на месте','Joyida sotuv'),s:ordTxt(r.ch.f.n),v:r.ch.f.sum}]))+'</div>';
     if(all&&r.cr.length)h+='<div class="card"><h3>'+L('По доставщикам','Yetkazuvchilar boʻyicha')+'</h3>'+rankHTML(r.cr.map(c=>({t:c.name||L('Без доставщика','Yetkazuvchisiz'),s:ordTxt(c.n),v:c.sum})))+'</div>';
   }
-  h+='<h3 class="dsub">'+L('Все заказы · ','Barcha buyurtmalar · ')+r.found+'</h3>';
-  if(S.admin&&S.did)h+='<div class="xtools">'+xbtn('dlv')+'</div>';
-  h+='<div class="crlist">'+r.list.map(x=>csRowHTML(x,all)).join('')+'</div>';
-  if(r.more)h+='<button type="button" class="btn ghost sm" style="margin-top:8px" data-act="csmore">'+L('Показать ещё','Yana koʻrsatish')+'</button>';
   return h;
 }
 
@@ -6834,8 +6873,8 @@ const ABOUT_ROLES=[
   ['Всё, что бот пишет вам, приходит сразу на двух языках: сверху узбекский, ниже русский. Кнопки подписаны в одну строку на обоих языках.','Bot sizga yozadigan hamma narsa bir vaqtda ikki tilda keladi: tepada oʻzbekcha, pastda ruscha. Tugmalar ikkala tilda bir qatorga yoziladi.'],
   ['В меню ☰ внизу есть «Написать нам»: сообщите об ошибке, предложите новую функцию или напишите о другом. Ваше сообщение получит владелец площадки.','☰ menyuning pastida «Bizga yozish» bor: xato haqida xabar bering, yangi funksiya taklif qiling yoki boshqa narsa haqida yozing. Xabaringizni platforma egasi oladi.']]},
  {img:'cr-stats',h:['Итоги','Natijalar'],cap:['Итоги продаж','Sotuv natijalari'],li:[
-  ['Выручка, число заказов, средний заказ и скидки за «Сегодня», 7 дней, 30 дней или год. Под ними график по дням, «Как заплатили» (наличные, карта, перечисление, в долг) и «Откуда продажи» (заказы с доставкой и продажа на месте).','Tushum, buyurtmalar soni, oʻrtacha buyurtma va chegirmalar: «Bugun», 7 kun, 30 kun yoki yil uchun. Ularning ostida kunlar boʻyicha grafik, «Qanday toʻlandi» (naqd, karta, oʻtkazma, qarzga) va «Sotuvlar qayerdan» (yetkazib berish buyurtmalari va joyidagi sotuv).'],
-  ['Внизу список всех заказов: нажмите на строку, чтобы увидеть товары, телефон и адрес. Отменённая продажа в суммы не входит, она помечена «Отменена».','Pastda barcha buyurtmalar roʻyxati: tovarlar, telefon va manzilni koʻrish uchun qatorni bosing. Bekor qilingan sotuv summalarga kirmaydi, u «Bekor qilingan» deb belgilangan.'],
+  ['Сверху крупная карточка: сколько продано за «Сегодня», 7 дней, 30 дней или год, число заказов, средний заказ и скидки. Под ней круглая диаграмма: выдано, в работе, новые и отменённые заказы. Ниже список заказов, график по дням (если продажи были минимум в двух днях), «Как заплатили» (наличные, карта, перечисление, в долг) и «Откуда продажи» (заказы с доставкой и продажа на месте).','Tepada katta kartochka: «Bugun», 7 kun, 30 kun yoki yil uchun qancha sotilgani, buyurtmalar soni, oʻrtacha buyurtma va chegirmalar. Uning ostida doiraviy diagramma: topshirilgan, ishlanayotgan, yangi va bekor qilingan buyurtmalar. Pastda buyurtmalar roʻyxati, kunlar boʻyicha grafik (sotuv kamida ikki kunda boʻlsa), «Qanday toʻlandi» (naqd, karta, oʻtkazma, qarzga) va «Sotuvlar qayerdan» (yetkazib berish buyurtmalari va joyida sotuv).'],
+  ['Под диаграммой список заказов: нажмите на строку, чтобы увидеть товары, телефон и адрес. Отменённая продажа или заказ в суммы не входят, они помечены «Отменена».','Diagrammaning ostida buyurtmalar roʻyxati: tovarlar, telefon va manzilni koʻrish uchun qatorni bosing. Bekor qilingan sotuv yoki buyurtma summalarga kirmaydi, u «Bekor qilingan» deb belgilangan.'],
   ['Доставщик видит только свои заказы. Продавец и владелец вверху переключают «Мои / Все доставщики» и видят ещё итоги по каждому доставщику; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца то же есть на вкладке «Итоги доставки».','Yetkazuvchi faqat oʻz buyurtmalarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi va har bir yetkazuvchi boʻyicha natijalarni ham koʻradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida xuddi shu «Yetkazish natijalari» boʻlimida bor.'],
   ['Если данных за весь период нет, вверху видна строка «Итоги ведутся с …»: раньше этой даты приложение их не хранило.','Butun davr uchun maʼlumot boʻlmasa, tepada «Natijalar … dan yuritiladi» qatori koʻrinadi: bu sanadan oldin ilova ularni saqlamagan.']]},
  {h:['Продажа на месте','Joyida sotuv'],li:[
@@ -9482,7 +9521,7 @@ document.addEventListener('click',e=>{
   else if(a==='crmt')crMt(t.dataset.v)
   else if(a==='csdays'){const n=Number(t.dataset.v);if(CS_DAYS.includes(n)&&S.cs.days!==n){S.cs.days=n;csReset();loadCrStats()}}
   else if(a==='cssc'){if(S.admin&&S.cs.scope!==t.dataset.v){S.cs.scope=t.dataset.v==='all'?'all':'mine';csReset();loadCrStats()}}
-  else if(a==='csmore'){S.cs.lim=Math.min(300,S.cs.lim+30);loadCrStats()}
+  else if(a==='csmore'){S.cs.lim=Math.min(300,S.cs.lim+20);loadCrStats()}
   else if(a==='csrow'){S.cs.open[t.dataset.id]=!S.cs.open[t.dataset.id];paintCs()}
   else if(a==='cssel')csShow(S.cs.sel===Number(t.dataset.i)?-1:Number(t.dataset.i))
   else if(a==='csretry')loadCrStats()
