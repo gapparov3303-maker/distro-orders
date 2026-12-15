@@ -9088,47 +9088,56 @@ await t('вкладки на экране: «Входящие», группы в
   const sl = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'debts' }, { sub: subs });
   b = sl.barSpec();
   // пять групп; число на группе — сумма её подразделов, цвет: красный, если есть красное, иначе жёлтый, иначе обычный
-  assert.deepEqual(b.groups.map(x => [x.id, x.n, x.b, x.c, x.on]), [['go', 'Заказы', 4, '', false], ['gg', 'Товары', 3, 'warn', false], ['gd', 'Доставка', 3, 'warn', false], ['gm', 'Деньги', 3, 'bad', true], ['gx', 'Ещё', 0, '', false]], 'группы, их числа и цвета; открыта «Деньги»');
+  assert.deepEqual(b.groups.map(x => [x.id, x.n, x.b, x.c, x.on]), [['go', 'Заказы', 4, '', false], ['gg', 'Товары', 3, 'warn', false], ['gd', 'Доставка', 1, 'warn', false], ['gm', 'Деньги', 3, 'bad', true], ['gx', 'Ещё', 0, '', false]], 'группы, их числа и цвета; открыта «Деньги»; «По звонку» (2) в число «Заказов» не входит');
   assert.deepEqual(b.groups.map(x => x.a + ':' + JSON.stringify(x.d)), ['stab:{"t":"orders"}', 'stab:{"t":"prod"}', 'stab:{"t":"dlv"}', 'stab:{"t":"debts"}', 'stab:{"t":"settings"}'], 'нажатие на группу открывает её первый подраздел');
   assert.equal(b.cur, 'debts');
   // внутри открытой группы подразделы: «Долги», «Отчёты», «Комиссия» (отдельный экран)
   assert.deepEqual(b.tabs.map(x => [x.id, x.n, x.b, x.a]), [['debts', 'Долги', 1, 'stab'], ['reports', 'Отчёты', undefined, 'stab'], ['comm', 'Комиссия', 2, 'nav']], 'комиссия — отдельный экран, остальные разделы — внутри компании');
   assert.deepEqual(b.cos.map(x => x.id), ['a', 'b'], 'у владельца две свои компании — переключатель');
   const sub = t => lab({ view: 'seller', did: 'b', admin: true, sellerTab: t }, { sub: subs }).barSpec();
-  assert.deepEqual(sub('orders').tabs, [], 'у «Заказов» один подраздел: нижнего ряда нет');
+  assert.deepEqual(sub('orders').tabs.map(x => [x.id, x.n, x.b]), [['orders', 'Все', 4], ['calls', 'По звонку', 2]], 'Заказы: «Все» и «По звонку»; у самой кнопки «По звонку» своё число остаётся');
   assert.deepEqual(sub('stock').tabs.map(x => x.n), ['Каталог', 'Остатки'], 'Товары: Каталог, Остатки');
-  assert.deepEqual(sub('calls').tabs.map(x => x.n), ['Доставщики', 'По звонку', 'Итоги'], 'Доставка: короткие подписи «По звонку» и «Итоги»');
+  assert.deepEqual(sub('dlv').tabs.map(x => x.n), ['Доставщики', 'Итоги'], 'Доставка: Доставщики и «Итоги» (короткая подпись)');
+  assert.deepEqual(sub('calls').tabs.map(x => x.id), ['orders', 'calls'], 'открыт «По звонку»: виден ряд подразделов «Заказов»');
+  // «По звонку» — список записей, а не то, что ждёт решения: ни числа, ни цвета группы он не даёт (как и числа на ☰)
+  const callsOnly = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'calls' }, { sub: subs.map(x => x[0] === 'orders' ? ['orders', 'Заказы', 0] : x[0] === 'calls' ? ['calls', 'Заказы по звонку', 9, 'bad'] : x) }).barSpec();
+  assert.deepEqual([callsOnly.groups[0].b, callsOnly.groups[0].c], [0, ''], 'девять записей «По звонку» группу «Заказы» не подсвечивают');
   assert.deepEqual(sub('trash').tabs.map(x => x.n), ['Настройки', 'Корзина'], 'Ещё: Настройки, Корзина');
-  assert.deepEqual(sub('calls').groups.map(x => x.on), [false, false, true, false, false], 'у открытого подраздела выбрана его группа');
+  assert.deepEqual(sub('calls').groups.map(x => x.on), [true, false, false, false, false], 'у открытого подраздела выбрана его группа');
+  assert.deepEqual(sub('dstat').groups.map(x => x.on), [false, false, true, false, false], '«Итоги» — в группе «Доставка»');
   assert.equal(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'zzz' }, { sub: subs }).barSpec().groups.filter(x => x.on).map(x => x.id).join(), 'go', 'неизвестный подраздел: выбрана первая группа');
   assert.equal(lab({ view: 'comm', did: 'b', admin: true, hub: { me: Object.assign({}, me, { owner: false }) } }, { sub: subs }).barSpec().groups.find(x => x.on).id, 'gm', 'экран комиссии: выбрана группа «Деньги»');
   // узбекский: названия групп и подписей
   const uz = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'calls' }, { sub: subs, uz: 1 }).barSpec();
-  assert.deepEqual(uz.groups.map(x => x.n), ['Buyurtma', 'Tovarlar', 'Yetkazish', 'Pul', 'Yana']);
-  assert.deepEqual(uz.tabs.map(x => x.n), ['Доставщики', 'Qoʻngʻiroq', 'Natijalar'], 'короткие подписи по-узбекски (у «Доставщики» имя из sellerSubs, здесь русское)');
+  assert.deepEqual(uz.groups.map(x => x.n), ['Buyurtmalar', 'Tovarlar', 'Yetkazish', 'Pul', 'Yana']);
+  assert.deepEqual(uz.tabs.map(x => x.n), ['Hammasi', 'Qoʻngʻiroq'], 'короткие подписи по-узбекски');
+  assert.equal(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'dstat' }, { sub: subs, uz: 1 }).barSpec().tabs.map(x => x.n).join('|'), 'Доставщики|Natijalar', 'у «Доставщики» имя из sellerSubs, здесь русское');
   // без части подразделов (нет корзины и комиссии у обычного продавца): группа «Ещё» из одной «Настроек» без нижнего ряда
   const few = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'settings' }, { sub: subs.filter(x => !['trash', 'comm'].includes(x[0])) }).barSpec();
   assert.deepEqual(few.tabs, [], 'у «Ещё» одна «Настройки»: нижнего ряда нет'); assert.deepEqual(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'debts' }, { sub: subs.filter(x => x[0] !== 'comm') }).barSpec().tabs.map(x => x.id), ['debts', 'reports'], 'без комиссии в «Деньгах» два подраздела');
   const hh = sl.barHTML();
   assert.equal((hh.match(/data-act="sof"/g) || []).length, 2, 'две кнопки компаний');
   assert.ok(/data-id="b" data-t="debts" aria-pressed="true"/.test(hh) && /data-id="a" data-t="debts" aria-pressed="false"/.test(hh), 'выбрана открытая; при переключении остаёмся на том же разделе');
-  assert.equal((hh.match(/class="tbar"/g) || []).length, 1, 'ряд подразделов один');
-  assert.equal((hh.match(/class="crseg sgr"/g) || []).length, 1, 'ряд групп один');
+  assert.equal((hh.match(/class="sgs"/g) || []).length, 1, 'ряд подразделов один, под открытой группой');
+  assert.ok(!/class="tbar"/.test(hh), 'у продавца прежней полоски вбок нет');
+  assert.equal((hh.match(/class="sgr"/g) || []).length, 1, 'столбик групп один'); assert.equal((hh.match(/class="sgb"/g) || []).length, 8, 'кнопок: пять групп и три подраздела «Денег»');
   assert.equal((hh.match(/aria-pressed="true"/g) || []).length, 3, 'выбрано по одному: компания, группа и подраздел');
-  assert.ok(hh.includes('<div class="crseg sgr" style="--n:5" role="group" aria-label="Разделы"><button type="button" data-act="stab" data-t="orders" aria-pressed="false">Заказы <span class="badge">4</span></button>') && hh.includes('data-t="debts" aria-pressed="true">Деньги <span class="badge bad">3</span></button>') && hh.includes('data-t="settings" aria-pressed="false">Ещё</button>'), 'разметка ряда групп: число и цвет на группе, у «Ещё» числа нет: ' + hh.slice(hh.indexOf('crseg sgr'), hh.indexOf('crseg sgr') + 400));
-  assert.ok(hh.includes('<div class="tbar" role="group" aria-label="Подразделы"><button type="button" class="chip" data-act="stab" data-t="debts" aria-pressed="true">Долги <span class="badge warn">1</span></button><button type="button" class="chip" data-act="stab" data-t="reports" aria-pressed="false">Отчёты</button><button type="button" class="chip" data-act="nav" data-v="comm" aria-pressed="false">Комиссия <span class="badge bad">2</span></button></div>'), 'разметка подразделов: комиссия открывает отдельный экран');
-  assert.ok(!/class="tbar"/.test(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'orders' }, { sub: subs }).barHTML()), 'у «Заказов» нижнего ряда в разметке нет');
+  assert.ok(hh.includes('<div class="sgr" role="group" aria-label="Разделы"><button type="button" class="sgb" data-act="stab" data-t="orders" aria-pressed="false"><span>Заказы</span> <span class="badge">4</span></button><button type="button" class="sgb" data-act="stab" data-t="prod" aria-pressed="false"><span>Товары</span> <span class="badge warn">3</span></button>') && hh.includes('data-t="debts" aria-pressed="true"><span>Деньги</span> <span class="badge bad">3</span></button><div class="sgs"') && hh.endsWith('<button type="button" class="sgb" data-act="stab" data-t="settings" aria-pressed="false"><span>Ещё</span></button></div>'), 'разметка столбика групп: число и цвет справа в строке, у «Ещё» числа нет, подразделы сразу под открытой строкой');
+  assert.ok(hh.includes('<div class="sgs" role="group" aria-label="Подразделы"><button type="button" class="sgb" data-act="stab" data-t="debts" aria-pressed="true"><span>Долги</span> <span class="badge warn">1</span></button><button type="button" class="sgb" data-act="stab" data-t="reports" aria-pressed="false"><span>Отчёты</span></button><button type="button" class="sgb" data-act="nav" data-v="comm" aria-pressed="false"><span>Комиссия</span> <span class="badge bad">2</span></button></div>'), 'разметка подразделов «Денег»: комиссия — отдельный экран (nav), остальные — stab');
+  assert.equal((lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'orders' }, { sub: subs }).barHTML().match(/class="sgs"/g) || []).length, 1, 'у «Заказов» подразделы есть: «Все», «По звонку»');
+  const setH = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'settings' }, { sub: subs.filter(x => !['trash', 'comm'].includes(x[0])) }).barHTML();
+  assert.ok(!/class="sgs"/.test(setH) && (setH.match(/class="sgb"/g) || []).length === 5, 'у «Ещё» одна «Настройки»: подразделов под строкой нет');
   // страж: каждый подраздел из настоящего списка sellerSubs входит ровно в одну группу, и в таблице нет лишних
   const real = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека')), gr = html.slice(html.indexOf('const SELL_GR='), html.indexOf('const SELL_SHORT='));
   const inGr = [...gr.matchAll(/\['g[a-z]',\['[^\]]*'\],\[([^\]]*)\]\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z]+)'/g)].map(x => x[1]));
   for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length, 1, 'подраздел ' + id + ' ровно в одной группе'); }
   assert.equal(inGr.length, 11, 'в группах ровно одиннадцать подразделов, лишних нет');
-  assert.ok(/\.sgr\{margin:0 0 8px\}/.test(html) && /\.sgr button\{position:relative;font-size:clamp\(11px,3\.3vw,13px\);padding:0 1px\}/.test(html) && /\.sgr \.badge\{position:absolute;top:1px;right:1px;/.test(html), 'вёрстка ряда групп: подпись сжимается на узких экранах, число в углу');
+  assert.ok(/\n\.sgr\{display:flex;flex-direction:column;gap:4px;margin:0 0 8px\}/.test(html) && /\n\.sgb\{[^}]*width:100%;height:42px;[^}]*font:600 15px/.test(html) && /\n\.sgs\{display:flex;flex-direction:column;gap:4px;margin:0 0 0 18px\}/.test(html) && /\n\.sgs \.sgb\{height:38px;font-size:14px\}/.test(html) && /\n\.sgb\[aria-pressed="true"\]\{[^}]*box-shadow:0 0 0 1\.5px var\(--accent\) inset\}/.test(html) && /\n\.sgs \.sgb\[aria-pressed="true"\]\{background:var\(--accent\)/.test(html), 'вёрстка столбика: строки на всю ширину, подразделы со сдвигом вправо, открытый подраздел залит цветом');
   // тексты: README и «О нас» называют новую структуру и новые имена подразделов
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), userPart = rd.split('## Для разработчика')[0];
-  for (const x of ['Разделы продавца в два уровня', '«Заказы» (один экран, нижнего ряда нет)', '«Товары» (Каталог, Остатки)', '«Доставка» (Доставщики, «По звонку», «Итоги»)', '«Деньги» (Долги, Отчёты', '«Ещё» (Настройки, «Корзина»', 'Buyurtma, Tovarlar, Yetkazish, Pul, Yana', 'Продавец → Ещё → Настройки']) assert.ok(userPart.includes(x), 'README: ' + x);
-  for (const x of ['`sellerBar(cur)`', '`SELL_GR`', '`SELL_SHORT`', '`subGo`']) assert.ok(rd.includes(x), 'README для разработчика: ' + x);
-  assert.ok(html.includes('в «Доставка → По звонку», но только смотрит') && html.includes('«Yetkazish → Qoʻngʻiroq» boʻlimida koʻradi') && !html.includes('на своей вкладке «Новые заказы»'), '«О нас»: где продавец видит записи доставщиков');
+  for (const x of ['Разделы продавца в два уровня, столбиком', 'пять строк друг под другом, сверху вниз', '«Заказы» (Все, «По звонку»)', '«Товары» (Каталог, Остатки)', '«Доставка» (Доставщики, «Итоги»)', '«Деньги» (Долги, Отчёты', '«Ещё» (Настройки, «Корзина»', 'кроме «По звонку» (это просто список записей доставщиков', 'Buyurtmalar, Tovarlar, Yetkazish, Pul, Yana', '«Hammasi», «Qoʻngʻiroq», «Natijalar»', 'Продавец → Ещё → Настройки']) assert.ok(userPart.includes(x), 'README: ' + x);
+  for (const x of ['`sellerBar(cur)`', '`SELL_GR`', '`SELL_SHORT`', '`subGo`', '`.sgr`', '`.sgs`']) assert.ok(rd.includes(x), 'README для разработчика: ' + x);
+  assert.ok(html.includes('в «Заказы → По звонку», но только смотрит') && html.includes('«Buyurtmalar → Qoʻngʻiroq» boʻlimida koʻradi') && !html.includes('Доставка → По звонку') && !html.includes('Yetkazish → Qoʻngʻiroq') && !html.includes('на своей вкладке «Новые заказы»'), '«О нас»: где продавец видит записи доставщиков');
   // экран комиссии у продавца: та же полоска, выбрана «Комиссия»
   assert.equal(lab({ view: 'comm', did: 'b', admin: true, hub: { me: Object.assign({}, me, { owner: false }) } }, { sub: subs }).barSpec().cur, 'comm');
   // одна компания: переключателя нет
@@ -11749,7 +11758,7 @@ await t('переключатель компаний: сверху ряд мал
   const me = ownerMe({ sells: [{ id: 'a', name: 'Альфа Опт' }, { id: 'b', name: 'Бета' }, { id: 'c', name: 'Гамма «Длинное название компании»' }] });
   const shops = [{ id: 'a', name: 'Альфа Опт', logo: 'v7' }, { id: 'b', name: 'Бета' }, { id: 'c', name: 'Гамма', logo: 'v2' }];
   const sl = menuLab(html, { view: 'seller', did: 'b', admin: true, sellerTab: 'orders', hub: { me, shops } });
-  const h = sl.barHTML(), tabsAt = h.indexOf('<div class="crseg sgr"'), co = h.slice(0, tabsAt);
+  const h = sl.barHTML(), tabsAt = h.indexOf('<div class="sgr"'), co = h.slice(0, tabsAt);
   assert.equal((co.match(/class="coi"/g) || []).length, 3, 'по маленькому фото на компанию');
   assert.ok(!/cotile|cotx/.test(h), 'прежних плиток с подписью под фото нет');
   assert.ok(co.indexOf('<div class="tbar co">') < co.indexOf('<div class="cobig') && co.indexOf('<div class="cobig') < tabsAt, 'порядок: ряд фото, крупная карточка, вкладки');
@@ -11759,7 +11768,7 @@ await t('переключатель компаний: сверху ряд мал
   assert.ok(/<div class="cobig" aria-live="polite"><span class="lgb" aria-hidden="true">Б<\/span><b class="cobn">Бета<\/b><\/div>/.test(co), 'в крупной карточке фото (буква) и название открытой компании');
   assert.equal((co.match(/class="cobig/g) || []).length, 1, 'крупная карточка одна');
   assert.ok(/aria-label="Гамма «Длинное название компании»"/.test(co), 'длинное название целиком в подписи кнопки');
-  assert.equal((h.match(/class="crseg sgr"/g) || []).length, 1, 'ряд разделов по-прежнему один');
+  assert.equal((h.match(/class="sgr"/g) || []).length, 1, 'столбик разделов по-прежнему один');
   // другая компания открыта: в карточке её фото и название
   const sa = menuLab(html, { view: 'seller', did: 'a', admin: true, sellerTab: 'orders', hub: { me, shops } }).barHTML();
   assert.ok(/<div class="cobig" aria-live="polite"><span class="lgb" aria-hidden="true"><img src="\/img\/a\/_logo\?v=v7"[^>]*><\/span><b class="cobn">Альфа Опт<\/b><\/div>/.test(sa), 'крупная карточка: фото и название «Альфа Опт»');
