@@ -2024,6 +2024,14 @@ function paintBar(){
   else tb.scrollLeft=sl;
   bar.dataset.cur=b.cur;
 }
+/* После нажатия на раздел или подраздел продавца экран плавно прокручивается: открытая строка встаёт у верха экрана (под шапкой),
+   под ней подразделы и начало содержимого, остальные строки уходят вверх. Точно по центру её не ставим: тогда полэкрана заняли бы кнопки. */
+function barFocus(){
+  const el=document.querySelector('#tbar .sgr > .sgb[aria-pressed="true"]');
+  if(!el)return;
+  const hd=document.querySelector('.top'),hb=hd?hd.getBoundingClientRect().bottom:0;
+  window.scrollTo({top:Math.max(0,el.getBoundingClientRect().top+window.scrollY-hb-8),behavior:window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+}
 function renderNav(){
   const cur=S.view==='shops'?'shop':S.view,groups=menuGroups(),nav=$('#nav'),foot=$('#mfoot'),menu=$('#menu');
   let h='';
@@ -2833,12 +2841,12 @@ function paintTabs(){
   renderNav();
 }
 /* открыть раздел продавца из меню: из любого места приложения */
-function sellerOpen(tab){
+function sellerOpen(tab,fromBar){
   S.sellerTab=tab;S.sc=null;S.spanel='';S.op='';S.pay=null;S.cp=null;S.pcat='';
   if(tab==='orders')S.filter='all';   // «Заказы» всегда открываются с пунктом «Все»: вход в компанию, смена компании, возврат на вкладку
   if(tab==='debts')S.dbt.open=null;
-  if(S.view!=='seller')go('seller');
-  else{paintTabs();paintSeller();window.scrollTo(0,0)}
+  if(S.view!=='seller'){go('seller');if(fromBar)barFocus()}
+  else{paintTabs();paintSeller();if(fromBar)barFocus();else window.scrollTo(0,0)}   // нажатие на кнопку раздела: экран плавно едет к ней, а не прыгает наверх
   if(tab==='stock'){loadStock();loadReport();if(S.jrOpen)loadJournal()}
   if(tab==='reports')loadReport();
   if(tab==='debts')loadDebts();
@@ -9239,6 +9247,7 @@ document.addEventListener('click',e=>{
     else{
       if(nv==='shop'&&S.did&&S.view!=='shop'){S.shopPlaced=null;S.shopStep='list'}
       go(nv);
+      if(t.closest&&t.closest('#tbar'))barFocus();
     }
     menuSet(false);
   }
@@ -9542,7 +9551,7 @@ document.addEventListener('click',e=>{
     if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(v).then(()=>toast(ok),()=>toast(lab));
     else toast(lab);
   }
-  else if(a==='stab'){sellerOpen(t.dataset.t);menuSet(false)}
+  else if(a==='stab'){sellerOpen(t.dataset.t,!!(t.closest&&t.closest('#tbar,#sbody')));menuSet(false)}
   else if(a==='sof'){menuSet(false);coSwitch(t.dataset.id,t.dataset.t)}
   else if(a==='leaverole'){leaveRole()}
   else if(a==='otab'){ownOpen(t.dataset.t);menuSet(false)}
