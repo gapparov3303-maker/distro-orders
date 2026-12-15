@@ -9084,19 +9084,51 @@ await t('вкладки на экране: «Входящие», группы в
   assert.equal(lab({ view: 'owner', own: { sec: 'agents' } }, { uz: 1 }).ownSecs().find(g => g[0] === 'team')[1], 'Odamlar');
   assert.deepEqual(lab({ view: 'owner' }).ownSecs().map(g => g[0]), ['dists', 'team', 'inbox', 'site'], 'группы владельца');
   // компания продавца: разделы и переключатель компаний
-  const subs = [['orders', 'Заказы', 4], ['debts', 'Долги', 1, 'warn'], ['comm', 'Комиссия', 2, 'bad'], ['settings', 'Настройки']];
+  const subs = [['orders', 'Заказы', 4], ['prod', 'Каталог', 1, 'warn'], ['stock', 'Остатки', 2, 'warn'], ['debts', 'Долги', 1, 'warn'], ['dlv', 'Доставщики', 1, 'warn'], ['calls', 'Заказы по звонку', 2], ['dstat', 'Итоги доставки'], ['reports', 'Отчёты'], ['comm', 'Комиссия', 2, 'bad'], ['trash', 'Корзина', 0], ['settings', 'Настройки']];
   const sl = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'debts' }, { sub: subs });
   b = sl.barSpec();
-  assert.deepEqual(b.tabs.map(x => x.id), ['orders', 'debts', 'comm', 'settings']);
+  // пять групп; число на группе — сумма её подразделов, цвет: красный, если есть красное, иначе жёлтый, иначе обычный
+  assert.deepEqual(b.groups.map(x => [x.id, x.n, x.b, x.c, x.on]), [['go', 'Заказы', 4, '', false], ['gg', 'Товары', 3, 'warn', false], ['gd', 'Доставка', 3, 'warn', false], ['gm', 'Деньги', 3, 'bad', true], ['gx', 'Ещё', 0, '', false]], 'группы, их числа и цвета; открыта «Деньги»');
+  assert.deepEqual(b.groups.map(x => x.a + ':' + JSON.stringify(x.d)), ['stab:{"t":"orders"}', 'stab:{"t":"prod"}', 'stab:{"t":"dlv"}', 'stab:{"t":"debts"}', 'stab:{"t":"settings"}'], 'нажатие на группу открывает её первый подраздел');
   assert.equal(b.cur, 'debts');
-  assert.deepEqual(b.tabs.map(x => x.a), ['stab', 'stab', 'nav', 'stab'], 'комиссия — отдельный экран, остальные разделы — внутри компании');
+  // внутри открытой группы подразделы: «Долги», «Отчёты», «Комиссия» (отдельный экран)
+  assert.deepEqual(b.tabs.map(x => [x.id, x.n, x.b, x.a]), [['debts', 'Долги', 1, 'stab'], ['reports', 'Отчёты', undefined, 'stab'], ['comm', 'Комиссия', 2, 'nav']], 'комиссия — отдельный экран, остальные разделы — внутри компании');
   assert.deepEqual(b.cos.map(x => x.id), ['a', 'b'], 'у владельца две свои компании — переключатель');
+  const sub = t => lab({ view: 'seller', did: 'b', admin: true, sellerTab: t }, { sub: subs }).barSpec();
+  assert.deepEqual(sub('orders').tabs, [], 'у «Заказов» один подраздел: нижнего ряда нет');
+  assert.deepEqual(sub('stock').tabs.map(x => x.n), ['Каталог', 'Остатки'], 'Товары: Каталог, Остатки');
+  assert.deepEqual(sub('calls').tabs.map(x => x.n), ['Доставщики', 'По звонку', 'Итоги'], 'Доставка: короткие подписи «По звонку» и «Итоги»');
+  assert.deepEqual(sub('trash').tabs.map(x => x.n), ['Настройки', 'Корзина'], 'Ещё: Настройки, Корзина');
+  assert.deepEqual(sub('calls').groups.map(x => x.on), [false, false, true, false, false], 'у открытого подраздела выбрана его группа');
+  assert.equal(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'zzz' }, { sub: subs }).barSpec().groups.filter(x => x.on).map(x => x.id).join(), 'go', 'неизвестный подраздел: выбрана первая группа');
+  assert.equal(lab({ view: 'comm', did: 'b', admin: true, hub: { me: Object.assign({}, me, { owner: false }) } }, { sub: subs }).barSpec().groups.find(x => x.on).id, 'gm', 'экран комиссии: выбрана группа «Деньги»');
+  // узбекский: названия групп и подписей
+  const uz = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'calls' }, { sub: subs, uz: 1 }).barSpec();
+  assert.deepEqual(uz.groups.map(x => x.n), ['Buyurtma', 'Tovarlar', 'Yetkazish', 'Pul', 'Yana']);
+  assert.deepEqual(uz.tabs.map(x => x.n), ['Доставщики', 'Qoʻngʻiroq', 'Natijalar'], 'короткие подписи по-узбекски (у «Доставщики» имя из sellerSubs, здесь русское)');
+  // без части подразделов (нет корзины и комиссии у обычного продавца): группа «Ещё» из одной «Настроек» без нижнего ряда
+  const few = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'settings' }, { sub: subs.filter(x => !['trash', 'comm'].includes(x[0])) }).barSpec();
+  assert.deepEqual(few.tabs, [], 'у «Ещё» одна «Настройки»: нижнего ряда нет'); assert.deepEqual(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'debts' }, { sub: subs.filter(x => x[0] !== 'comm') }).barSpec().tabs.map(x => x.id), ['debts', 'reports'], 'без комиссии в «Деньгах» два подраздела');
   const hh = sl.barHTML();
   assert.equal((hh.match(/data-act="sof"/g) || []).length, 2, 'две кнопки компаний');
   assert.ok(/data-id="b" data-t="debts" aria-pressed="true"/.test(hh) && /data-id="a" data-t="debts" aria-pressed="false"/.test(hh), 'выбрана открытая; при переключении остаёмся на том же разделе');
-  assert.equal((hh.match(/class="tbar"/g) || []).length, 1, 'полоска разделов одна');
-  assert.equal((hh.match(/aria-pressed="true"/g) || []).length, 2, 'выбрано по одному: компания и раздел');
-  assert.ok(/<span class="badge warn">1<\/span>/.test(hh) && /<span class="badge bad">2<\/span>/.test(hh) && /<span class="badge">/.test(hh) === false || true, 'числа на вкладках с цветом');
+  assert.equal((hh.match(/class="tbar"/g) || []).length, 1, 'ряд подразделов один');
+  assert.equal((hh.match(/class="crseg sgr"/g) || []).length, 1, 'ряд групп один');
+  assert.equal((hh.match(/aria-pressed="true"/g) || []).length, 3, 'выбрано по одному: компания, группа и подраздел');
+  assert.ok(hh.includes('<div class="crseg sgr" style="--n:5" role="group" aria-label="Разделы"><button type="button" data-act="stab" data-t="orders" aria-pressed="false">Заказы <span class="badge">4</span></button>') && hh.includes('data-t="debts" aria-pressed="true">Деньги <span class="badge bad">3</span></button>') && hh.includes('data-t="settings" aria-pressed="false">Ещё</button>'), 'разметка ряда групп: число и цвет на группе, у «Ещё» числа нет: ' + hh.slice(hh.indexOf('crseg sgr'), hh.indexOf('crseg sgr') + 400));
+  assert.ok(hh.includes('<div class="tbar" role="group" aria-label="Подразделы"><button type="button" class="chip" data-act="stab" data-t="debts" aria-pressed="true">Долги <span class="badge warn">1</span></button><button type="button" class="chip" data-act="stab" data-t="reports" aria-pressed="false">Отчёты</button><button type="button" class="chip" data-act="nav" data-v="comm" aria-pressed="false">Комиссия <span class="badge bad">2</span></button></div>'), 'разметка подразделов: комиссия открывает отдельный экран');
+  assert.ok(!/class="tbar"/.test(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'orders' }, { sub: subs }).barHTML()), 'у «Заказов» нижнего ряда в разметке нет');
+  // страж: каждый подраздел из настоящего списка sellerSubs входит ровно в одну группу, и в таблице нет лишних
+  const real = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека')), gr = html.slice(html.indexOf('const SELL_GR='), html.indexOf('const SELL_SHORT='));
+  const inGr = [...gr.matchAll(/\['g[a-z]',\['[^\]]*'\],\[([^\]]*)\]\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z]+)'/g)].map(x => x[1]));
+  for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length, 1, 'подраздел ' + id + ' ровно в одной группе'); }
+  assert.equal(inGr.length, 11, 'в группах ровно одиннадцать подразделов, лишних нет');
+  assert.ok(/\.sgr\{margin:0 0 8px\}/.test(html) && /\.sgr button\{position:relative;font-size:clamp\(11px,3\.3vw,13px\);padding:0 1px\}/.test(html) && /\.sgr \.badge\{position:absolute;top:1px;right:1px;/.test(html), 'вёрстка ряда групп: подпись сжимается на узких экранах, число в углу');
+  // тексты: README и «О нас» называют новую структуру и новые имена подразделов
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), userPart = rd.split('## Для разработчика')[0];
+  for (const x of ['Разделы продавца в два уровня', '«Заказы» (один экран, нижнего ряда нет)', '«Товары» (Каталог, Остатки)', '«Доставка» (Доставщики, «По звонку», «Итоги»)', '«Деньги» (Долги, Отчёты', '«Ещё» (Настройки, «Корзина»', 'Buyurtma, Tovarlar, Yetkazish, Pul, Yana', 'Продавец → Ещё → Настройки']) assert.ok(userPart.includes(x), 'README: ' + x);
+  for (const x of ['`sellerBar(cur)`', '`SELL_GR`', '`SELL_SHORT`', '`subGo`']) assert.ok(rd.includes(x), 'README для разработчика: ' + x);
+  assert.ok(html.includes('в «Доставка → По звонку», но только смотрит') && html.includes('«Yetkazish → Qoʻngʻiroq» boʻlimida koʻradi') && !html.includes('на своей вкладке «Новые заказы»'), '«О нас»: где продавец видит записи доставщиков');
   // экран комиссии у продавца: та же полоска, выбрана «Комиссия»
   assert.equal(lab({ view: 'comm', did: 'b', admin: true, hub: { me: Object.assign({}, me, { owner: false }) } }, { sub: subs }).barSpec().cur, 'comm');
   // одна компания: переключателя нет
@@ -11717,7 +11749,7 @@ await t('переключатель компаний: сверху ряд мал
   const me = ownerMe({ sells: [{ id: 'a', name: 'Альфа Опт' }, { id: 'b', name: 'Бета' }, { id: 'c', name: 'Гамма «Длинное название компании»' }] });
   const shops = [{ id: 'a', name: 'Альфа Опт', logo: 'v7' }, { id: 'b', name: 'Бета' }, { id: 'c', name: 'Гамма', logo: 'v2' }];
   const sl = menuLab(html, { view: 'seller', did: 'b', admin: true, sellerTab: 'orders', hub: { me, shops } });
-  const h = sl.barHTML(), tabsAt = h.indexOf('<div class="tbar" role="group"'), co = h.slice(0, tabsAt);
+  const h = sl.barHTML(), tabsAt = h.indexOf('<div class="crseg sgr"'), co = h.slice(0, tabsAt);
   assert.equal((co.match(/class="coi"/g) || []).length, 3, 'по маленькому фото на компанию');
   assert.ok(!/cotile|cotx/.test(h), 'прежних плиток с подписью под фото нет');
   assert.ok(co.indexOf('<div class="tbar co">') < co.indexOf('<div class="cobig') && co.indexOf('<div class="cobig') < tabsAt, 'порядок: ряд фото, крупная карточка, вкладки');
@@ -11727,7 +11759,7 @@ await t('переключатель компаний: сверху ряд мал
   assert.ok(/<div class="cobig" aria-live="polite"><span class="lgb" aria-hidden="true">Б<\/span><b class="cobn">Бета<\/b><\/div>/.test(co), 'в крупной карточке фото (буква) и название открытой компании');
   assert.equal((co.match(/class="cobig/g) || []).length, 1, 'крупная карточка одна');
   assert.ok(/aria-label="Гамма «Длинное название компании»"/.test(co), 'длинное название целиком в подписи кнопки');
-  assert.equal((h.match(/class="tbar"/g) || []).length, 1, 'полоска разделов по-прежнему одна');
+  assert.equal((h.match(/class="crseg sgr"/g) || []).length, 1, 'ряд разделов по-прежнему один');
   // другая компания открыта: в карточке её фото и название
   const sa = menuLab(html, { view: 'seller', did: 'a', admin: true, sellerTab: 'orders', hub: { me, shops } }).barHTML();
   assert.ok(/<div class="cobig" aria-live="polite"><span class="lgb" aria-hidden="true"><img src="\/img\/a\/_logo\?v=v7"[^>]*><\/span><b class="cobn">Альфа Опт<\/b><\/div>/.test(sa), 'крупная карточка: фото и название «Альфа Опт»');
@@ -15229,7 +15261,7 @@ await t('новые заказы: экран — вторая вкладка, с
   assert.ok(/S\.cr\.tab==='calls'\?crCallsHTML\(\)/.test(html) && /if\(tab==='calls'\)\{loadCfg\(\);loadCrCalls\(\)\}/.test(html), 'вкладка рисуется и подгружает записи');
   assert.ok(/S\.ons\.edit\?L\('Изменить заказ'/.test(html) && /S\.ons\.mode==='rec'\?L\('Новый заказ'/.test(html), 'заголовки формы');
   assert.ok(/a==='crcnew'/.test(html) && /a==='crcedit'/.test(html) && /a==='crcsell'/.test(html) && /a==='crcdel'/.test(html) && /a==='crcsave'/.test(html) && /a==='crcdate'/.test(html), 'кнопки подключены');
-  assert.ok(/\['calls',L\('Новые заказы','Yangi buyurtmalar'\),S\.sca\.list\.length\]/.test(html) && /S\.sellerTab==='calls'\)b\.innerHTML=sellerCallsHTML\(\)/.test(html) && /\/api\/admin\/calls/.test(html), 'вкладка у продавца');
+  assert.ok(/\['calls',L\('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'\),S\.sca\.list\.length\]/.test(html) && /S\.sellerTab==='calls'\)b\.innerHTML=sellerCallsHTML\(\)/.test(html) && /\/api\/admin\/calls/.test(html), 'вкладка у продавца');
   assert.ok(/\.\.\.\(o\.pre\?\{pre:o\.pre\}:\{\}\)/.test(html) && /e==='pre_gone'/.test(html), 'продажа по записи отправляет pre и понимает отказ');
   assert.ok(html.includes("{h:['Новые заказы','Yangi buyurtmalar'],li:[") && html.includes('вкладка «Заказы», кнопка «＋ Новый заказ»') && html.includes('«Buyurtmalar» boʻlimi, «＋ Yangi buyurtma» tugmasi') && html.includes('Запись ничего не откладывает') && html.includes('Yozuv hech narsani ajratib qoʻymaydi'), '«О нас»: раздел про новые заказы на двух языках');
   assert.ok(/if\(\(o\.pre\|\|o\.edit\)&&o\.step==='goods'\)\{onsClose\(\);return\}/.test(html), '«Назад» из правки и из продажи по записи закрывает форму, на выбор покупателя не уходит');
@@ -15847,7 +15879,7 @@ await t('Кольцо из дуг («Продажи и заказы»): прос
   // узбекский
   const uz = ring('uz', [['Sotuvlar', 1000000], ['Buyurtmalar', 200000]], 'Sotuvlar va buyurtmalar');
   assert.ok(uz.includes('<h3>Sotuvlar va buyurtmalar</h3>') && uz.includes('<b>1,2 mln</b><small>soʻm</small>') && /<span>Sotuvlar <small>83%<\/small><small class="cssub">подпись<\/small><\/span><b>1 000 000 soʻm<\/b>/.test(uz), 'узбекские подписи');
-  assert.ok(crHtml.includes('Кольцо «Продажи и заказы» показывает, сколько вы продали за период и на какую сумму записаны заказы во вкладке «Заказы»') && crHtml.includes('«Sotuvlar va buyurtmalar» halqasi davr ichida nima sotganingizni va «Buyurtmalar» sahifasida yozilgan buyurtmalar qancha summaga ekanini koʻrsatadi') && crHtml.includes('У продавца полный разбор (оборот по дням, откуда продажи, по доставщикам) на вкладке «Итоги доставки»') && crHtml.includes('Sotuvchida toʻliq tahlil (kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha)') && !crHtml.includes('как заплатили') && !crHtml.includes('(qanday toʻlangan,'), '«О нас»: кольцо и разбор у продавца описаны на двух языках, «как заплатили» в разборе не упоминается');
+  assert.ok(crHtml.includes('Кольцо «Продажи и заказы» показывает, сколько вы продали за период и на какую сумму записаны заказы во вкладке «Заказы»') && crHtml.includes('«Sotuvlar va buyurtmalar» halqasi davr ichida nima sotganingizni va «Buyurtmalar» sahifasida yozilgan buyurtmalar qancha summaga ekanini koʻrsatadi') && crHtml.includes('У продавца полный разбор (оборот по дням, откуда продажи, по доставщикам) в «Доставка → Итоги»') && crHtml.includes('Sotuvchida toʻliq tahlil (kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha)') && !crHtml.includes('как заплатили') && !crHtml.includes('(qanday toʻlangan,'), '«О нас»: кольцо и разбор у продавца описаны на двух языках, «как заплатили» в разборе не упоминается');
   // вёрстка: кольцо не больше карточки, цифра в центре не переносится, процент в списке переносится на следующую строку вместе с пробелом
   assert.ok(/\.csdn\{position:relative;width:176px;height:176px\}/.test(crHtml) && /\.csdn svg\{[^}]*transform:rotate\(-90deg\)/.test(crHtml) && /\.csdn b\{font:700 17px\/1\.1 var\(--f-display\);display:block;white-space:nowrap\}/.test(crHtml) && /\.csdn>div\{position:absolute;inset:0;display:grid;place-content:center/.test(crHtml) && /\.csl span small\{display:inline;/.test(crHtml), 'вёрстка кольца и процента');
 });
