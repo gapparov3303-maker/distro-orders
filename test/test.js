@@ -11934,6 +11934,7 @@ await t('«Смотреть как»: меню в каждой роли совп
 const navLab = (html, st = {}, o = {}) => {
   const navSrc = html.slice(html.indexOf("const NAV_DID="), html.indexOf('const offTxt='));
   const goSrc = html.slice(html.indexOf('function go(v,o){'), html.indexOf('/* ---------- склад Sarbon'));
+  const grSrc = html.match(/^const SELL_GR=.*$/m)[0] + '\n' + html.match(/^const SELL_ALIAS=.*$/m)[0];   // настоящая структура разделов продавца
   const bb = { shown: false, clicks: 0, show() { this.shown = true; }, hide() { this.shown = false; }, onClick(f) { this.clicks++; this.cb = f; } };
   const S = Object.assign({
     view: 'shops', did: '', nav: [], navDid: '', navNo: false, shopStep: 'list', shopsCat: '', shopsBz: '', sellerTab: 'orders', shopPlaced: null,
@@ -11973,8 +11974,9 @@ const navLab = (html, st = {}, o = {}) => {
   const env = { S, document: doc, window: w, canList, commOwn: () => false, closeViewer, closePick, menuIsOpen, menuSet, openShop, render: () => log.push('render'), cartCount: () => ui.cart,
     sellerOpen, courierOpen, ownOpen, isOwner: () => true, canBase: () => true, baseResetUI: noop, setScrollLock: noop,
     loadMine: noop, loadMyDebt: noop, loadCfg: noop, loadAdmin: noop, loadHub: noop, loadCourier: noop, loadOwner: noop, loadBase: noop, loadWh: noop, loadAnalytics: noop, loadComm: noop, loadReview: noop, L: (a, b) => a,
-    debtOpen, dvOpen, pcatSet, crMt, svClose, onsBack, paintSeller, paintCourier };
-  api = new Function(...Object.keys(env), navSrc + '\n' + goSrc + '\nreturn {go,navBack,navSync,navHere,navPush,navQuiet,navSettle,navParent,navSnap,navWatch,navScrollTrack,bkLink,navTg};')(...Object.values(env));
+    debtOpen, dvOpen, pcatSet, crMt, svClose, onsBack, paintSeller, paintCourier,
+    sellerSubs: () => (o.subs || ['orders', 'calls', 'prod', 'stock', 'dlv', 'debts', 'dstat', 'reports', 'settings']).map(k => [k]) };
+  api = new Function(...Object.keys(env), grSrc + '\n' + navSrc + '\n' + goSrc + '\nreturn {go,navBack,navSync,navHere,navPush,navQuiet,navSettle,navParent,navSnap,navWatch,navScrollTrack,bkLink,navTg,sellerUp,navUpSeller};')(...Object.values(env));
   return Object.assign(api, { S, bb, ui, log, w });
 };
 
@@ -12081,10 +12083,133 @@ await t('«Назад»: свежий шаг не теряется (нажали
   n.S.nav = [{ v: 'shops', did: '', cat: '', bz: '', y: 0 }]; n.navSync();
   n.go('seller'); n.navSync(); n.S.sellerTab = 'debts'; n.navSync();
   n.go('profile'); n.navSync();
-  assert.equal(n.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shops: > shop: > seller:orders > seller:debts');
+  assert.equal(n.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shops: > shop: > seller:debts', 'смена раздела шагом не считается; уходя в профиль, кладём в путь тот раздел, где были');
   n.go('seller'); n.navSync();
-  assert.equal(n.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shops: > shop: > seller:orders', 'вернулись из профиля на ту же вкладку: путь обрезан, а не растёт');
+  assert.equal(n.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shops: > shop:', 'вернулись из профиля на ту же вкладку: путь обрезан, а не растёт');
   assert.equal(n.S.view, 'seller'); assert.equal(n.S.sellerTab, 'debts');
+});
+
+await t('«Назад» в панели продавца идёт по структуре: подраздел → первый подраздел группы → «Заказы» → выход; не больше трёх нажатий', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const ALL = ['orders', 'calls', 'prod', 'stock', 'dlv', 'debts', 'dstat', 'reports', 'comm', 'settings', 'trash'];
+  const up = (cur, subs) => navLab(html, {}, { subs: subs || ALL }).sellerUp(cur);
+  const want = { orders: null, calls: 'orders', prod: 'orders', stock: 'prod', dlv: 'orders', debts: 'orders', reports: 'debts', dstat: 'debts', comm: 'debts', settings: 'orders', trash: 'settings' };
+  for (const k of Object.keys(want)) assert.equal(up(k), want[k], '«' + k + '»: шаг вверх');
+  // не больше трёх нажатий из любого раздела
+  for (const k of ALL) { let c = k, n = 0; while (c && n < 9) { c = up(c); n++; } assert.ok(n <= 3, '«' + k + '»: выход за ' + n + ' нажатия'); }
+  // нет «Комиссии» и «Корзины» (не владелец): цепочки их не упоминают
+  const few = ['orders', 'calls', 'prod', 'stock', 'dlv', 'debts', 'dstat', 'reports', 'settings'];
+  assert.equal(up('reports', few), 'debts'); assert.equal(up('settings', few), 'orders'); assert.equal(up('trash', few), null, 'раздела нет — вверх идти некуда');
+  assert.equal(up('comm', few), null, 'нет «Комиссии» в составе — вверх идти некуда');
+  // первого подраздела группы нет в составе: вверх от «Корзины» — сразу в «Заказы»
+  assert.equal(up('trash', ['orders', 'trash']), 'orders');
+  assert.equal(up('nope'), null, 'неизвестный раздел: «Назад» не меняет раздел');
+  // каждая группа сама подчиняется правилу: первый подраздел любой группы ведёт в «Заказы»
+  const gr = html.match(/^const SELL_GR=.*$/m)[0];
+  const groups = new Function(gr + '\nreturn SELL_GR;')();
+  for (const g of groups.slice(1)) assert.equal(up(g[2][0]), 'orders', 'группа «' + g[1][0] + '»: первый подраздел → «Заказы»');
+});
+
+await t('«Назад» в панели продавца: сначала закрывается то, что открыто (карточка, категория), потом шаг вверх; раздел, откуда пришли, не помнится', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const ALL = ['orders', 'calls', 'prod', 'stock', 'dlv', 'debts', 'dstat', 'reports', 'comm', 'settings', 'trash'];
+  const sells = o => navLab(html, { did: 'a', navDid: 'a', view: 'shop' }, o);
+  const here = n => n.S.view + ':' + n.S.sellerTab;
+  const open = (n, tab) => { n.navQuiet(() => n.S.view === 'seller' ? n.S.sellerTab = tab : (n.S.sellerTab = tab, n.go('seller'))); n.navSync(); };
+  // «Деньги → Отчёты → Доставка»: Долги → Заказы → каталог (Итоги доставки это «Отчёты»)
+  let n = sells({ subs: ['orders', 'calls', 'prod', 'stock', 'dlv', 'debts', 'dstat', 'reports', 'settings'] }); n.navSync();
+  n.go('seller'); n.navSync(); open(n, 'debts'); open(n, 'reports'); open(n, 'dstat');
+  assert.equal(n.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shop:', 'ни один раздел шагом не записан');
+  await n.navBack(); assert.equal(here(n), 'seller:debts', 'из «Доставки» (Итоги) — «Долги»');
+  await n.navBack(); assert.equal(here(n), 'seller:orders', 'из «Долгов» — «Заказы»');
+  assert.equal(n.bb.shown, true, 'стрелка Telegram есть');
+  await n.navBack(); assert.equal(n.S.view, 'shop', 'из «Заказов» — в каталог');
+  // «Товары → Остатки»: Каталог → Заказы; раздел, откуда пришли, не помнится («Настройки» не лежит в пути)
+  n = sells({}); n.navSync(); n.go('seller'); n.navSync(); open(n, 'settings'); open(n, 'stock');
+  await n.navBack(); assert.equal(here(n), 'seller:prod'); await n.navBack(); assert.equal(here(n), 'seller:orders');
+  await n.navBack(); assert.equal(n.S.view, 'shop');
+  // «По звонку» → «Все» (первый подраздел группы «Заказы» это «Заказы»): один шаг, затем выход
+  n = sells({}); n.navSync(); n.go('seller'); n.navSync(); open(n, 'calls');
+  await n.navBack(); assert.equal(here(n), 'seller:orders'); await n.navBack(); assert.equal(n.S.view, 'shop');
+  // открытая карточка закрывается раньше, чем шаг вверх: «Долги» с карточкой — карточка, затем «Заказы»
+  n = sells({}); n.navSync(); n.go('seller'); n.navSync(); open(n, 'debts'); n.S.dbt.open = 'u1'; n.navSync();
+  await n.navBack(); assert.equal(here(n), 'seller:debts'); assert.equal(n.S.dbt.open, null, '1: карточка закрылась');
+  await n.navBack(); assert.equal(here(n), 'seller:orders', '2: «Заказы»');
+  // открытая категория в «Каталоге»: сначала список категорий, потом «Заказы»
+  n = sells({}); n.navSync(); n.go('seller'); n.navSync(); open(n, 'prod'); n.S.pcat = 'c1'; n.navSync();
+  await n.navBack(); assert.equal(here(n), 'seller:prod'); assert.equal(n.S.pcat, '', '1: список категорий');
+  await n.navBack(); assert.equal(here(n), 'seller:orders', '2: «Заказы»');
+  // окно приложения поверх панели (фото, окно оплаты) закрывается раньше любого шага
+  n = sells({}); n.navSync(); n.go('seller'); n.navSync(); open(n, 'stock'); n.ui.lb = true;
+  await n.navBack(); assert.equal(here(n), 'seller:stock'); assert.ok(n.log.includes('lb-close'), 'сначала фото');
+  await n.navBack(); assert.equal(here(n), 'seller:prod');
+  // «Комиссия» (отдельный экран) → «Долги»; обратно в разделы шаг не пишется
+  n = sells({ subs: ALL }); n.navSync(); n.go('seller'); n.navSync(); open(n, 'debts');
+  n.navQuiet(() => { n.S.view = 'comm'; }); n.navSync();
+  assert.equal(n.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shop:', '«Комиссия» шагом не записана');
+  assert.equal(n.navUpSeller(), 'debts');
+  // карточка открыта, ушли в «Комиссию»: карточка из пути пропала, из «Комиссии» — «Долги», оттуда сразу «Заказы»
+  const cm = sells({ subs: ALL }); cm.navSync(); cm.go('seller'); cm.navSync(); open(cm, 'debts'); cm.S.dbt.open = 'u1'; cm.navSync();
+  assert.ok(cm.S.nav.some(e => e.v === 'seller' && e.dbt === undefined && e.tab === 'debts'), 'список должников под карточкой лежит в пути');
+  cm.navQuiet(() => { cm.S.view = 'comm'; cm.S.dbt.open = null; }); cm.navSync();
+  assert.ok(!cm.S.nav.some(e => e.v === 'seller'), 'карточка должника из пути убрана');
+  await cm.navBack(); assert.equal(here(cm), 'seller:debts'); await cm.navBack(); assert.equal(here(cm), 'seller:orders', 'не возвращаемся к закрытой карточке');
+  await n.navBack(); assert.equal(here(n), 'seller:debts', 'из «Комиссии» — «Долги»'); assert.equal(n.S.view, 'seller');
+  await n.navBack(); assert.equal(here(n), 'seller:orders');
+  // из каталога по стрелке в панель, назад из «Заказов» — туда же; без записи шагов путь короткий
+  assert.equal(n.S.nav.length <= 1, true, 'путь не растёт от переключений разделов');
+  for (let i = 0; i < 40; i++) { open(n, i % 2 ? 'stock' : 'reports'); }
+  assert.equal(n.S.nav.length <= 1, true, 'сорок переключений разделов путь не раздули');
+});
+
+await t('«Назад» в панели продавца: карточка из пути пропадает при смене раздела, но не на полпути возврата; другие экраны не затронуты', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const keys = n => n.S.nav.map(e => e.v + ':' + (e.tab || '') + (e.dbt ? ':d' + e.dbt : '')).join(' > ');
+  let n = navLab(html, { did: 'a', navDid: 'a', view: 'shop' }); n.navSync(); n.go('seller'); n.navSync();
+  n.S.sellerTab = 'debts'; n.navSync(); n.S.dbt.open = 'u9'; n.navSync();
+  assert.equal(keys(n), 'shop: > seller:debts', 'карточка внутри раздела — шаг');
+  // тихая смена раздела (нажатие в полоске) тоже убирает окна прежнего раздела
+  n.navQuiet(() => { n.S.sellerTab = 'stock'; n.S.dbt.open = null; }); n.navSync();
+  assert.equal(keys(n), 'shop:', 'после нажатия на другой раздел список должников из пути ушёл');
+  // на полпути возврата (идёт «Назад») путь не чистится
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'debts' }); n.navSync();
+  n.S.nav = [{ v: 'seller', did: 'a', tab: 'debts', dbt: 'u1', y: 0 }]; n.navSync();
+  n.S.navBusy = true; n.S.sellerTab = 'stock'; n.navWatch(); n.S.navBusy = false;
+  assert.equal(n.S.nav.length, 1, 'пока идёт возврат, путь не чистится');
+  // записи других компаний и других экранов не трогаются
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'debts' }); n.navSync();
+  n.S.nav = [{ v: 'shop', did: 'a', step: 'list', y: 0 }, { v: 'seller', did: 'b', tab: 'debts', y: 0 }, { v: 'seller', did: 'a', tab: 'debts', dbt: 'u1', y: 0 }];
+  n.S.sellerTab = 'stock'; n.navSync();
+  assert.equal(keys(n), 'shop: > seller:debts', 'убрана только запись этой компании');
+  // окно в пути закрывает путь, только если оно этого же раздела и этой же компании; чужое окно «Назад» не перехватывает
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'stock' }); n.navSync();
+  n.S.nav = [{ v: 'seller', did: 'a', tab: 'debts', dbt: 'u1', y: 0 }]; assert.equal(n.navUpSeller(), 'prod', 'сверху карточка другого раздела: шаг вверх по структуре');
+  n.S.nav = [{ v: 'seller', did: 'b', tab: 'stock', y: 0 }]; assert.equal(n.navUpSeller(), 'prod', 'сверху окно этого раздела, но чужой компании: шаг вверх');
+  n.S.nav = [{ v: 'seller', did: 'a', tab: 'stock', y: 0 }]; assert.equal(n.navUpSeller(), null, 'сверху окно этого же раздела: закрывает путь');
+  // нет «Заказов» в составе (первая группа пуста): вверх от первого подраздела другой группы идти некуда, а не в пустоту
+  assert.equal(navLab(html, {}, { subs: ['prod', 'stock'] }).sellerUp('prod'), null);
+  // у «Доставки» (курьер) и «Площадки» (владелец) вкладки остаются шагами, как раньше
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'courier' }); n.navSync(); n.S.cr.tab = 'money'; n.navSync();
+  assert.equal(n.S.nav.length, 1, 'у доставщика вкладка — шаг');
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'owner', own: { sec: 'dists' } }); n.navSync(); n.S.own.sec = 'team'; n.navSync();
+  assert.equal(n.S.nav.length, 1, 'у владельца раздел — шаг');
+  // «Назад» у доставщика и владельца не идёт по структуре продавца
+  assert.equal(n.navUpSeller(), null); n = navLab(html, { did: 'a', navDid: 'a', view: 'courier' }); assert.equal(n.navUpSeller(), null);
+  n = navLab(html, { did: 'a', navDid: 'a', view: 'shop' }); assert.equal(n.navUpSeller(), null, 'в каталоге нечего подниматься');
+  // исходник: путь вверх только на экране продавца и у «Комиссии» не владельца; нажатия в полоске — без записи шага
+  assert.ok(/function navUpSeller\(\)\{[\s\S]*?if\(!\(v==='seller'\|\|\(v==='comm'&&!commOwn\(\)\)\)\)return null;/.test(html), 'только продавец и «Комиссия» не владельца');
+  // README: правило описано человеческим языком (для пользователя) и по устройству (для разработчика)
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), ru = rd.split('## Для разработчика')[0], dv = rd.split('## Для разработчика')[1];
+  assert.ok(ru.includes('У продавца «Назад» идёт по структуре разделов, а не по тому, где вы побывали'), 'README: правило продавца');
+  assert.ok(ru.includes('«Остатки» в «Каталог», «Отчёты» и «Комиссия» в «Долги», «Корзина» в «Настройки», «По звонку» в «Все»'), 'README: подразделы → первый подраздел группы');
+  assert.ok(ru.includes('Первый подраздел группы («Каталог», «Долги», «Доставщики», «Настройки») ведёт в «Заказы», а из «Заказов» «Назад» выходит из панели продавца в каталог'), 'README: группа → «Заказы» → выход');
+  assert.ok(ru.includes('Из любого раздела выйти можно тремя нажатиями, не больше') && ru.includes('из «Доставки» «Назад» ведёт в «Долги»'), 'README: три нажатия, переключатель «Продажи / Доставка» не раздел');
+  assert.ok(ru.includes('Раздел, откуда вы пришли, не запоминается'), 'README: раздел, откуда пришли, не помнится');
+  assert.ok(!ru.includes('«Заказы», «Каталог», «Долги», «Доставщики» у продавца;'), 'README: старое «вкладки продавца — шаги» убрано');
+  assert.ok(dv.includes('`sellerUp(cur)`') && dv.includes('`navUpSeller()`') && dv.includes('убирает из пути записи `seller` этой компании'), 'README (разработчик): sellerUp, navUpSeller, очистка пути');
+  assert.ok(/const up=navUpSeller\(\);\s*if\(up\)\{S\.navBusy=true;try\{navQuiet\(\(\)=>sellerOpen\(up\)\)\}finally\{S\.navBusy=false;navSync\(\)\}return\}/.test(html), '«Назад» делает шаг вверх тихо, под защитой от повторной записи');
+  assert.ok(html.includes("else if(a==='stab'){\n    if(t.closest&&t.closest('#tbar,#sbody'))navQuiet(()=>sellerOpen(t.dataset.t,true));"), 'нажатие на раздел — без записи шага');
+  assert.ok(html.includes("if(t.closest&&t.closest('#tbar .sgr'))navQuiet(()=>go(nv));"), '«Комиссия» из столбика — без записи шага');
 });
 
 await t('«Касса / Должники»: переключатель закрывает карточку должника и грузит нужный список', () => {
@@ -12125,28 +12250,39 @@ await t('«Назад»: продавец — вкладки, карточка �
   n.navSync(); n.go('seller'); n.navSync();
   n.S.sellerTab = 'debts'; n.navSync();
   n.S.dbt.open = 'u9'; n.navSync();
-  assert.equal(keys(), 'shop: > seller:orders > seller:debts', 'заказы → долги → карточка: два шага в пути');
-  // ушли на другую вкладку, не закрывая карточку, и вернулись «Назад»: карточка открыта заново
-  n.S.sellerTab = 'stock'; n.navSync();
-  assert.equal(keys(), 'shop: > seller:orders > seller:debts > seller:debts:du9', 'вкладка «Остатки» — шаг, карточка запомнена');
+  assert.equal(keys(), 'shop: > seller:debts', 'заказы → долги → карточка: смена раздела шагом не считается, в пути только список должников под карточкой');
+  // «Назад» с карточки: закрывается карточка (путь), а не уходит вверх по структуре
   n.log.length = 0; await n.navBack();
-  assert.equal(n.S.sellerTab, 'debts'); assert.equal(n.S.dbt.open, 'u9', 'карточка должника открыта заново');
-  assert.ok(n.log.includes('debtOpen:u9'), 'через настоящее открытие карточки');
-  await n.navBack(); assert.equal(n.S.sellerTab, 'debts'); assert.equal(n.S.dbt.open, null, 'следом карточка закрыта (список должников)');
-  await n.navBack(); assert.equal(n.S.sellerTab, 'orders'); await n.navBack(); assert.equal(n.S.view, 'shop');
+  assert.equal(n.S.sellerTab, 'debts'); assert.equal(n.S.dbt.open, null, 'карточка должника закрылась, список остался');
+  await n.navBack(); assert.equal(n.S.sellerTab, 'orders', 'из «Долгов» — в «Заказы» (первый раздел группы → «Заказы»)'); assert.equal(n.S.view, 'seller');
+  await n.navBack(); assert.equal(n.S.view, 'shop', 'из «Заказов» — в каталог');
+  // карточка открыта, ушли на другой раздел: карточка из пути пропала, «Назад» идёт вверх по структуре, а не возвращает к карточке
+  const q = navLab(html, { did: 'a', navDid: 'a', view: 'shop' });
+  q.navSync(); q.go('seller'); q.navSync();
+  q.S.sellerTab = 'debts'; q.navSync(); q.S.dbt.open = 'u9'; q.navSync();
+  q.S.sellerTab = 'stock'; q.navSync();
+  assert.equal(q.S.nav.map(e => e.v + ':' + (e.tab || '')).join(' > '), 'shop:', 'ушли на «Остатки»: карточка должника из пути убрана');
+  await q.navBack(); assert.equal(q.S.sellerTab, 'prod', 'из «Остатков» — в «Каталог»');
+  await q.navBack(); assert.equal(q.S.sellerTab, 'orders', 'из «Каталога» — в «Заказы»');
+  await q.navBack(); assert.equal(q.S.view, 'shop', 'из «Заказов» — в каталог');
   // карточка доставщика
   const m = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'dlv' }); m.navSync();
   m.S.dv.open = 'k1'; m.S.dv.mode = 'hand'; m.navSync();
-  m.S.sellerTab = 'orders'; m.navSync();
   m.log.length = 0; await m.navBack();
-  assert.equal(m.S.sellerTab, 'dlv'); assert.equal(m.S.dv.open, 'k1'); assert.equal(m.S.dv.mode, 'hand'); assert.ok(m.log.includes('dvOpen:k1:hand'));
-  await m.navBack(); assert.equal(m.S.sellerTab, 'dlv'); assert.equal(m.S.dv.open, null, 'карточка доставщика закрылась');
+  assert.equal(m.S.sellerTab, 'dlv'); assert.equal(m.S.dv.open, null, 'карточка доставщика закрылась, список остался');
+  await m.navBack(); assert.equal(m.S.sellerTab, 'orders', 'из «Доставщиков» — в «Заказы»'); assert.equal(m.S.view, 'seller');
+  // уходим из панели с открытой карточкой (меню → профиль) и возвращаемся «Назад»: карточка открывается заново
+  const r = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'dlv' }); r.navSync();
+  r.S.dv.open = 'k1'; r.S.dv.mode = 'hand'; r.navSync();
+  r.go('profile'); r.navSync(); r.log.length = 0; await r.navBack();
+  assert.equal(r.S.view, 'seller'); assert.equal(r.S.dv.open, 'k1'); assert.ok(r.log.includes('dvOpen:k1:hand'), 'из профиля обратно: карточка доставщика открыта заново');
   // категория в «Каталоге»
   const c = navLab(html, { did: 'a', navDid: 'a', view: 'seller', sellerTab: 'prod' }); c.navSync();
   c.S.pcat = 'c1'; c.navSync(); assert.equal(c.S.nav.length, 1, 'открытая категория — шаг: список категорий лежит в пути');
   c.S.sellerTab = 'stock'; c.navSync();
+  assert.equal(c.S.nav.length, 0, 'ушли на «Остатки»: список категорий из пути убран');
   c.log.length = 0; await c.navBack();
-  assert.equal(c.S.sellerTab, 'prod'); assert.equal(c.S.pcat, 'c1', 'категория открыта заново'); assert.ok(c.log.includes('pcat:c1'));
+  assert.equal(c.S.sellerTab, 'prod'); assert.equal(c.S.pcat, '', 'из «Остатков» — в «Каталог», категория не открыта');
   // владелец: разделы — шаги
   const o = navLab(html, { did: 'a', navDid: 'a', view: 'owner', own: { sec: 'dists' } }); o.navSync();
   o.S.own.sec = 'team'; o.navSync(); o.S.own.sec = 'site'; o.navSync();
@@ -16955,8 +17091,8 @@ await t('нажатие на раздел продавца: экран плав�
   assert.equal(run('comm', true), 'go,focus|', 'с экрана комиссии: открыли компанию, затем к строке');
   assert.equal(run('comm', false), 'go|', 'открытие из меню на экране комиссии: go сам ставит наверх');
   // обработчики: «stab» едет к строке, если нажали в полоске или в экране; «nav» — если нажали в полоске
-  assert.ok(html.includes("else if(a==='stab'){sellerOpen(t.dataset.t,!!(t.closest&&t.closest('#tbar,#sbody')));menuSet(false)}"), '«stab»: из полоски и экрана — с прокруткой, из меню — без');
-  assert.ok(html.includes("      go(nv);\n      if(t.closest&&t.closest('#tbar'))barFocus();\n    }"), '«nav» из полоски («Комиссия»): тоже едем к строке');
+  assert.ok(html.includes("if(t.closest&&t.closest('#tbar,#sbody'))navQuiet(()=>sellerOpen(t.dataset.t,true));") && html.includes("else sellerOpen(t.dataset.t);"), '«stab»: из полоски и экрана — с прокруткой (и без записи шага), из меню — без');
+  assert.ok(html.includes("else go(nv);\n      if(t.closest&&t.closest('#tbar'))barFocus();\n    }"), '«nav» из полоски («Комиссия»): тоже едем к строке');
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   assert.ok(rd.split('## Для разработчика')[0].includes('После нажатия на раздел или подраздел экран плавно прокручивается: открытая строка встаёт у верха экрана под шапкой') && rd.includes('`barFocus()`') && rd.includes('`sellerOpen(tab, fromBar)`'), 'README: описано, как едет экран');
   // остальные нажатия не трогаем
