@@ -4455,31 +4455,25 @@ function csOpenHTML(t,op){
     +rows.map(x=>'<div class="csl"><i style="background:'+x[3]+'"></i><span>'+x[0]+'</span><em>'+(LANG==='uz'?x[1]+' ta':ordTxt(x[1]))+'</em><b>'+esc(money(x[2]))+'</b></div>').join('')
     +'<p class="rnote">'+L('Новые и в работе — сколько их сейчас: они войдут в оборот, когда их выдадут. Отменены — за выбранный период, в оборот не входят.','Yangi va ishlanayotganlar hozirgi holat: ular topshirilganda aylanmaga kiradi. Bekor qilinganlar tanlangan davr uchun, aylanmaga kirmaydi.')+'</p></div>';
 }
-/* кольцо из дуг: seg — строки [название, сумма, цвет, подпись под названием, текст суммы]; подпись и текст суммы необязательны. Тонкое, у каждой доли закруглённые концы и просвет до соседних. Совсем малая доля всё равно рисуется короткой дугой (иначе её не видно и она налезает на соседние), лишнее вычитается из крупных долей; точные проценты в списке */
+/* кольцо из дуг (у доставщика «Продажи и заказы»): seg — не меньше двух строк [название, сумма, цвет, подпись под названием, текст суммы]; текст суммы необязателен (иначе сумма с «сум»). Тонкое, у каждой доли закруглённые концы и просвет до соседних. Совсем малая доля всё равно рисуется короткой дугой (иначе её не видно и она налезает на соседние), лишнее вычитается из крупных долей; точные проценты в списке */
 function csRingHTML(title,seg){
   const tot=seg.reduce((a,x)=>a+x[1],0);
-  if(!tot)return '';
   const R=40,SW=9,GAP=3,MIN=GAP+SW+2,C=2*Math.PI*R,f=v=>v.toFixed(2);
   const lens=seg.map(x=>x[1]/tot*C);
   let d=lens.map(v=>Math.max(v,MIN));
   const ex=d.reduce((a,v)=>a+v,0)-C,room=lens.reduce((a,v)=>a+(v>MIN?v-MIN:0),0);
-  if(seg.length>1&&ex>0)d=d.map((v,i)=>lens[i]>MIN?v-ex*(lens[i]-MIN)/room:v);
+  if(ex>0)d=d.map((v,i)=>lens[i]>MIN?v-ex*(lens[i]-MIN)/room:v);
   let acc=0;
   const arcs=seg.map((x,i)=>{
     const dash=d[i]-GAP-SW;
-    const h=seg.length===1?'<circle cx="50" cy="50" r="'+R+'" fill="none" stroke="'+x[2]+'" stroke-width="'+SW+'"/>'
-      :'<circle cx="50" cy="50" r="'+R+'" fill="none" stroke="'+x[2]+'" stroke-width="'+SW+'" stroke-linecap="round" stroke-dasharray="'+f(dash)+' '+f(C-dash)+'" stroke-dashoffset="-'+f(acc+GAP/2+SW/2)+'"/>';
+    const h='<circle cx="50" cy="50" r="'+R+'" fill="none" stroke="'+x[2]+'" stroke-width="'+SW+'" stroke-linecap="round" stroke-dasharray="'+f(dash)+' '+f(C-dash)+'" stroke-dashoffset="-'+f(acc+GAP/2+SW/2)+'"/>';
     acc+=d[i];
     return h;
   }).join('');
-  const pc=v=>{const n=Math.round(v/tot*100);return n<1?'&lt;1%':Math.min(n,seg.length>1?99:100)+'%'};
+  const pc=v=>{const n=Math.round(v/tot*100);return n<1?'&lt;1%':Math.min(n,99)+'%'};
   return '<div class="card"><h3>'+title+'</h3>'
     +'<div class="csd"><div class="csdn" aria-hidden="true"><svg viewBox="0 0 100 100" focusable="false"><circle class="tr" cx="50" cy="50" r="'+R+'" fill="none" stroke-width="'+SW+'"/>'+arcs+'</svg><div><b>'+esc(cCompact(tot))+'</b><small>'+L('сум','soʻm')+'</small></div></div></div>'
-    +seg.map(x=>'<div class="csl"><i style="background:'+x[2]+'"></i><span>'+esc(x[0])+' <small>'+pc(x[1])+'</small>'+(x[3]?'<small class="cssub">'+esc(x[3])+'</small>':'')+'</span><b>'+esc(x[4]||money(x[1]))+'</b></div>').join('')+'</div>';
-}
-/* «Как заплатили»: из чего состоит оборот (у продавца в «Итогах доставки») */
-function csPayHTML(r){
-  return csRingHTML(L('Как заплатили','Qanday toʻlandi'),[['cash','#14C58A'],['card','#2D8CFF'],['bank','#8E5CF6'],['credit','#FF4B4B']].map(x=>[payShort(x[0]),(r.pm[x[0]]||{}).sum||0,x[1]]).filter(x=>x[1]>0));
+    +seg.map(x=>'<div class="csl"><i style="background:'+x[2]+'"></i><span>'+esc(x[0])+' <small>'+pc(x[1])+'</small><small class="cssub">'+esc(x[3])+'</small></span><b>'+esc(x[4]||money(x[1]))+'</b></div>').join('')+'</div>';
 }
 /* вкладка «Оборот» (в «Деньгах» у доставщика) и «Итоги доставки» у продавца */
 /* кнопки периода и, пока данные не пришли, сообщение вместо итогов (общие у доставщика и продавца) */
@@ -4517,7 +4511,7 @@ function crTurnHTML(){
     [L('Заказы','Buyurtmalar'),bk.sum,'#2D8CFF',ordTxt(bk.n)+' · '+L('записано заранее','oldindan yozilgan'),'≈ '+money(bk.sum)]]);
   return h+csListHTML(r,all,L('Продажи · ','Sotuvlar · '));
 }
-/* итоги доставки у продавца: оборот, ещё не в обороте, как заплатили, график, откуда продажи, по доставщикам, список */
+/* итоги доставки у продавца: оборот, ещё не в обороте, график, откуда продажи, по доставщикам, список */
 function crStatsHTML(){
   const s=S.cs,r=s.data,all=csScope()==='all';
   let h=csChipsHTML();
@@ -4527,7 +4521,6 @@ function crStatsHTML(){
   const t=r.tot,pv=r.prev||{n:0,sum:0},op=r.op||{nw:{n:0,sum:0},wk:{n:0,sum:0}};
   if(!r.found&&!op.nw.n&&!op.wk.n)return h+'<div class="empty"><b>'+L('За этот период оборота нет','Bu davrda aylanma yoʻq')+'</b>'+L('Заказ попадает в оборот, когда его выдали покупателю.','Buyurtma xaridorga topshirilganda aylanmaga kiradi.')+'</div>';
   h+=csHeroHTML(r,t,pv)+csOpenHTML(t,op);
-  if(t.n)h+=csPayHTML(r);
   // график нужен, когда выдачи были минимум в двух разных днях (месяцах); с одним столбцом он ничего не говорит
   if(t.n&&r.days>1&&repBuckets(r).filter(b=>b.sum>0).length>=2)h+='<div class="card"><h3>'+(r.days<=30?L('Оборот по дням','Kunlar boʻyicha aylanma'):L('Оборот по месяцам','Oylar boʻyicha aylanma'))+'</h3>'+csChartHTML(r)+'</div>';
   if(t.n){
@@ -7000,7 +6993,7 @@ const ABOUT_ROLES=[
   ['Блок «За период» в «Деньгах»: выберите «Сегодня», 7 дней, 30 дней или год. В карточке оборот (сумма выданных заказов за период) и число заказов. Отменённая продажа или заказ в оборот не входят.','«Pul» boʻlimidagi «Davr uchun» bloki: «Bugun», 7 kun, 30 kun yoki yilni tanlang. Kartochkada aylanma (davr ichida topshirilgan buyurtmalar summasi) va buyurtmalar soni. Bekor qilingan sotuv yoki buyurtma aylanmaga kirmaydi.'],
   ['Кольцо «Продажи и заказы» показывает, сколько вы продали за период и на какую сумму записаны заказы во вкладке «Заказы» (их сумма примерная: по текущим ценам). В центре общая сумма, а в подписях число заказов и доля каждой части. Если записанных заказов нет, кольца нет.','«Sotuvlar va buyurtmalar» halqasi davr ichida nima sotganingizni va «Buyurtmalar» sahifasida yozilgan buyurtmalar qancha summaga ekanini koʻrsatadi (ularning summasi taxminiy: joriy narxlarda). Markazda umumiy summa, yozuvlarda esa buyurtmalar soni va har bir qismning ulushi. Yozilgan buyurtmalar boʻlmasa, halqa chiqmaydi.'],
   ['В самом низу список «Продажи»: нажмите на строку, чтобы увидеть товары, телефон и адрес. Отменённая продажа или заказ помечены «Отменена».','Eng pastda «Sotuvlar» roʻyxati: tovarlar, telefon va manzilni koʻrish uchun qatorni bosing. Bekor qilingan sotuv yoki buyurtma «Bekor qilingan» deb belgilangan.'],
-  ['Доставщик видит только свои продажи. Продавец и владелец вверху переключают «Мои / Все доставщики»; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца полный разбор (как заплатили, оборот по дням, откуда продажи, по доставщикам) на вкладке «Итоги доставки».','Yetkazuvchi faqat oʻz sotuvlarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida toʻliq tahlil (qanday toʻlangan, kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha) «Yetkazish natijalari» boʻlimida.'],
+  ['Доставщик видит только свои продажи. Продавец и владелец вверху переключают «Мои / Все доставщики»; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца полный разбор (оборот по дням, откуда продажи, по доставщикам) на вкладке «Итоги доставки».','Yetkazuvchi faqat oʻz sotuvlarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida toʻliq tahlil (kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha) «Yetkazish natijalari» boʻlimida.'],
   ['Если данных за весь период нет, вверху видна строка «Данные ведутся с …»: раньше этой даты приложение их не хранило.','Butun davr uchun maʼlumot boʻlmasa, tepada «Maʼlumotlar … dan yuritiladi» qatori koʻrinadi: bu sanadan oldin ilova ularni saqlamagan.']]},
  {h:['Продажа на месте','Joyida sotuv'],li:[
   ['Это для тех, кто и возит заказы, и сам ходит по точкам (вы доставщик и агент). На вкладке «Продажа» вверху кнопка «＋ Продажа на месте». Каталог берётся у той компании, где вы доставщик; если компаний несколько, меняйте её кнопкой «Сменить».','Bu ham buyurtma yetkazadigan, ham nuqtalarni oʻzi aylanadiganlar uchun (siz yetkazuvchi ham, agent ham). «Sotuv» sahifasining tepasida «＋ Joyida sotuv» tugmasi bor. Katalog siz yetkazuvchi boʻlgan kompaniyadan olinadi; kompaniya bir nechta boʻlsa, uni «Almashtirish» tugmasi bilan almashtiring.'],
