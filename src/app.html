@@ -1935,23 +1935,24 @@ const inboxTab=x=>{const ext=x[0]==='review'||x[0]==='comm';return {id:x[0],n:x[
    sellerSubs остаётся плоским списком: по нему считаются числа и берётся заголовок экрана. Число на группе — сумма её подразделов; цвет: красный, если есть красное, иначе жёлтый, иначе обычный.
    «По звонку» в число группы не входит (как и в числе на ☰): это просто список записей доставщиков, а не то, что ждёт решения; своё число у самой кнопки «По звонку» остаётся.
    Нажатие на группу открывает её первый подраздел. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
-const SELL_GR=[['go',['Заказы','Buyurtmalar'],['orders','calls']],['gg',['Товары','Tovarlar'],['prod','stock']],['gd',['Доставка','Yetkazish'],['dlv','dstat']],['gm',['Деньги','Pul'],['debts','reports','comm']],['gx',['Ещё','Yana'],['settings','trash']]];
-const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq'],dstat:['Итоги','Natijalar']};
+const SELL_GR=[['go',['Заказы','Buyurtmalar'],['orders','calls']],['gg',['Товары','Tovarlar'],['prod','stock']],['gd',['Доставщики','Yetkazuvchilar'],['dlv']],['gm',['Деньги','Pul'],['debts','reports','comm']],['gx',['Ещё','Yana'],['settings','trash']]];
+const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq']};
+const SELL_ALIAS={dstat:'reports'};   // «Итоги доставки» — вторая половина «Отчётов» (переключатель «Продажи / Доставка» внутри экрана), своей кнопки в столбике у неё нет
 const subGo=x=>x[0]==='comm'?{a:'nav',d:{v:'comm'}}:{a:'stab',d:{t:x[0]}};
-function sellerBar(cur){
-  const by={};
+function sellerBar(cur0){
+  const cur=SELL_ALIAS[cur0]||cur0,by={};
   sellerSubs().forEach(x=>{by[x[0]]=x});
   const gs=SELL_GR.map(g=>({n:L(g[1][0],g[1][1]),id:g[0],s:g[2].filter(k=>by[k]).map(k=>by[k])})).filter(g=>g.s.length);
   const on=gs.find(g=>g.s.some(x=>x[0]===cur))||gs[0];
   const groups=gs.map(g=>Object.assign({id:g.id,n:g.n,b:subSum(g.s.filter(x=>x[0]!=='calls')),c:['bad','warn',''].find(k=>g.s.some(x=>x[0]!=='calls'&&(Number(x[2])||0)>0&&(x[3]||'')===k))||'',on:g===on},subGo(g.s[0])));
   const tabs=on.s.length>1?on.s.map(x=>Object.assign({id:x[0],n:SELL_SHORT[x[0]]?L(SELL_SHORT[x[0]][0],SELL_SHORT[x[0]][1]):x[1],b:x[2],c:x[3]},subGo(x))):[];
-  return {groups,tabs};
+  return {groups,tabs,cur};
 }
 function barSpec(){
   const v=S.view;
   if(v==='seller'||(v==='comm'&&!commOwn())){
     const mine=S.auth&&S.hub.me&&S.hub.me.sells||[],cur=v==='comm'?'comm':S.sellerTab,sb=sellerBar(cur);
-    return {cos:mine.length>1&&mine.some(x=>x.id===S.did)?mine:[],cur,groups:sb.groups,tabs:sb.tabs};
+    return {cos:mine.length>1&&mine.some(x=>x.id===S.did)?mine:[],cur:sb.cur,groups:sb.groups,tabs:sb.tabs};
   }
   if(v==='review'||(v==='comm'&&commOwn()))return {cos:[],cur:v==='review'?'review':'comm',tabs:inboxTabs().map(inboxTab)};
   if(v==='owner'){
@@ -2838,7 +2839,7 @@ function sellerOpen(tab){
   if(tab==='debts')S.dbt.open=null;
   if(S.view!=='seller')go('seller');
   else{paintTabs();paintSeller();window.scrollTo(0,0)}
-  if(tab==='stock'){loadStock();if(S.jrOpen)loadJournal()}
+  if(tab==='stock'){loadStock();loadReport();if(S.jrOpen)loadJournal()}
   if(tab==='reports')loadReport();
   if(tab==='debts')loadDebts();
   if(tab==='dlv'){S.dv.open=null;S.dv.det=null;S.dv.blk={};S.dv.add=false;loadCouriers()}
@@ -4541,7 +4542,7 @@ function crTurnHTML(){
 /* итоги доставки у продавца: оборот, ещё не в обороте, график, откуда продажи, по доставщикам, список */
 function crStatsHTML(){
   const s=S.cs,r=s.data,all=csScope()==='all';
-  let h=csChipsHTML();
+  let h=(S.view==='seller'?repSwitchHTML():'')+csChipsHTML();
   const w=csWaitHTML();
   if(w)return h+w;
   h+=csSinceHTML(r);
@@ -5593,6 +5594,7 @@ function stockHTML(){
   let h='<div id="sbar">'+stockBarHTML()+'</div>'
     +'<div class="sfold" id="sfold">'+stockFoldHTML(list.length,list.some(p=>S.sopen[p.id]))+'</div>'
     +'<div class="note" id="snote"'+(S.snote?'':' hidden')+'>'+note+'</div>'
+    +'<div id="sbuy">'+buyCardHTML()+'</div>'
     +'<div class="slist" id="slist">'+(list.length?list.map(stockRowHTML).join(''):'<div class="sempty">'+L('В этом списке пусто.','Bu roʻyxat boʻsh.')+'</div>')+'</div>'
     +'<div class="card sjcard"><h3>'+L('Журнал движений','Harakatlar jurnali')+'</h3><div class="unit">'+L('Приходы, исправления и списания по выданным заказам. Показаны последние записи.','Kirimlar, tuzatishlar va topshirilgan buyurtmalar boʻyicha chiqimlar. Oxirgi yozuvlar koʻrsatilgan.')+'</div>'
     +'<button type="button" class="btn ghost sm" data-act="sjr">'+(S.jrOpen?L('Скрыть журнал','Jurnalni yashirish'):L('Показать журнал','Jurnalni koʻrsatish'))+'</button>'
@@ -5659,6 +5661,7 @@ async function stockDo(id,body,okMsg,soft){
     paintTabs();
   }
   if(S.jrOpen)loadJournal();
+  if(r.ok)loadReport();   // «Что пора закупать» считается по остатку: после прихода или исправления обновляется
 }
 
 /* ---------- отчёты (продавец) ---------- */
@@ -5754,10 +5757,16 @@ function rankHTML(rows){
   const mx=Math.max(1,...rows.map(x=>x.v));
   return '<div class="rlist">'+rows.map(x=>'<div class="rrow"><div class="rl"><b>'+esc(x.t)+'</b>'+(x.s?'<small>'+esc(x.s)+'</small>':'')+'</div><div class="rv">'+esc(money(x.v))+'</div><div class="rbar" aria-hidden="true"><i style="width:'+Math.max(2,x.v/mx*100)+'%"></i></div></div>').join('')+'</div>';
 }
+/* «Что пора закупать» стоит в «Остатках» над списком товаров (данные те же, что у отчёта: /api/admin/report); пока отчёт не пришёл, места под неё нет.
+   Есть срочное — карточка со списком, нет — одна строка, чтобы не занимать экран. */
+const buyCardHTML=()=>{
+  const r=S.rep&&S.rep.data,b=r&&r.buy;
+  if(!b)return '';
+  return b.list.length?buyHTML(r):'<div class="note" style="margin-bottom:8px">'+L('Что пора закупать: срочного нет. Запаса хватает больше чем на '+b.cover+' дн. или продаж по товарам с учётом остатков ещё не было.','Nimani sotib olish: shoshilinch narsa yoʻq. Zaxira '+b.cover+' kundan koʻpga yetadi yoki qoldiq hisobidagi mahsulotlar hali sotilmagan.')+'</div>';
+};
 function buyHTML(r){
   const b=r.buy;
   let h='<div class="card"><h3>'+L('Что пора закупать','Nimani sotib olish vaqti')+'</h3><div class="unit">'+L('Только товары, по которым ведётся учёт остатков. Смотрим на продажи за последние '+b.window+' дн. и показываем, на сколько дней хватит доступного остатка. Докупить — чтобы хватило на '+b.cover+' дн.','Faqat qoldiq hisobi yuritiladigan mahsulotlar. Oxirgi '+b.window+' kunlik sotuvga qaraymiz va mavjud qoldiq necha kunga yetishini koʻrsatamiz. Sotib olish — '+b.cover+' kunga yetishi uchun.')+'</div>';
-  if(!b.list.length)return h+'<div class="empty"><b>'+L('Срочного нет','Shoshilinch narsa yoʻq')+'</b>'+L('Запаса хватает больше чем на '+b.cover+' дн. или продаж по этим товарам ещё не было. Учёт остатков включается на вкладке «Остатки».','Zaxira '+b.cover+' kundan koʻpga yetadi yoki bu mahsulotlar sotilmagan. Qoldiq hisobi «Qoldiq» boʻlimida yoqiladi.')+'</div></div>';
   h+='<div class="rlist">'+b.list.map(x=>{
     const p=S.prod.items.find(y=>y.id===x.id),left=Number(x.left)||0,wl=p?weightLabel(p):'';
     const cls=left<=3?'bad':left<=7?'warn':'info',lab=left<1?L('меньше 1 дня','1 kundan kam'):L('хватит на '+Math.floor(left)+' дн.',Math.floor(left)+' kunga yetadi');
@@ -5768,9 +5777,11 @@ function buyHTML(r){
   }).join('')+'</div></div>';
   return h;
 }
+/* «Отчёты» в двух видах: «Продажи» (отчёт по заказам) и «Доставка» (итоги доставки); у обоих одно место в «Деньгах», переключатель стоит сверху экрана */
+const repSwitchHTML=()=>'<div class="crseg" style="--n:2" role="group" aria-label="'+esc(L('Вид отчёта','Hisobot turi'))+'">'+[['reports',L('Продажи','Sotuvlar')],['dstat',L('Доставка','Yetkazish')]].map(x=>'<button type="button" data-act="stab" data-t="'+x[0]+'" aria-pressed="'+(S.sellerTab===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
 function repHTML(){
   const R=S.rep,r=R.data;
-  let h='<div class="filters">'+RP_DAYS.map(d=>'<button type="button" class="chip" data-act="rdays" data-v="'+d+'" aria-pressed="'+(R.days===d)+'">'+esc(rpRange(d))+'</button>').join('')+'</div>';
+  let h=repSwitchHTML()+'<div class="filters">'+RP_DAYS.map(d=>'<button type="button" class="chip" data-act="rdays" data-v="'+d+'" aria-pressed="'+(R.days===d)+'">'+esc(rpRange(d))+'</button>').join('')+'</div>';
   if(!r||r.days!==R.days){
     if(R.err)return h+'<div class="empty"><b>'+L('Не удалось загрузить отчёт','Hisobotni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение.','Ulanishni tekshiring.')+'<div style="margin-top:10px"><button type="button" class="btn sm" data-act="rretry">'+L('Повторить','Qayta urinish')+'</button></div></div>';
     return h+'<div class="empty"><b>'+L('Считаем отчёт','Hisobot tayyorlanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
@@ -5780,7 +5791,7 @@ function repHTML(){
   if(r.since>r.from)h+='<p class="rnote">'+L('Отчёт ведётся с '+fDay(r.since)+', раньше данных нет.','Hisobot '+fDay(r.since)+' dan yuritiladi, undan oldin maʼlumot yoʻq.')+'</p>';
   if(r.thin)h+='<p class="rnote">'+L('Данных пока мало: чем дольше работает бот, тем точнее цифры и подсказки.','Maʼlumot hozircha kam: bot qancha uzoq ishlasa, raqamlar va maslahatlar shuncha aniq boʻladi.')+'</p>';
   if(!r.tot.n){
-    return h+'<div class="empty"><b>'+L('За этот период завершённых заказов нет','Bu davrda yakunlangan buyurtma yoʻq')+'</b>'+L('Заказ попадает в отчёт, когда вы переводите его в «Выдан» или «Доставлен».','Buyurtma «Topshirildi» yoki «Yetkazildi» holatiga oʻtganda hisobotga kiradi.')+'</div>'+buyHTML(r);
+    return h+'<div class="empty"><b>'+L('За этот период завершённых заказов нет','Bu davrda yakunlangan buyurtma yoʻq')+'</b>'+L('Заказ попадает в отчёт, когда вы переводите его в «Выдан» или «Доставлен».','Buyurtma «Topshirildi» yoki «Yetkazildi» holatiga oʻtganda hisobotga kiradi.')+'</div>';
   }
   const t=r.tot,pv=r.prev||{n:0,sum:0};
   const kpi=(lab,v,extra)=>'<div class="stat rkpi"><small>'+lab+'</small><b>'+v+'</b>'+(extra||'')+'</div>';
@@ -5792,11 +5803,13 @@ function repHTML(){
     +(r.prods.length>8?'<button type="button" class="btn ghost sm" data-act="rall">'+(R.allP?L('Свернуть','Yigʻish'):L('Показать все ('+r.prods.length+')','Hammasini koʻrsatish ('+r.prods.length+')'))+'</button>':'')+'</div>';
   if(r.cl.length)h+='<div class="card"><h3>'+L('Лучшие покупатели','Eng yaxshi xaridorlar')+'</h3><div class="unit">'+L('По сумме заказов за период.','Davrdagi buyurtmalar summasi boʻyicha.')+'</div>'
     +rankHTML(r.cl.map(c=>({t:(c.name||L('Без имени','Nomsiz'))+(c.org?' · '+c.org:''),s:ordTxt(c.n),v:c.sum})))+'</div>';
-  return h+buyHTML(r);
+  return h;
 }
 function paintRep(){
   const b=$('#sbody');
-  if(b&&S.view==='seller'&&S.sellerTab==='reports')b.innerHTML=repHTML();
+  if(!b||S.view!=='seller')return;
+  if(S.sellerTab==='reports')b.innerHTML=repHTML();
+  else if(S.sellerTab==='stock'){const e=$('#sbuy');if(e)e.innerHTML=buyCardHTML()}   // только карточка «Что пора закупать»: поля в карточках товаров не трогаем
 }
 async function loadReport(){
   if(!S.admin)return;
@@ -7020,7 +7033,7 @@ const ABOUT_ROLES=[
   ['Блок «За период» в «Деньгах»: выберите «Сегодня», 7 дней, 30 дней или год. В карточке оборот (сумма выданных заказов за период) и число заказов. Отменённая продажа или заказ в оборот не входят.','«Pul» boʻlimidagi «Davr uchun» bloki: «Bugun», 7 kun, 30 kun yoki yilni tanlang. Kartochkada aylanma (davr ichida topshirilgan buyurtmalar summasi) va buyurtmalar soni. Bekor qilingan sotuv yoki buyurtma aylanmaga kirmaydi.'],
   ['Кольцо «Продажи и заказы» показывает, сколько вы продали за период и на какую сумму записаны заказы во вкладке «Заказы» (их сумма примерная: по текущим ценам). В центре общая сумма, а в подписях число заказов и доля каждой части. Если записанных заказов нет, кольца нет.','«Sotuvlar va buyurtmalar» halqasi davr ichida nima sotganingizni va «Buyurtmalar» sahifasida yozilgan buyurtmalar qancha summaga ekanini koʻrsatadi (ularning summasi taxminiy: joriy narxlarda). Markazda umumiy summa, yozuvlarda esa buyurtmalar soni va har bir qismning ulushi. Yozilgan buyurtmalar boʻlmasa, halqa chiqmaydi.'],
   ['В самом низу список «Продажи»: нажмите на строку, чтобы увидеть товары, телефон и адрес. Отменённая продажа или заказ помечены «Отменена».','Eng pastda «Sotuvlar» roʻyxati: tovarlar, telefon va manzilni koʻrish uchun qatorni bosing. Bekor qilingan sotuv yoki buyurtma «Bekor qilingan» deb belgilangan.'],
-  ['Доставщик видит только свои продажи. Продавец и владелец вверху переключают «Мои / Все доставщики»; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца полный разбор (оборот по дням, откуда продажи, по доставщикам) в «Доставка → Итоги».','Yetkazuvchi faqat oʻz sotuvlarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida toʻliq tahlil (kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha) «Yetkazish → Natijalar» boʻlimida.'],
+  ['Доставщик видит только свои продажи. Продавец и владелец вверху переключают «Мои / Все доставщики»; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца полный разбор (оборот по дням, откуда продажи, по доставщикам) в «Деньги → Отчёты → Доставка».','Yetkazuvchi faqat oʻz sotuvlarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida toʻliq tahlil (kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha) «Pul → Hisobotlar → Yetkazish» boʻlimida.'],
   ['Если данных за весь период нет, вверху видна строка «Данные ведутся с …»: раньше этой даты приложение их не хранило.','Butun davr uchun maʼlumot boʻlmasa, tepada «Maʼlumotlar … dan yuritiladi» qatori koʻrinadi: bu sanadan oldin ilova ularni saqlamagan.']]},
  {h:['Продажа на месте','Joyida sotuv'],li:[
   ['Это для тех, кто и возит заказы, и сам ходит по точкам (вы доставщик и агент). На вкладке «Продажа» вверху кнопка «＋ Продажа на месте». Каталог берётся у той компании, где вы доставщик; если компаний несколько, меняйте её кнопкой «Сменить».','Bu ham buyurtma yetkazadigan, ham nuqtalarni oʻzi aylanadiganlar uchun (siz yetkazuvchi ham, agent ham). «Sotuv» sahifasining tepasida «＋ Joyida sotuv» tugmasi bor. Katalog siz yetkazuvchi boʻlgan kompaniyadan olinadi; kompaniya bir nechta boʻlsa, uni «Almashtirish» tugmasi bilan almashtiring.'],
