@@ -7321,7 +7321,7 @@ await t('«Товары»: открыть и закрыть категорию, 
   assert.equal(over(mkS('c1'), { menu: true })(), 'menu', 'открытое меню закрывается раньше категории');
   assert.ok(/function navSync\(\)\{\s*if\(S\.navBusy\|\|S\.navNo\)return;[^\n]*\n\s*navWatch\(\);\s*navSettle\(\);[\s\S]*navOver\(\)\|\|S\.nav\.length/.test(html), 'стрелка Telegram следит за navOver');
   // вход на вкладку «Товары» всегда с начала списка
-  assert.ok(/function sellerOpen\(tab\)\{\s*S\.sellerTab=tab;[^\n]*S\.pcat='';/.test(html), 'нажали «Товары» в меню: открыт список категорий');
+  assert.ok(/function sellerOpen\(tab(?:,fromBar)?\)\{\s*S\.sellerTab=tab;[^\n]*S\.pcat='';/.test(html), 'нажали «Товары» в меню: открыт список категорий');
   assert.equal(html.split('\n').filter(l => /go\('seller'/.test(l) && !/^\s*\/\//.test(l)).length, 1, 'на панель продавца заходят только через sellerOpen (один вызов go, и он внутри)');
   // перенос товара в другую категорию в открытой категории: уходит из списка, говорим куда
   const chg = part("else if(t.dataset.pid!==undefined){", "\n  else if(t.dataset.cid!==undefined)");
@@ -9047,7 +9047,7 @@ await t('переключатель компаний: после смены ко
   w = lab('seller', 'a'); assert.equal(await w.enter('bad', 'orders'), false); assert.deepEqual(w.calls, [['render']]);
   // и sellerOpen по-прежнему рисует панель через go, когда экран другой, а на самом экране только подкрашивает вкладки
   const so = html.slice(html.indexOf('function sellerOpen('), html.indexOf('function paintSeller('));
-  assert.ok(/if\(S\.view!=='seller'\)go\('seller'\);\s*else\{paintTabs\(\);paintSeller\(\)/.test(so), 'sellerOpen: другой экран — go, тот же — только вкладки');
+  assert.ok(/if\(S\.view!=='seller'\)\{go\('seller'\);if\(fromBar\)barFocus\(\)\}\s*else\{paintTabs\(\);paintSeller\(\)/.test(so), 'sellerOpen: другой экран — go, тот же — только вкладки');
 });
 
 await t('вкладки на экране: «Входящие», группы владельца и разделы компании; переключатель компаний; куда ведут нажатия', () => {
@@ -11886,8 +11886,8 @@ await t('заказы продавца: фильтр по умолчанию «�
   const mk = () => {
     const S = { sellerTab: 'orders', filter: 'done', sc: 1, spanel: 'x', op: 'st', pay: null, cp: null, pcat: '', view: 'seller', dbt: { open: 1 }, dv: {}, tr: {}, jrOpen: false };
     const calls = [], stub = n => () => calls.push(n);
-    const f = new Function('S', 'go', 'paintTabs', 'paintSeller', 'loadStock', 'loadJournal', 'loadReport', 'loadDebts', 'loadCouriers', 'loadTrash', 'loadSellerCalls', 'loadCrStats', 'window',
-      src + '\nreturn sellerOpen;')(S, stub('go'), stub('tabs'), stub('paint'), stub('stock'), stub('journal'), stub('report'), stub('debts'), stub('couriers'), stub('trash'), stub('calls'), stub('dstat'), { scrollTo() {} });
+    const f = new Function('S', 'go', 'paintTabs', 'paintSeller', 'loadStock', 'loadJournal', 'loadReport', 'loadDebts', 'loadCouriers', 'loadTrash', 'loadSellerCalls', 'loadCrStats', 'window', 'barFocus',
+      src + '\nreturn sellerOpen;')(S, stub('go'), stub('tabs'), stub('paint'), stub('stock'), stub('journal'), stub('report'), stub('debts'), stub('couriers'), stub('trash'), stub('calls'), stub('dstat'), { scrollTo() {} }, stub('focus'));
     return { S, f, calls };
   };
   let m = mk(); m.f('orders');
@@ -16922,7 +16922,7 @@ await t('«Отчёты» продавца в двух видах («Прода�
   assert.equal(body.innerHTML, 'ROWS', 'вне экрана продавца не рисуется');
   // загрузка отчёта: при открытии «Остатков» и после прихода или исправления
   const src = html.slice(html.indexOf('function sellerOpen('), html.indexOf('function paintSeller('));
-  const loads = tab => { const calls = [], st = n => () => calls.push(n); new Function('S', 'go', 'paintTabs', 'paintSeller', 'loadStock', 'loadJournal', 'loadReport', 'loadDebts', 'loadCouriers', 'loadTrash', 'loadSellerCalls', 'loadCrStats', 'window', src + '\nreturn sellerOpen;')({ view: 'seller', dbt: {}, dv: {}, tr: {}, jrOpen: false }, st('go'), st('tabs'), st('paint'), st('stock'), st('journal'), st('report'), st('debts'), st('couriers'), st('trash'), st('calls'), st('dstat'), { scrollTo() {} })(tab); return calls.filter(x => !['tabs', 'paint'].includes(x)).join(); };
+  const loads = tab => { const calls = [], st = n => () => calls.push(n); new Function('S', 'go', 'paintTabs', 'paintSeller', 'loadStock', 'loadJournal', 'loadReport', 'loadDebts', 'loadCouriers', 'loadTrash', 'loadSellerCalls', 'loadCrStats', 'window', 'barFocus', src + '\nreturn sellerOpen;')({ view: 'seller', dbt: {}, dv: {}, tr: {}, jrOpen: false }, st('go'), st('tabs'), st('paint'), st('stock'), st('journal'), st('report'), st('debts'), st('couriers'), st('trash'), st('calls'), st('dstat'), { scrollTo() {} }, st('focus'))(tab); return calls.filter(x => !['tabs', 'paint'].includes(x)).join(); };
   assert.equal(loads('stock'), 'stock,report', 'открыли «Остатки»: товары и отчёт для карточки закупок');
   assert.equal(loads('reports'), 'report'); assert.equal(loads('dstat'), 'dstat', '«Итоги»: свои данные');
   const sd = cut('async function stockDo(', '\nfunction ruPl');
@@ -16930,6 +16930,37 @@ await t('«Отчёты» продавца в двух видах («Прода�
   // тексты
   assert.ok(!html.includes('Срочного нет') && !html.includes('включается на вкладке «Остатки»') && html.includes('Nimani sotib olish: shoshilinch narsa yoʻq.'), 'прежнего пустого блока с отсылкой в «Остатки» нет: он теперь внутри «Остатков»');
   assert.ok(html.includes('в «Деньги → Отчёты → Доставка».') && html.includes('«Pul → Hisobotlar → Yetkazish» boʻlimida.') && !html.includes('Доставка → Итоги') && !html.includes('Yetkazish → Natijalar'), '«О нас»: где продавец видит итоги доставки');
+});
+
+await t('нажатие на раздел продавца: экран плавно едет к открытой строке (под шапкой), а не прыгает наверх', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i > 0, 'есть ' + a); const j = html.indexOf(b, i + a.length); assert.ok(j > i, 'есть конец ' + b); return html.slice(i, j); };
+  // сама прокрутка: строка у верха под шапкой с зазором 8, не выше начала страницы, без анимации при «меньше движения»
+  const bf = cut('function barFocus(){', '\nfunction renderNav(');
+  const mk = (o) => { const calls = []; const doc = { querySelector: q => q === '#tbar .sgr > .sgb[aria-pressed="true"]' ? (o.el === null ? null : { getBoundingClientRect: () => ({ top: o.elTop }) }) : q === '.top' ? (o.noTop ? null : { getBoundingClientRect: () => ({ bottom: 56 }) }) : null };
+    const win = { scrollY: o.y || 0, scrollTo: a => calls.push(a), matchMedia: q => ({ matches: !!o.reduce }) };
+    new Function('document', 'window', 'matchMedia', bf + '\nbarFocus();')(doc, win, win.matchMedia); return calls; };
+  assert.deepEqual(mk({ elTop: 500, y: 300 }), [{ top: 736, behavior: 'smooth' }], 'строка на 500 при прокрутке 300 и шапке 56: едем к 736 (с зазором 8)');
+  assert.deepEqual(mk({ elTop: -400, y: 300 }), [{ top: 0, behavior: 'smooth' }], 'выше начала страницы не едем');
+  assert.deepEqual(mk({ elTop: 500, y: 300, reduce: true }), [{ top: 736, behavior: 'auto' }], 'при «меньше движения» без анимации');
+  assert.deepEqual(mk({ elTop: 120, y: 0, noTop: true }), [{ top: 112, behavior: 'smooth' }], 'без шапки отсчёт от края экрана');
+  assert.deepEqual(mk({ el: null }), [], 'нет открытой строки: экран не трогаем');
+  assert.ok(bf.includes('#tbar .sgr > .sgb[aria-pressed="true"]') && !/alert|confirm/.test(bf), 'берётся открытая строка столбика');
+  // sellerOpen: с кнопки — едем к строке, иначе (вход в компанию, из меню) — наверх, как раньше
+  const src = html.slice(html.indexOf('function sellerOpen('), html.indexOf('function paintSeller('));
+  const run = (view, fromBar) => { const calls = [], st = n => () => calls.push(n), sc = []; new Function('S', 'go', 'paintTabs', 'paintSeller', 'loadStock', 'loadJournal', 'loadReport', 'loadDebts', 'loadCouriers', 'loadTrash', 'loadSellerCalls', 'loadCrStats', 'window', 'barFocus', src + '\nreturn sellerOpen;')({ view, dbt: {}, dv: {}, tr: {}, jrOpen: false }, st('go'), st('tabs'), st('paint'), st('stock'), st('journal'), st('report'), st('debts'), st('couriers'), st('trash'), st('calls'), st('dstat'), { scrollTo: (...a) => sc.push(a.join()) }, st('focus'))('prod', fromBar); return calls.filter(x => ['go', 'focus'].includes(x)).join() + '|' + sc.join(); };
+  assert.equal(run('seller', true), 'focus|', 'с кнопки: плавно к строке, без прыжка наверх');
+  assert.equal(run('seller', false), '|0,0', 'без кнопки (вход в компанию, из меню): наверх, как раньше');
+  assert.equal(run('seller', undefined), '|0,0');
+  assert.equal(run('comm', true), 'go,focus|', 'с экрана комиссии: открыли компанию, затем к строке');
+  assert.equal(run('comm', false), 'go|', 'открытие из меню на экране комиссии: go сам ставит наверх');
+  // обработчики: «stab» едет к строке, если нажали в полоске или в экране; «nav» — если нажали в полоске
+  assert.ok(html.includes("else if(a==='stab'){sellerOpen(t.dataset.t,!!(t.closest&&t.closest('#tbar,#sbody')));menuSet(false)}"), '«stab»: из полоски и экрана — с прокруткой, из меню — без');
+  assert.ok(html.includes("      go(nv);\n      if(t.closest&&t.closest('#tbar'))barFocus();\n    }"), '«nav» из полоски («Комиссия»): тоже едем к строке');
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rd.split('## Для разработчика')[0].includes('После нажатия на раздел или подраздел экран плавно прокручивается: открытая строка встаёт у верха экрана под шапкой') && rd.includes('`barFocus()`') && rd.includes('`sellerOpen(tab, fromBar)`'), 'README: описано, как едет экран');
+  // остальные нажатия не трогаем
+  assert.equal((html.match(/(?<!function )barFocus\(\)/g) || []).length, 3, 'вызывается только в трёх местах: два в sellerOpen и один в «nav»');
 });
 
 /* ---------- итог ---------- */
