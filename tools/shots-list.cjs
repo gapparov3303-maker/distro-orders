@@ -27,6 +27,11 @@ const CR_STATS = (() => {
     more: true, found: 14
   };
 })();
+// заказы, записанные доставщиком заранее (вкладка «Заказы» и кольцо «Продажи и заказы» в «Деньгах»)
+const CR_CALLS = { '/api/courier/calls': () => ({ today: dayStr(0), max: 200, calls: [
+  { id: 'c1', nm: 'SUXROB QASSOB', ph: '+998901112233', ad: 'ул. Бахор, 5', d: dayStr(1), at: created(9, 10), lines: [{ id: 'p5', q: 12 }, { id: 'p1', q: 2 }] },
+  { id: 'c2', nm: 'BEK Market', ph: '+998902223344', ad: 'ул. Галаба, 12', d: dayStr(1), at: created(9, 40), lines: [{ id: 'p1', q: 2 }] },
+  { id: 'c3', nm: 'DUNYO market', ph: '+998903334455', ad: 'ул. Навои, 40', d: dayStr(2), at: created(10, 5), lines: [{ id: 'p2', q: 3 }] }] }) };
 const CR_MONEY = { '/api/courier/cash': () => COURIER_CASH, '/api/courier/debts': () => ({ debtors: DEBTORS, total: 4580000, overdue: 2750000, n: 3, late: 2, fl: 0 }), '/api/courier/stats': () => ({ stats: CR_STATS }) };
 const baseApi = role => (req, u) => {
   const q = (u.searchParams.get('q') || '').toLowerCase(), qd = q.replace(/\D/g, '');
@@ -91,11 +96,12 @@ const SHOTS = [
 
   // доставщик
   { name: 'cr-today', role: 'courier', url: U + 'courier', data: CR_ORD },
-  { name: 'cr-money', role: 'courier', url: U + 'courier', data: Object.assign({}, CR_MONEY, CR_ORD), prep: async (page) => {
-    await page.evaluate(() => courierOpen('cash')); await wait(page, 900);
+  { name: 'cr-money', role: 'courier', url: U + 'courier', data: Object.assign({}, CR_MONEY, CR_ORD, CR_CALLS), prep: async (page) => {
+    await page.evaluate(() => courierOpen('money')); await wait(page, 1000);
   } },
-  { name: 'cr-stats', role: 'courier', url: U + 'courier', data: Object.assign({}, CR_MONEY, CR_ORD), prep: async (page) => {
-    await page.evaluate(() => courierOpen('turn')); await wait(page, 900);
+  { name: 'cr-stats', role: 'courier', url: U + 'courier', data: Object.assign({}, CR_MONEY, CR_ORD, CR_CALLS), prep: async (page) => {
+    await page.evaluate(() => courierOpen('money')); await wait(page, 1000);
+    await page.locator('.crsec').nth(1).evaluate(e => window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 70)); await wait(page, 300);
   } },
 
   // агент

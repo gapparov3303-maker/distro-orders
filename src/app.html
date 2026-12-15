@@ -164,8 +164,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crseg{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:4px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:14px;padding:4px;margin:0 0 12px}
 .crseg button{appearance:none;border:0;background:none;height:42px;border-radius:10px;font:600 13px var(--f-body);color:var(--ink-2);cursor:pointer;padding:0 2px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
 .crseg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1.5px var(--accent) inset}
-.crseg i,.crsw i{min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 11px/16px var(--f-body);text-align:center;font-style:normal;padding:0 4px}
-.crseg i.w,.crsw i.w{background:var(--bad);color:#fff}
+.crseg i,.crsw i,.crn1 i{min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 11px/16px var(--f-body);text-align:center;font-style:normal;padding:0 4px}
+.crseg i.w,.crsw i.w,.crn1 i.w{background:var(--bad);color:#fff}
 .btn.crbig{display:flex;width:100%;height:52px;font-size:16px;margin:0 0 10px;justify-content:center}
 .crsum{font-size:13px;color:var(--ink-2);margin:0 0 10px}
 .crsum b{color:var(--ink)}
@@ -189,14 +189,15 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crdn .ordlist{padding-bottom:10px}
 .crx{padding:0 0 10px;font-size:13px}
 .crx .pmute{margin-top:4px}
-.crtop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;border-color:var(--accent)}
-.crtop>div{min-width:0}
-.crtop>div:first-child{grid-column:1/-1;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line)}
-.crtop small{display:block;color:var(--ink-2);font-size:11px;line-height:1.3}
-.crtop>div>small:first-child{font-size:12px}
-.crtop b{display:block;font:800 clamp(13px,4.2vw,16px) var(--f-display);margin:2px 0;white-space:nowrap}
-.crtop>div:first-child b{font-size:clamp(17px,6vw,22px)}
-.crtop b.bad{color:var(--bad)}
+.crsec{font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2);margin:10px 2px 8px}
+.crnow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;border-color:var(--accent)}
+.crn{appearance:none;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;min-width:0;padding:0;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+.crn+.crn{border-left:1px solid var(--line);padding-left:12px}
+.crn1{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2)}
+.crn1 em{margin-left:auto;font-style:normal;font-weight:800;color:var(--tx)}
+.crn b{display:block;font:800 clamp(17px,6vw,22px) var(--f-display);margin:2px 0;white-space:nowrap}
+.crn b.bad{color:var(--bad)}
+.crn small{display:block;color:var(--ink-2);font-size:11px;line-height:1.3}
 .crsw{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:12px;padding:3px;margin-bottom:10px}
 .crsw button{appearance:none;border:0;background:none;min-height:36px;border-radius:9px;font:600 13px var(--f-body);color:var(--ink-2);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 6px}
 .crsw button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1.5px var(--accent) inset}
@@ -593,6 +594,7 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .csdn b{font:700 17px/1.1 var(--f-display);display:block;white-space:nowrap}
 .csdn small{display:block;font-size:12px;color:var(--ink-2);margin-top:4px}
 .csl span small{display:inline;font-size:12.5px;font-weight:500;color:var(--ink-2);white-space:nowrap}
+.csl span small.cssub{display:block;margin-top:2px;font-size:12px;white-space:normal}
 .csl{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
 .csl i{width:14px;height:14px;border-radius:50%;flex:none}
 .csl span{flex:1;min-width:0;font-weight:600}
@@ -1356,7 +1358,7 @@ const NAV_DID=['shop','seller','courier','profile','comm'];   // экраны, �
 const NAV_MAX=30;
 const navTg=()=>{try{return !!(S.tg&&S.tg.BackButton&&S.tg.isVersionAtLeast&&S.tg.isVersionAtLeast('6.1'))}catch(e){return false}};
 /* где есть стрелка Telegram, надпись «← …» на самом экране не нужна; в старом Telegram и в обычном браузере она остаётся */
-const bkLink=(act,txt)=>navTg()?'':'<button type="button" class="btn ghost sm backlink" data-act="'+act+'">← '+txt+'</button>';
+const bkLink=(act,txt,v)=>navTg()?'':'<button type="button" class="btn ghost sm backlink" data-act="'+act+'"'+(v?' data-v="'+v+'"':'')+'>← '+txt+'</button>';
 const backHTML=()=>canList()?bkLink('shops',L('Все продавцы','Barcha sotuvchilar')):'';
 /* ключ «окна» внутри экрана: вкладка и то, что открыто в ней поверх списка */
 const navSubKey=e=>e.v==='seller'?(e.tab||'')+(e.dbt?'|d'+e.dbt:'')+(e.dv?'|c'+e.dv+':'+(e.dvm||''):'')+(e.pcat?'|p'+e.pcat:'')
@@ -3372,7 +3374,7 @@ function courierOpen(tab){
   S.cr.tab=tab;S.cr.pay=null;S.cr.dbt.open=null;S.cr.dbt.det=null;
   if(S.view!=='courier')go('courier');
   else{paintCrTabs();paintCourier();window.scrollTo(0,0)}
-  if(tab==='money'){loadCrDebts();loadCrCash();loadCrStats()}   // три числа сверху: оборот, наличные на руках, долги
+  if(tab==='money'){loadCrDebts();loadCrCash();loadCrStats();loadCrCalls()}   // «Сейчас»: наличные на руках и долги; «За период»: оборот и записанные заказы для кольца
   if(tab==='calls'){loadCfg();loadCrCalls()}
 }
 /* переключатель «Оборот / Касса / Должники» на вкладке «Деньги» */
@@ -3509,27 +3511,24 @@ function crRowHTML(r,cid){
   const ex=(r.k==='out'||r.k==='ox')?hdLines(r,!!cid)+hdActs(r,cid):'';
   return '<div class="lrow'+(gone?' void':'')+'"><div class="lt"><b>'+t+'</b><small>'+sub+'</small></div><div class="lsum'+(pos?' pos':'')+'">'+sum+'</div></div>'+(ex?'<div class="cfl">'+ex+'</div>':'');
 }
-/* три главных числа вверху «Денег»: оборот за выбранный период, наличные на руках, долги покупателей */
+/* «Сейчас» вверху «Денег»: наличные на руках и долги покупателей; период на них не влияет. Нажатие открывает «Кассу» и «Должников», красный значок — что требует внимания */
 function crTopHTML(){
-  const c=S.cr,d=c.dbt,s=S.cs,r=s.data&&s.dk===csBase()?s.data:null,all=csScope()==='all';
+  const c=S.cr,d=c.dbt,over=d.ok&&d.overdue>0,ask=(c.ask||0)+(c.late>0?1:0);
   const v=x=>{const t=num(x);return esc(t.length>9?cCompact(x):t)};
-  const per={1:L('сегодня','bugun'),7:L('за 7 дней','7 kun ichida'),30:L('за 30 дней','30 kun ichida'),365:L('за год','bir yil ichida')}[s.days];
-  const tile=(name,val,sub,bad)=>'<div><small>'+name+'</small><b'+(bad?' class="bad"':'')+'>'+val+'</b><small>'+sub+'</small></div>';
-  return '<div class="card crtop">'
-    +tile(L('Оборот','Aylanma'),r?v(r.tot.sum):'…',(all?L('все доставщики, ','barcha yetkazuvchilar, '):'')+per)
-    +tile(L('На руках','Qoʻlingizda'),v(c.cash),L('сдать продавцу','sotuvchiga topshirish'))
-    +tile(L('Вам должны','Sizga qarzdorlar'),d.ok?v(d.total):'…',d.ok&&d.overdue>0?L('просрочено '+num(d.overdue),'muddati oʻtgan: '+num(d.overdue)):L('просрочки нет','muddati oʻtgan yoʻq'),d.ok&&d.overdue>0)
+  const tile=(act,name,val,sub,badge,bad)=>'<button type="button" class="crn" data-act="crmt" data-v="'+act+'"><span class="crn1">'+name+(badge?'<i class="w">'+badge+'</i>':'')+'<em aria-hidden="true">›</em></span><b'+(bad?' class="bad"':'')+'>'+val+'</b><small>'+sub+'</small></button>';
+  return '<div class="crsec">'+L('Сейчас','Hozir')+'</div><div class="card crnow">'
+    +tile('cash',L('На руках','Qoʻlingizda'),v(c.cash),L('сдать продавцу','sotuvchiga topshirish'),ask)
+    +tile('debts',L('Вам должны','Sizga qarzdorlar'),d.ok?v(d.total):'…',over?L('просрочено '+num(d.overdue),'muddati oʻtgan: '+num(d.overdue)):L('просрочки нет','muddati oʻtgan yoʻq'),d.ok?d.late||0:0,over)
     +'</div>';
 }
-/* вкладка «Деньги»: три числа сверху и кнопки «Оборот / Касса / Должники»; карточка должника открывается на весь экран */
+/* вкладка «Деньги»: «Сейчас» и «За период»; «Касса» и «Должники» открываются нажатием на карточки сверху, назад ведёт кнопка «← Деньги»; карточка должника открывается на весь экран */
 function crMoneyHTML(){
   const c=S.cr,d=c.dbt,mt=c.mt;
   if(mt==='debts'&&d.open!==null)return debtsHTML();
-  const bad=(c.ask||0)+(c.late>0?1:0);
-  const sw=[['turn',L('Оборот','Aylanma')],['cash',L('Касса','Kassa')+(bad?'<i class="w">'+bad+'</i>':'')],['debts',L('Должники','Qarzdorlar')+(d.late?'<i class="w">'+d.late+'</i>':'')]];
-  return crTopHTML()
-    +'<div class="crsw">'+sw.map(x=>'<button type="button" data-act="crmt" data-v="'+x[0]+'" aria-pressed="'+(mt===x[0])+'">'+x[1]+'</button>').join('')+'</div>'
-    +(mt==='debts'?debtsHTML():mt==='cash'?crCashHTML():crStatsHTML());
+  const back=bkLink('crmt',L('Деньги','Pul'),'turn');   // в Telegram назад ведёт стрелка Telegram
+  if(mt==='debts')return back+debtsHTML();
+  if(mt==='cash')return back+crCashHTML();
+  return crTopHTML()+crTurnHTML();
 }
 function crCashHTML(){
   const c=S.cr;
@@ -4231,7 +4230,7 @@ function crCallsApply(d){
   c.calls=d.calls;c.today=d.today||c.today;c.callsOk=true;
   if(same)return;
   renderNav();
-  if(S.view==='courier'&&!S.ons.open){paintCrTabs();if(c.tab==='calls')paintCourier()}
+  if(S.view==='courier'&&!S.ons.open){paintCrTabs();if(c.tab==='calls'||(c.tab==='money'&&c.mt==='turn'))paintCourier()}
 }
 /* запись → корзина продажи: товары, которых нет или не хватает, пропускаются с пояснением; своя цена, которая теперь не подходит, сбрасывается */
 function crcFill(o,x){
@@ -4435,15 +4434,16 @@ function csRowHTML(x,all){
   return h+'</div>';
 }
 /* карточка оборота: оборот — это сумма выданных заказов за период. В «Деньгах» большая сумма уже стоит в верхней карточке (top), здесь только заказы, средний заказ, скидки и сравнение с прошлым периодом; на вкладке «Итоги доставки» у продавца сумма крупно в самой карточке */
-function csHeroHTML(r,t,pv,top){
-  const ttl={1:L('Сегодня: оборот','Bugun: aylanma'),7:L('За 7 дней: оборот','7 kun ichida: aylanma'),30:L('За 30 дней: оборот','30 kun ichida: aylanma'),365:L('За год: оборот','Bir yil ichida: aylanma')}[r.days];
+const csTtl=d=>({1:L('Сегодня: оборот','Bugun: aylanma'),7:L('За 7 дней: оборот','7 kun ichida: aylanma'),30:L('За 30 дней: оборот','30 kun ichida: aylanma'),365:L('За год: оборот','Bir yil ichida: aylanma')})[d];
+function csHeroHTML(r,t,pv){
+  const ttl=csTtl(r.days);
   const none={1:L('Вчера оборота не было','Kecha aylanma boʻlmagan'),7:L('Неделей раньше оборота не было','Oldingi haftada aylanma boʻlmagan'),30:L('Месяцем раньше оборота не было','Oldingi oyda aylanma boʻlmagan'),365:L('Годом раньше оборота не было','Oldingi yilda aylanma boʻlmagan')}[r.days];
   let cmp='';
   if(r.prev){
     if(pv.sum>0){const p=Math.round((t.sum-pv.sum)/pv.sum*100),cls=p>0?'up':p<0?'down':'flat';cmp='<div class="csh5 '+cls+'">'+(p>0?'▲':p<0?'▼':'•')+' '+(p>0?'+':'')+p+'% '+L('к прошлому периоду','oldingi davrga nisbatan')+'</div>'}
     else if(t.n>0)cmp='<div class="csh5 flat">'+none+'</div>';
   }
-  return '<div class="card'+(top?'':' cshero')+'">'+(top?'':'<div class="csh1">'+ttl+'</div><div class="csh2">'+esc(money(t.sum))+'</div>')
+  return '<div class="card cshero"><div class="csh1">'+ttl+'</div><div class="csh2">'+esc(money(t.sum))+'</div>'
     +'<div class="csh3">'+(t.n?L('Выдано: ','Topshirilgan: ')+ordTxt(t.n)+' · '+L('в среднем ','oʻrtacha ')+esc(money(t.avg)):L('Выданных заказов пока нет','Topshirilgan buyurtmalar hali yoʻq'))+'</div>'
     +(t.disc>0?'<div class="csh4">'+L('Скидки покупателям: ','Xaridorlarga chegirmalar: ')+esc(money(t.disc))+'</div>':'')+cmp+'</div>';
 }
@@ -4455,12 +4455,10 @@ function csOpenHTML(t,op){
     +rows.map(x=>'<div class="csl"><i style="background:'+x[3]+'"></i><span>'+x[0]+'</span><em>'+(LANG==='uz'?x[1]+' ta':ordTxt(x[1]))+'</em><b>'+esc(money(x[2]))+'</b></div>').join('')
     +'<p class="rnote">'+L('Новые и в работе — сколько их сейчас: они войдут в оборот, когда их выдадут. Отменены — за выбранный период, в оборот не входят.','Yangi va ishlanayotganlar hozirgi holat: ular topshirilganda aylanmaga kiradi. Bekor qilinganlar tanlangan davr uchun, aylanmaga kirmaydi.')+'</p></div>';
 }
-/* кольцо «Как заплатили»: из чего состоит оборот */
-function csPayHTML(r){
-  const seg=[['cash','#14C58A'],['card','#2D8CFF'],['bank','#8E5CF6'],['credit','#FF4B4B']].map(x=>[payShort(x[0]),(r.pm[x[0]]||{}).sum||0,x[1]]).filter(x=>x[1]>0);
+/* кольцо из дуг: seg — строки [название, сумма, цвет, подпись под названием, текст суммы]; подпись и текст суммы необязательны. Тонкое, у каждой доли закруглённые концы и просвет до соседних. Совсем малая доля всё равно рисуется короткой дугой (иначе её не видно и она налезает на соседние), лишнее вычитается из крупных долей; точные проценты в списке */
+function csRingHTML(title,seg){
   const tot=seg.reduce((a,x)=>a+x[1],0);
   if(!tot)return '';
-  /* кольцо из дуг (SVG): тонкое, у каждой доли закруглённые концы и просвет до соседних. Совсем малая доля всё равно рисуется короткой дугой (иначе её не видно и она налезает на соседние), лишнее вычитается из крупных долей; точные проценты в списке */
   const R=40,SW=9,GAP=3,MIN=GAP+SW+2,C=2*Math.PI*R,f=v=>v.toFixed(2);
   const lens=seg.map(x=>x[1]/tot*C);
   let d=lens.map(v=>Math.max(v,MIN));
@@ -4475,24 +4473,60 @@ function csPayHTML(r){
     return h;
   }).join('');
   const pc=v=>{const n=Math.round(v/tot*100);return n<1?'&lt;1%':Math.min(n,seg.length>1?99:100)+'%'};
-  return '<div class="card"><h3>'+L('Как заплатили','Qanday toʻlandi')+'</h3>'
+  return '<div class="card"><h3>'+title+'</h3>'
     +'<div class="csd"><div class="csdn" aria-hidden="true"><svg viewBox="0 0 100 100" focusable="false"><circle class="tr" cx="50" cy="50" r="'+R+'" fill="none" stroke-width="'+SW+'"/>'+arcs+'</svg><div><b>'+esc(cCompact(tot))+'</b><small>'+L('сум','soʻm')+'</small></div></div></div>'
-    +seg.map(x=>'<div class="csl"><i style="background:'+x[2]+'"></i><span>'+esc(x[0])+' <small>'+pc(x[1])+'</small></span><b>'+esc(money(x[1]))+'</b></div>').join('')+'</div>';
+    +seg.map(x=>'<div class="csl"><i style="background:'+x[2]+'"></i><span>'+esc(x[0])+' <small>'+pc(x[1])+'</small>'+(x[3]?'<small class="cssub">'+esc(x[3])+'</small>':'')+'</span><b>'+esc(x[4]||money(x[1]))+'</b></div>').join('')+'</div>';
+}
+/* «Как заплатили»: из чего состоит оборот (у продавца в «Итогах доставки») */
+function csPayHTML(r){
+  return csRingHTML(L('Как заплатили','Qanday toʻlandi'),[['cash','#14C58A'],['card','#2D8CFF'],['bank','#8E5CF6'],['credit','#FF4B4B']].map(x=>[payShort(x[0]),(r.pm[x[0]]||{}).sum||0,x[1]]).filter(x=>x[1]>0));
 }
 /* вкладка «Оборот» (в «Деньгах» у доставщика) и «Итоги доставки» у продавца */
+/* кнопки периода и, пока данные не пришли, сообщение вместо итогов (общие у доставщика и продавца) */
+const csChipsHTML=()=>'<div class="filters">'+CS_DAYS.map(d=>'<button type="button" class="chip" data-act="csdays" data-v="'+d+'" aria-pressed="'+(S.cs.days===d)+'">'+csRange(d)+'</button>').join('')+'</div>';
+function csWaitHTML(){
+  const s=S.cs;
+  if(s.data&&s.dk===csBase())return '';
+  if(s.err)return '<div class="empty"><b>'+L('Не удалось загрузить оборот','Aylanmani yuklab boʻlmadi')+'</b>'+L('Проверьте соединение.','Ulanishni tekshiring.')+'<div style="margin-top:10px"><button type="button" class="btn sm" data-act="csretry">'+L('Повторить','Qayta urinish')+'</button></div></div>';
+  return loadingHTML();
+}
+const csSinceHTML=r=>r.since>r.from?'<p class="rnote" style="margin:0 0 8px">'+L('Данные ведутся с '+fDay(r.since)+', раньше данных нет.','Maʼlumotlar '+fDay(r.since)+' dan yuritiladi, undan oldin maʼlumot yoʻq.')+'</p>':'';
+/* список заказов за период с кнопками «Итоги в Excel» и «Показать ещё» */
+function csListHTML(r,all,head){
+  let h='<h3 class="dsub">'+head+r.found+'</h3>';
+  if(S.admin&&S.did)h+='<div class="xtools">'+xbtn('dlv')+'</div>';
+  h+='<div class="crlist" style="margin-bottom:10px">'+r.list.map(x=>csRowHTML(x,all)).join('')+'</div>';
+  if(r.more)h+='<button type="button" class="btn ghost sm" style="margin:-2px 0 10px" data-act="csmore">'+L('Показать ещё','Yana koʻrsatish')+'</button>';
+  return h;
+}
+/* «За период» в «Деньгах» у доставщика: кнопки периода, оборот, кольцо «Продажи и заказы» (записанные заранее, только в «Моих») и список проданного */
+function crTurnHTML(){
+  const s=S.cs,r=s.data,all=csScope()==='all';
+  let h='<div class="crsec">'+L('За период','Davr uchun')+'</div>';
+  if(S.admin&&S.did)h+='<div class="crsw">'+[['mine',L('Мои','Meniki')],['all',L('Все доставщики','Barcha yetkazuvchilar')]].map(x=>'<button type="button" data-act="cssc" data-v="'+x[0]+'" aria-pressed="'+(csScope()===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
+  h+=csChipsHTML();
+  const w=csWaitHTML();
+  if(w)return h+w;
+  h+=csSinceHTML(r);
+  if(!r.found)return h+'<div class="empty"><b>'+L('За этот период оборота нет','Bu davrda aylanma yoʻq')+'</b>'+L('Заказ попадает в оборот, когда его выдали покупателю.','Buyurtma xaridorga topshirilganda aylanmaga kiradi.')+'</div>';
+  const t=r.tot;
+  h+='<div class="card cshero"><div class="csh1">'+csTtl(r.days)+(all?' · '+L('все доставщики','barcha yetkazuvchilar'):'')+'</div><div class="csh2">'+esc(money(t.sum))+'</div><div class="csh3">'+ordTxt(t.n)+'</div></div>';
+  const c=S.cr,bk=!all&&c.callsOk?crcStats(c.calls):null;
+  if(bk&&bk.sum>0&&t.sum>0)h+=csRingHTML(L('Продажи и заказы','Sotuvlar va buyurtmalar'),[
+    [L('Продажи','Sotuvlar'),t.sum,'#14C58A',ordTxt(t.n)+' · '+L('выдано','topshirilgan')],
+    [L('Заказы','Buyurtmalar'),bk.sum,'#2D8CFF',ordTxt(bk.n)+' · '+L('записано заранее','oldindan yozilgan'),'≈ '+money(bk.sum)]]);
+  return h+csListHTML(r,all,L('Продажи · ','Sotuvlar · '));
+}
+/* итоги доставки у продавца: оборот, ещё не в обороте, как заплатили, график, откуда продажи, по доставщикам, список */
 function crStatsHTML(){
-  const s=S.cs,r=s.data,all=csScope()==='all',top=S.view==='courier';
-  let h='';
-  if(S.view==='courier'&&S.admin&&S.did)h+='<div class="crsw">'+[['mine',L('Мои','Meniki')],['all',L('Все доставщики','Barcha yetkazuvchilar')]].map(x=>'<button type="button" data-act="cssc" data-v="'+x[0]+'" aria-pressed="'+(csScope()===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
-  h+='<div class="filters">'+CS_DAYS.map(d=>'<button type="button" class="chip" data-act="csdays" data-v="'+d+'" aria-pressed="'+(s.days===d)+'">'+csRange(d)+'</button>').join('')+'</div>';
-  if(!r||s.dk!==csBase()){
-    if(s.err)return h+'<div class="empty"><b>'+L('Не удалось загрузить оборот','Aylanmani yuklab boʻlmadi')+'</b>'+L('Проверьте соединение.','Ulanishni tekshiring.')+'<div style="margin-top:10px"><button type="button" class="btn sm" data-act="csretry">'+L('Повторить','Qayta urinish')+'</button></div></div>';
-    return h+loadingHTML();
-  }
-  if(r.since>r.from)h+='<p class="rnote" style="margin:0 0 8px">'+L('Данные ведутся с '+fDay(r.since)+', раньше данных нет.','Maʼlumotlar '+fDay(r.since)+' dan yuritiladi, undan oldin maʼlumot yoʻq.')+'</p>';
+  const s=S.cs,r=s.data,all=csScope()==='all';
+  let h=csChipsHTML();
+  const w=csWaitHTML();
+  if(w)return h+w;
+  h+=csSinceHTML(r);
   const t=r.tot,pv=r.prev||{n:0,sum:0},op=r.op||{nw:{n:0,sum:0},wk:{n:0,sum:0}};
   if(!r.found&&!op.nw.n&&!op.wk.n)return h+'<div class="empty"><b>'+L('За этот период оборота нет','Bu davrda aylanma yoʻq')+'</b>'+L('Заказ попадает в оборот, когда его выдали покупателю.','Buyurtma xaridorga topshirilganda aylanmaga kiradi.')+'</div>';
-  h+=csHeroHTML(r,t,pv,top)+csOpenHTML(t,op);
+  h+=csHeroHTML(r,t,pv)+csOpenHTML(t,op);
   if(t.n)h+=csPayHTML(r);
   // график нужен, когда выдачи были минимум в двух разных днях (месяцах); с одним столбцом он ничего не говорит
   if(t.n&&r.days>1&&repBuckets(r).filter(b=>b.sum>0).length>=2)h+='<div class="card"><h3>'+(r.days<=30?L('Оборот по дням','Kunlar boʻyicha aylanma'):L('Оборот по месяцам','Oylar boʻyicha aylanma'))+'</h3>'+csChartHTML(r)+'</div>';
@@ -4501,11 +4535,7 @@ function crStatsHTML(){
     h+='<div class="card"><h3>'+L('Откуда продажи','Sotuvlar qayerdan')+'</h3>'+rankHTML(rows([{t:L('Заказы с доставкой','Yetkazib berish buyurtmalari'),s:ordTxt(r.ch.o.n),v:r.ch.o.sum},{t:L('Продажа на месте','Joyida sotuv'),s:ordTxt(r.ch.f.n),v:r.ch.f.sum}]))+'</div>';
     if(all&&r.cr.length)h+='<div class="card"><h3>'+L('По доставщикам','Yetkazuvchilar boʻyicha')+'</h3>'+rankHTML(r.cr.map(c=>({t:c.name||L('Без доставщика','Yetkazuvchisiz'),s:ordTxt(c.n),v:c.sum})))+'</div>';
   }
-  h+='<h3 class="dsub">'+L('Заказы · ','Buyurtmalar · ')+r.found+'</h3>';
-  if(S.admin&&S.did)h+='<div class="xtools">'+xbtn('dlv')+'</div>';
-  h+='<div class="crlist" style="margin-bottom:10px">'+r.list.map(x=>csRowHTML(x,all)).join('')+'</div>';
-  if(r.more)h+='<button type="button" class="btn ghost sm" style="margin:-2px 0 10px" data-act="csmore">'+L('Показать ещё','Yana koʻrsatish')+'</button>';
-  return h;
+  return h+csListHTML(r,all,L('Заказы · ','Buyurtmalar · '));
 }
 
 /* ---------- продавец: доставщики ---------- */
@@ -6957,20 +6987,20 @@ const ABOUT_ROLES=[
   ['Когда привезли, нажмите «Доставлен покупателю» и выберите оплату: наличные, карта, перечисление или в долг (если продавец это разрешил). Часть суммы можно взять сразу, остальное записать в долг.','Yetkazganingizda «Xaridorga yetkazildi»ni bosing va toʻlovni tanlang: naqd, karta, pul oʻtkazish yoki qarzga (sotuvchi ruxsat bergan boʻlsa). Summaning bir qismini darhol olib, qolganini qarzga yozish mumkin.'],
   ['Выданные заказы лежат в «Сделано сегодня» короткими строками: номер, время, покупатель, сумма и как оплатили. Нажмите на строку, чтобы открыть заказ целиком. Ниже ссылка «Оборот за день, неделю, месяц» ведёт в «Деньги».','«Bugun bajarilgan»da topshirilgan buyurtmalar qisqa qatorlarda: raqami, vaqti, xaridor, summa va qanday toʻlangani. Buyurtmani toʻliq ochish uchun qatorni bosing. Pastdagi «Kun, hafta, oy boʻyicha aylanma» havolasi «Pul» boʻlimiga olib boradi.'],
   ['Если что-то мешает работать (лимит наличных, просроченная сдача, сдача ждёт вашего ответа), наверху появляется одна рамка с кнопкой «Открыть «Деньги»».','Ishga xalaqit beradigan narsa boʻlsa (naqd limiti, kechikkan topshirish, topshirish javobingizni kutmoqda), tepada «Pul» boʻlimini ochish tugmali bitta ramka paydo boʻladi.']]},
- {img:'cr-money',h:['Деньги','Pul'],cap:['Оборот, касса и должники','Aylanma, kassa va qarzdorlar'],li:[
-  ['Вверху всегда три числа: оборот за выбранный период, сколько наличных у вас «на руках» и сколько вам должны покупатели (красным показана просрочка). Под ними три кнопки: «Оборот», «Касса» и «Должники».','Tepada doim uchta raqam: tanlangan davr aylanmasi, «qoʻlingizda» qancha naqd pul borligi va xaridorlar sizga qancha qarzdorligi (muddati oʻtgani qizil rangda). Ularning ostida uchta tugma: «Aylanma», «Kassa» va «Qarzdorlar».'],
-  ['Наличные, принятые при доставке и при оплате долгов, копятся у вас «на руках». Карта и перечисление в кассу не попадают: их проверяет продавец. В «Кассе» журнал: что принято и что сдано продавцу, и строка с лимитом и сроком сдачи.','Yetkazishda va qarz toʻlovlarida qabul qilingan naqd pul sizning «qoʻlingizda» yigʻiladi. Karta va pul oʻtkazish kassaga tushmaydi: ularni sotuvchi tekshiradi. «Kassa»da jurnal: nima qabul qilingan va sotuvchiga nima topshirilgan, hamda limit va topshirish muddati qatori.'],
+ {img:'cr-money',h:['Деньги','Pul'],cap:['Сейчас и за период','Hozir va davr uchun'],li:[
+  ['Вверху блок «Сейчас»: две кнопки «На руках» (сколько наличных нужно сдать продавцу) и «Вам должны» (просрочка показана красным). Нажмите на любую, чтобы открыть кассу или должников. Эти два числа не зависят от выбранного периода. Ниже блок «За период»: оборот и число заказов.','Tepada «Hozir» bloki: ikkita tugma — «Qoʻlingizda» (sotuvchiga topshirish kerak boʻlgan naqd pul) va «Sizga qarzdorlar» (muddati oʻtgani qizil rangda). Kassa yoki qarzdorlarni ochish uchun istalganini bosing. Bu ikki raqam tanlangan davrga bogʻliq emas. Pastda «Davr uchun» bloki: aylanma va buyurtmalar soni.'],
+  ['Наличные, принятые при доставке и при оплате долгов, копятся у вас «на руках». Карта и перечисление в кассу не попадают: их проверяет продавец. Если нажать «На руках», откроется касса: журнал того, что принято и что сдано продавцу, и строка с лимитом и сроком сдачи. Назад ведёт кнопка «← Деньги».','Yetkazishda va qarz toʻlovlarida qabul qilingan naqd pul sizning «qoʻlingizda» yigʻiladi. Karta va pul oʻtkazish kassaga tushmaydi: ularni sotuvchi tekshiradi. «Qoʻlingizda»ni bossangiz, kassa ochiladi: nima qabul qilingan va sotuvchiga nima topshirilgan jurnali hamda limit va topshirish muddati qatori. Orqaga «← Pul» tugmasi qaytaradi.'],
   ['Срок сдачи денег задаёт продавец (обычно в тот же день). Когда продавец записывает вашу сдачу, вам приходит сообщение с кнопками «Верно» и «Не так»: подтвердите, если сумма совпадает.','Pulni topshirish muddatini sotuvchi belgilaydi (odatda shu kunning oʻzida). Sotuvchi topshirgan pulingizni yozganda, sizga «Toʻgʻri» va «Notoʻgʻri» tugmali xabar keladi: summa toʻgʻri boʻlsa, tasdiqlang.'],
-  ['Во вкладке «Должники» все должники продавца с адресом и телефоном: «Позвонить» и «Копировать адрес». Можно принять оплату, в том числе частично, и нажать «Напомнить в Telegram».','«Qarzdorlar»da sotuvchining barcha qarzdorlari manzil va telefon bilan: «Qoʻngʻiroq» va «Manzilni nusxalash». Toʻlovni, jumladan qisman, qabul qilish va «Telegramda eslatish»ni bosish mumkin.'],
+  ['Если нажать «Вам должны», откроются все должники продавца с адресом и телефоном: «Позвонить» и «Копировать адрес». Можно принять оплату, в том числе частично, и нажать «Напомнить в Telegram».','«Sizga qarzdorlar»ni bossangiz, sotuvchining barcha qarzdorlari manzil va telefon bilan ochiladi: «Qoʻngʻiroq» va «Manzilni nusxalash». Toʻlovni, jumladan qisman, qabul qilish va «Telegramda eslatish»ni bosish mumkin.'],
   ['Отменять записи и менять долги доставщик не может: это делает только продавец. Покупатель получит сообщение об оплате и подтвердит её.','Yozuvlarni bekor qilish va qarzlarni oʻzgartirish yetkazuvchi qoʻlidan kelmaydi: buni faqat sotuvchi qiladi. Xaridor toʻlov haqida xabar oladi va uni tasdiqlaydi.'],
   ['Если срок сдачи прошёл, на значке меню появляется число. Всё записывается в журнал, ничего не стирается.','Topshirish muddati oʻtib ketsa, menyudagi belgida raqam paydo boʻladi. Hamma narsa jurnalga yoziladi, hech narsa oʻchirilmaydi.'],
   ['Всё, что бот пишет вам, приходит сразу на двух языках: сверху узбекский, ниже русский. Кнопки подписаны в одну строку на обоих языках.','Bot sizga yozadigan hamma narsa bir vaqtda ikki tilda keladi: tepada oʻzbekcha, pastda ruscha. Tugmalar ikkala tilda bir qatorga yoziladi.'],
   ['В меню ☰ внизу есть «Написать нам»: сообщите об ошибке, предложите новую функцию или напишите о другом. Ваше сообщение получит владелец площадки.','☰ menyuning pastida «Bizga yozish» bor: xato haqida xabar bering, yangi funksiya taklif qiling yoki boshqa narsa haqida yozing. Xabaringizni platforma egasi oladi.']]},
- {img:'cr-stats',h:['Оборот','Aylanma'],cap:['Оборот и продажи','Aylanma va sotuvlar'],li:[
-  ['Кнопка «Оборот» в «Деньгах»: оборот — это сумма выданных заказов за «Сегодня», 7 дней, 30 дней или год. В карточке число выданных заказов, средний заказ, скидки и сравнение с прошлым периодом.','«Pul» boʻlimidagi «Aylanma» tugmasi: aylanma — bu «Bugun», 7 kun, 30 kun yoki yil uchun topshirilgan buyurtmalar summasi. Kartochkada topshirilgan buyurtmalar soni, oʻrtacha buyurtma, chegirmalar va oldingi davr bilan taqqoslash.'],
-  ['«Ещё не в обороте»: новые и в работе (сколько их сейчас) и отменённые за период. Ниже кольцо «Как заплатили» (наличные, карта, перечисление, в долг; в центре сумма оборота, в списке сумма и доля каждого способа), график по дням (если выдачи были минимум в двух днях) и «Откуда продажи» (заказы с доставкой и продажа на месте).','«Hali aylanmada emas»: yangi va ishlanayotganlar (hozir nechtaligi) hamda davr ichida bekor qilinganlar. Pastda «Qanday toʻlandi» halqasi (naqd, karta, oʻtkazma, qarzga; markazda aylanma summasi, roʻyxatda har bir usulning summasi va ulushi), kunlar boʻyicha grafik (topshirish kamida ikki kunda boʻlsa) va «Sotuvlar qayerdan» (yetkazib berish buyurtmalari va joyida sotuv).'],
-  ['В самом низу список заказов: нажмите на строку, чтобы увидеть товары, телефон и адрес. Отменённая продажа или заказ в оборот не входят, они помечены «Отменена».','Eng pastda buyurtmalar roʻyxati: tovarlar, telefon va manzilni koʻrish uchun qatorni bosing. Bekor qilingan sotuv yoki buyurtma aylanmaga kirmaydi, u «Bekor qilingan» deb belgilangan.'],
-  ['Доставщик видит только свои заказы. Продавец и владелец вверху переключают «Мои / Все доставщики» и видят ещё оборот по каждому доставщику; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца то же есть на вкладке «Итоги доставки».','Yetkazuvchi faqat oʻz buyurtmalarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi va har bir yetkazuvchi boʻyicha aylanmani ham koʻradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida xuddi shu «Yetkazish natijalari» boʻlimida bor.'],
+ {img:'cr-stats',h:['За период','Davr uchun'],cap:['Оборот и продажи','Aylanma va sotuvlar'],li:[
+  ['Блок «За период» в «Деньгах»: выберите «Сегодня», 7 дней, 30 дней или год. В карточке оборот (сумма выданных заказов за период) и число заказов. Отменённая продажа или заказ в оборот не входят.','«Pul» boʻlimidagi «Davr uchun» bloki: «Bugun», 7 kun, 30 kun yoki yilni tanlang. Kartochkada aylanma (davr ichida topshirilgan buyurtmalar summasi) va buyurtmalar soni. Bekor qilingan sotuv yoki buyurtma aylanmaga kirmaydi.'],
+  ['Кольцо «Продажи и заказы» показывает, сколько вы продали за период и на какую сумму записаны заказы во вкладке «Заказы» (их сумма примерная: по текущим ценам). В центре общая сумма, а в подписях число заказов и доля каждой части. Если записанных заказов нет, кольца нет.','«Sotuvlar va buyurtmalar» halqasi davr ichida nima sotganingizni va «Buyurtmalar» sahifasida yozilgan buyurtmalar qancha summaga ekanini koʻrsatadi (ularning summasi taxminiy: joriy narxlarda). Markazda umumiy summa, yozuvlarda esa buyurtmalar soni va har bir qismning ulushi. Yozilgan buyurtmalar boʻlmasa, halqa chiqmaydi.'],
+  ['В самом низу список «Продажи»: нажмите на строку, чтобы увидеть товары, телефон и адрес. Отменённая продажа или заказ помечены «Отменена».','Eng pastda «Sotuvlar» roʻyxati: tovarlar, telefon va manzilni koʻrish uchun qatorni bosing. Bekor qilingan sotuv yoki buyurtma «Bekor qilingan» deb belgilangan.'],
+  ['Доставщик видит только свои продажи. Продавец и владелец вверху переключают «Мои / Все доставщики»; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца полный разбор (как заплатили, оборот по дням, откуда продажи, по доставщикам) на вкладке «Итоги доставки».','Yetkazuvchi faqat oʻz sotuvlarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida toʻliq tahlil (qanday toʻlangan, kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha) «Yetkazish natijalari» boʻlimida.'],
   ['Если данных за весь период нет, вверху видна строка «Данные ведутся с …»: раньше этой даты приложение их не хранило.','Butun davr uchun maʼlumot boʻlmasa, tepada «Maʼlumotlar … dan yuritiladi» qatori koʻrinadi: bu sanadan oldin ilova ularni saqlamagan.']]},
  {h:['Продажа на месте','Joyida sotuv'],li:[
   ['Это для тех, кто и возит заказы, и сам ходит по точкам (вы доставщик и агент). На вкладке «Продажа» вверху кнопка «＋ Продажа на месте». Каталог берётся у той компании, где вы доставщик; если компаний несколько, меняйте её кнопкой «Сменить».','Bu ham buyurtma yetkazadigan, ham nuqtalarni oʻzi aylanadiganlar uchun (siz yetkazuvchi ham, agent ham). «Sotuv» sahifasining tepasida «＋ Joyida sotuv» tugmasi bor. Katalog siz yetkazuvchi boʻlgan kompaniyadan olinadi; kompaniya bir nechta boʻlsa, uni «Almashtirish» tugmasi bilan almashtiring.'],
