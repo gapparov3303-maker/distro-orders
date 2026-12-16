@@ -1416,6 +1416,10 @@ function navSettle(){
 function navWatch(){
   const now=navSnap(),last=S.navLast;
   S.navLast=now;
+  // в панели продавца смена раздела (и переход «Комиссия» ↔ разделы) шагом не считается: «Назад» идёт по структуре (navUpSeller); окна прежних разделов (карточки) из пути убираем.
+  // Это и при тихом открытии (нажатие на раздел), но не на полпути возврата
+  const sv=x=>x.v==='seller'||x.v==='comm';
+  if(last&&!S.navBusy&&sv(last)&&sv(now)&&last.did===now.did&&(last.v!==now.v||last.tab!==now.tab)){S.nav=S.nav.filter(x=>!(x.v==='seller'&&x.did===now.did));return}
   if(!last||S.navNo||S.navBusy||!NAV_SUB.includes(now.v)||last.v!==now.v||last.did!==now.did)return;
   const k=navKey(now);
   if(navKey(last)===k)return;
@@ -1449,6 +1453,24 @@ function navParent(){
   if(v==='seller'||v==='courier'||v==='profile'||(v==='comm'&&!commOwn()))return shop;
   return canList()||!S.did?{v:'shops'}:shop;
 }
+/* Куда ведёт «Назад» в панели продавца по структуре разделов: подраздел → первый подраздел своей группы, первый подраздел группы → «Заказы»,
+   «Заказы» → null (выход из панели). Состав берётся из SELL_GR и sellerSubs (нет «Комиссии» или «Корзины» — их и в цепочке нет); «Итоги» это «Отчёты». */
+function sellerUp(cur0){
+  const cur=SELL_ALIAS[cur0]||cur0,by={};
+  sellerSubs().forEach(x=>{by[x[0]]=x});
+  const gs=SELL_GR.map(g=>g[2].filter(k=>by[k])).filter(g=>g.length),i=gs.findIndex(g=>g.includes(cur));
+  if(i<0)return null;
+  const j=gs[i].indexOf(cur);
+  return j>0?gs[i][0]:i>0?gs[0][0]:null;
+}
+/* «Назад» на экране продавца (разделы и «Комиссия»): если сверху пути лежит окно этого же раздела (карточка должника или доставщика), его закроет путь, иначе — шаг вверх по структуре */
+function navUpSeller(){
+  const v=S.view;
+  if(!(v==='seller'||(v==='comm'&&!commOwn())))return null;
+  const cur=v==='comm'?'comm':S.sellerTab,t=S.nav[S.nav.length-1];
+  if(v==='seller'&&t&&t.v==='seller'&&t.did===navSnap().did&&t.tab===cur)return null;
+  return sellerUp(cur);
+}
 /* что открыто поверх экрана и закрывается «Назад» раньше, чем экран: фото на весь экран, нижняя панель, сборочный лист, меню */
 function navOver(){
   if(document.getElementById('lb'))return closeViewer;
@@ -1480,6 +1502,8 @@ async function navBack(){
   const c=navOver();
   if(c){c();navSync();return}
   if(S.navBusy||S.switching)return;
+  const up=navUpSeller();
+  if(up){S.navBusy=true;try{navQuiet(()=>sellerOpen(up))}finally{S.navBusy=false;navSync()}return}
   const e=S.nav.length?S.nav[S.nav.length-1]:navParent();
   if(!e)return;
   S.navBusy=true;
@@ -9246,7 +9270,8 @@ document.addEventListener('click',e=>{
     if(nv==='shop'&&canList()){if(S.view!=='shop')go('shops')}
     else{
       if(nv==='shop'&&S.did&&S.view!=='shop'){S.shopPlaced=null;S.shopStep='list'}
-      go(nv);
+      if(t.closest&&t.closest('#tbar .sgr'))navQuiet(()=>go(nv));   // «Комиссия» в столбике разделов: тоже не шаг
+      else go(nv);
       if(t.closest&&t.closest('#tbar'))barFocus();
     }
     menuSet(false);
@@ -9551,7 +9576,11 @@ document.addEventListener('click',e=>{
     if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(v).then(()=>toast(ok),()=>toast(lab));
     else toast(lab);
   }
-  else if(a==='stab'){sellerOpen(t.dataset.t,!!(t.closest&&t.closest('#tbar,#sbody')));menuSet(false)}
+  else if(a==='stab'){
+    if(t.closest&&t.closest('#tbar,#sbody'))navQuiet(()=>sellerOpen(t.dataset.t,true));   // раздел компании шагом в «Назад» не считается
+    else sellerOpen(t.dataset.t);
+    menuSet(false);
+  }
   else if(a==='sof'){menuSet(false);coSwitch(t.dataset.id,t.dataset.t)}
   else if(a==='leaverole'){leaveRole()}
   else if(a==='otab'){ownOpen(t.dataset.t);menuSet(false)}
