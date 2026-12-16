@@ -164,8 +164,14 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crseg{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:4px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:14px;padding:4px;margin:0 0 12px}
 .crseg button{appearance:none;border:0;background:none;height:42px;border-radius:10px;font:600 13px var(--f-body);color:var(--ink-2);cursor:pointer;padding:0 2px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
 .crseg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1.5px var(--accent) inset}
-.crseg i,.crsw i,.crn1 i{min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 11px/16px var(--f-body);text-align:center;font-style:normal;padding:0 4px}
-.crseg i.w,.crsw i.w,.crn1 i.w{background:var(--bad);color:#fff}
+.crrows{display:grid;gap:6px;margin:0 0 10px}
+.crrows button{appearance:none;border:1.5px solid var(--edge);background:var(--surface-2);border-radius:12px;height:40px;padding:0 14px;display:flex;align-items:center;gap:10px;font:600 14px var(--f-body);color:var(--ink-2);cursor:pointer;text-align:left;white-space:nowrap}
+.crrows button[aria-pressed="true"]{background:var(--bg);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--ink)}
+.crrows .mic{width:19px;height:19px;flex:none}
+.crrows button[aria-pressed="true"] .mic{color:var(--accent)}
+.crrows i{margin-left:auto}
+.crseg i,.crrows i,.crsw i,.crn1 i{min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 11px/16px var(--f-body);text-align:center;font-style:normal;padding:0 4px}
+.crseg i.w,.crrows i.w,.crsw i.w,.crn1 i.w{background:var(--bad);color:#fff}
 /* нижняя панель разделов продавца: пять кнопок внизу экрана, число в углу значка; пока открыта клавиатура, панель прячется (html.kb) */
 :root{--sbh:calc(60px + env(safe-area-inset-bottom,0px))}
 .sbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;gap:2px;background:var(--surface);border-top:1px solid var(--line);padding:6px max(4px,env(safe-area-inset-left,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px))}
@@ -3441,6 +3447,7 @@ const crLateTxt=c=>L('Деньги не сданы в срок: просрочк
   'Pul muddatida topshirilmadi: '+c.late+' kun kechikish.'+(c.cs?' Eng eski pul '+jrDate(c.cs)+' dan beri qoʻlingizda.':'')+' Uni sotuvchiga topshiring: topshirmaguncha yangi buyurtma va qarzning naqd toʻlovini olib boʻlmaydi. Karta va oʻtkazmani qabul qilsa boʻladi.');
 function newCour(){return {tab:'today',mt:'turn',dx:{},oth:false,calls:[],callsOk:false,today:'',ok:false,orders:[],soon:0,cash:0,lim:0,dl:0,late:0,ask:0,cs:'',nvn:0,nv:[],rows:[],cashOk:false,dbt:newDebts(),pay:null,busy:''}}
 const crFree=()=>S.cr.orders.filter(o=>o.status==='ready'&&!o.crn).length;
+const CR_IC={today:'store',calls:'clip',money:'coin'};   // значки трёх вкладок доставщика: магазин, список, монета
 /* вкладки раздела «Доставка»: «Продажа» (что везти и продажа на месте), «Заказы» (записи по звонку) и «Деньги» (оборот, касса, должники); «Заказы» — тем, кто может записывать заказы по звонку или у кого записи уже есть; число на «Деньги» — что требует внимания (сдача, подтверждение, должники с просрочкой) */
 const crTabs=()=>[['today',L('Продажа','Sotuv'),crFree()]]
   .concat(onsCan()||S.cr.calls.length?[['calls',L('Заказы','Buyurtmalar'),S.cr.calls.length]]:[])
@@ -3472,7 +3479,7 @@ function paintCrTabs(){
   const t=$('#ctitle'),tabs=crTabs();
   if(t){const x=S.ons.open?(S.ons.edit?L('Изменить заказ','Buyurtmani oʻzgartirish'):S.ons.mode==='rec'?L('Новый заказ','Yangi buyurtma'):L('Продажа на месте','Joyida sotuv')):'';t.textContent=x;t.hidden=!x}   // название вкладки и так подсвечено в ряду: заголовок только у формы
   const c=$('#ctabs');
-  if(c)c.innerHTML=S.ons.open?'':'<div class="crseg" style="--n:'+tabs.length+'">'+tabs.map(x=>'<button type="button" data-act="crtab" data-v="'+x[0]+'" aria-pressed="'+(S.cr.tab===x[0])+'">'+x[1]+(x[2]?'<i'+(x[3]==='warn'?' class="w"':'')+'>'+x[2]+'</i>':'')+'</button>').join('')+'</div>';
+  if(c)c.innerHTML=S.ons.open?'':'<div class="crrows" role="group" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+tabs.map(x=>'<button type="button" data-act="crtab" data-v="'+x[0]+'" aria-pressed="'+(S.cr.tab===x[0])+'">'+micon(CR_IC[x[0]])+'<span>'+x[1]+'</span>'+(x[2]?'<i'+(x[3]==='warn'?' class="w"':'')+'>'+x[2]+'</i>':'')+'</button>').join('')+'</div>';
   renderNav();
 }
 function paintCourier(){

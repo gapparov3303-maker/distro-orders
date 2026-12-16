@@ -16082,9 +16082,43 @@ await t('доставка: вкладки в один ряд — Продажа,
   o.rec.calls.length = 0;
   o.courierOpen('money'); assert.ok(['loadCrDebts', 'loadCrCash', 'loadCrStats'].every(n => o.rec.calls.some(c => c[0] === n)), 'на «Деньгах» грузятся и касса, и должники, и оборот: все три числа сверху');
   assert.equal(crEnv('ru').S.cr.mt, 'turn', 'по умолчанию в «Деньгах» открыт «Оборот»');
-  // в коде: ряд один, равные доли; название страницы прячется, пока нет формы
-  assert.ok(/<div class="crseg" style="--n:'\+tabs\.length\+'">/.test(crHtml) && /\.crseg\{[^}]*grid-template-columns:repeat\(var\(--n,4\),minmax\(0,1fr\)\)/.test(crHtml), 'сетка из равных долей по числу вкладок');
+  // в коде: три кнопки друг под другом; название страницы прячется, пока нет формы
+  assert.ok(/<div class="crrows" role="group" aria-label="'\+esc\(L\('Разделы','Boʻlimlar'\)\)\+'">/.test(crHtml) && /\.crrows\{display:grid;gap:6px;margin:0 0 10px\}/.test(crHtml), 'ряд вкладок доставщика: сетка в один столбец, промежуток 6');
   assert.ok(/t\.hidden=!x/.test(crHtml) && /if\(c\)c\.innerHTML=S\.ons\.open\?'':/.test(crHtml), 'в форме вкладок нет, а название есть');
+});
+
+await t('доставка: три вкладки — кнопки друг под другом на всю ширину; у каждой значок, слово и число справа; в форме вкладок нет; переключатель отчётов не тронут', async () => {
+  const mk = (lang, over) => {
+    const S0 = Object.assign({ ons: { open: false }, hub: { me: { agent: true } }, view: 'courier', cr: { tab: 'calls', calls: [{ id: 'q1' }, { id: 'q2' }, { id: 'q3' }], orders: [crOrd('N-1', 'ready'), crOrd('N-2', 'ready')], ask: 2, late: 1, dbt: { late: 1 } } }, over || {});
+    const els = { '#ctabs': { innerHTML: 'старое' }, '#ctitle': { textContent: '', hidden: false } }; const rec = [];
+    const f = new Function('S', '$', 'micon', 'onsCan', 'renderNav',
+      crShared + ';setLang(' + JSON.stringify(lang) + ');' + ['CR_IC', 'crFree', 'crTabs', 'paintCrTabs'].map(crTop).join('\n') + '\nreturn paintCrTabs;')(
+      S0, sel => els[sel] || null, k => '<svg class="mic" data-k="' + k + '"></svg>', () => S0.hub.me.agent === true, () => rec.push('nav'));
+    f(); return { S0, els, html: els['#ctabs'].innerHTML, rec };
+  };
+  const r = mk('ru');
+  assert.equal(r.html, '<div class="crrows" role="group" aria-label="Разделы">'
+    + '<button type="button" data-act="crtab" data-v="today" aria-pressed="false"><svg class="mic" data-k="store"></svg><span>Продажа</span><i>2</i></button>'
+    + '<button type="button" data-act="crtab" data-v="calls" aria-pressed="true"><svg class="mic" data-k="clip"></svg><span>Заказы</span><i>3</i></button>'
+    + '<button type="button" data-act="crtab" data-v="money" aria-pressed="false"><svg class="mic" data-k="coin"></svg><span>Деньги</span><i class="w">4</i></button></div>',
+    'три кнопки: значок, слово, число (красное у «Денег»); открыта «Заказы»; после этого перерисована полоска меню');
+  assert.deepEqual(r.rec, ['nav'], 'после рисования вкладок перерисована полоска меню');
+  assert.equal(r.els['#ctitle'].hidden, true, 'названия страницы нет, пока нет формы');
+  const uz = mk('uz'); assert.ok(uz.html.includes('aria-label="Boʻlimlar"') && ['Sotuv', 'Buyurtmalar', 'Pul'].every(w => uz.html.includes('<span>' + w + '</span>')), 'узбекские слова');
+  const two = mk('ru', { hub: { me: {} }, cr: { tab: 'today', calls: [], orders: [], ask: 0, late: 0, dbt: { late: 0 } } });
+  assert.equal((two.html.match(/<button /g) || []).length, 2, 'без права записывать — две кнопки: «Продажа» и «Деньги»');
+  assert.ok(!/<i[ >]/.test(two.html), 'нет чисел — нет кружков');
+  const form = mk('ru', { ons: { open: true, mode: 'rec' } }); assert.equal(form.html, '', 'в форме продажи вкладок нет');
+  // README: пользователю и разработчику
+  const rdc = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser, rdDev] = rdc.split('## Для разработчика');
+  assert.ok(rdUser.includes('Это три кнопки друг под другом, каждая на всю ширину экрана и невысокая (40 px): слева значок, затем слово, а число справа. Открытая кнопка с зелёной рамкой. Когда открыта форма продажи или записи, кнопок нет.'), 'README (пользователь): как выглядят вкладки доставщика');
+  assert.ok(rdDev.includes('ряд `.crrows` (сетка в один столбец: три кнопки друг под другом по 40 px, рисует `paintCrTabs()`; значки берутся из `CR_IC`: `store`, `clip`, `coin`;') && rdDev.includes('у переключателя «Продажи / Доставка» в отчётах остался прежний `.crseg`'), 'README (разработчик): .crrows, paintCrTabs, CR_IC, прежний .crseg у переключателя');
+  // в коде и в стилях
+  assert.ok(/const CR_IC=\{today:'store',calls:'clip',money:'coin'\}/.test(crHtml) && ['store', 'clip', 'coin'].every(k => new RegExp("\\n\\s*" + k + ":'<|[{,]" + k + ":'<").test(crHtml.slice(crHtml.indexOf('const MIC='), crHtml.indexOf('const MIC=') + 9000))), 'значки есть в наборе MIC');
+  const css = crHtml.slice(0, crHtml.indexOf('</style>'));
+  assert.ok(/\.crrows button\{[^}]*height:40px;[^}]*display:flex;align-items:center;gap:10px;[^}]*white-space:nowrap\}/.test(css) && /\.crrows i\{margin-left:auto\}/.test(css) && /\.crrows button\[aria-pressed="true"\]\{[^}]*border-color:var\(--accent\)/.test(css) && /\.crrows \.mic\{width:19px;height:19px;flex:none\}/.test(css), 'кнопка 40 px, значок слева, число справа, открытая с зелёной рамкой');
+  assert.ok(/\.crseg i,\.crrows i,\.crsw i,\.crn1 i\{/.test(css) && /\.crseg i\.w,\.crrows i\.w,/.test(css), 'кружок числа общий и у красного значка');
+  assert.ok(/\.crseg\{display:grid;grid-template-columns:repeat\(var\(--n,4\),minmax\(0,1fr\)\)/.test(css) && /const repSwitchHTML=\(\)=>'<div class="crseg" style="--n:2"/.test(crHtml), 'переключатель «Продажи / Доставка» остался на прежнем .crseg');
 });
 
 await t('доставка «Продажа»: кнопка вместо большой карточки, одна рамка предупреждений, без денег и сумм, «Везти» / «Можно взять», чужие свёрнуты, сделанное — короткими строками', async () => {
