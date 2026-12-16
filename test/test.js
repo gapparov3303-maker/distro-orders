@@ -8906,7 +8906,7 @@ const menuLab = (html, st = {}, o = {}) => {
   env.coLogo = new Function(html.match(/^const coLogo=.*$/m)[0] + '\nreturn coLogo;')();   // настоящий выбор фото для ленты компаний
   const own = html.slice(html.indexOf('const ownSecs=()=>['), html.indexOf('function ownSecInfo('));
   const ui = html.slice(html.indexOf('const subSum='), html.indexOf('/* полоска перерисовывается'));
-  const api = new Function(...Object.keys(env), own + '\n' + ui + '\nreturn {menuGroups,menuTotal,barSpec,barHTML,inboxOpen,inboxGo,coOpen,inboxTabs,micon,MIC,ownSecs};')(...Object.values(env));
+  const api = new Function(...Object.keys(env), own + '\n' + ui + '\nreturn {menuGroups,menuTotal,barSpec,barHTML,sbarHTML,inboxOpen,inboxGo,coOpen,inboxTabs,micon,MIC,ownSecs};')(...Object.values(env));
   return Object.assign(api, { S, calls });
 };
 const ownerMe = (extra = {}) => Object.assign({ owner: true, sells: [], delivers: [] }, extra);
@@ -9121,26 +9121,49 @@ await t('вкладки на экране: «Входящие», группы в
   const hh = sl.barHTML();
   assert.equal((hh.match(/data-act="sof"/g) || []).length, 2, 'две кнопки компаний');
   assert.ok(/data-id="b" data-t="debts" aria-pressed="true"/.test(hh) && /data-id="a" data-t="debts" aria-pressed="false"/.test(hh), 'выбрана открытая; при переключении остаёмся на том же разделе');
-  assert.equal((hh.match(/class="sgs"/g) || []).length, 1, 'ряд подразделов один, под открытой группой');
-  assert.ok(!/class="tbar"/.test(hh), 'у продавца прежней полоски вбок нет');
-  assert.equal((hh.match(/class="sgr"/g) || []).length, 1, 'столбик групп один'); assert.equal((hh.match(/class="sgb"/g) || []).length, 8, 'кнопок: пять групп и три подраздела «Денег»');
-  assert.equal((hh.match(/aria-pressed="true"/g) || []).length, 3, 'выбрано по одному: компания, группа и подраздел');
-  assert.ok(hh.includes('<div class="sgr" role="group" aria-label="Разделы"><button type="button" class="sgb" data-act="stab" data-t="orders" aria-pressed="false"><span>Заказы</span> <span class="badge">4</span></button><button type="button" class="sgb" data-act="stab" data-t="prod" aria-pressed="false"><span>Товары</span> <span class="badge warn">3</span></button>') && hh.includes('data-t="debts" aria-pressed="true"><span>Деньги</span> <span class="badge bad">3</span></button><div class="sgs"') && hh.endsWith('<button type="button" class="sgb" data-act="stab" data-t="settings" aria-pressed="false"><span>Ещё</span></button></div>'), 'разметка столбика групп: число и цвет справа в строке, у «Ещё» числа нет, подразделы сразу под открытой строкой');
-  assert.ok(hh.includes('<div class="sgs" role="group" aria-label="Подразделы"><button type="button" class="sgb" data-act="stab" data-t="debts" aria-pressed="true"><span>Долги</span> <span class="badge warn">1</span></button><button type="button" class="sgb" data-act="stab" data-t="reports" aria-pressed="false"><span>Отчёты</span></button><button type="button" class="sgb" data-act="nav" data-v="comm" aria-pressed="false"><span>Комиссия</span> <span class="badge bad">2</span></button></div>'), 'разметка подразделов «Денег»: комиссия — отдельный экран (nav), остальные — stab');
-  assert.equal((lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'orders' }, { sub: subs }).barHTML().match(/class="sgs"/g) || []).length, 1, 'у «Заказов» подразделы есть: «Все», «По звонку»');
+  // над содержимым только ряд подразделов открытой группы (обычные кнопки .chip в .tbar); столбика групп больше нет
+  assert.ok(!/class="sg[rbs]"/.test(hh) && !html.includes('class="sgr"') && !html.includes('class="sgb"') && !/\.sg[rbs]\b/.test(html), 'столбика групп нет ни в разметке, ни в стилях');
+  assert.equal((hh.match(/<div class="tbar" role="group"/g) || []).length, 1, 'ряд подразделов один');
+  assert.ok(hh.includes('<div class="tbar" role="group" aria-label="Разделы"><button type="button" class="chip" data-act="stab" data-t="debts" aria-pressed="true">Долги <span class="badge warn">1</span></button><button type="button" class="chip" data-act="stab" data-t="reports" aria-pressed="false">Отчёты</button><button type="button" class="chip" data-act="nav" data-v="comm" aria-pressed="false">Комиссия <span class="badge bad">2</span></button></div>'), 'открыты «Деньги»: «Долги», «Отчёты», «Комиссия» (отдельный экран, действие nav)');
+  assert.equal((hh.match(/aria-pressed="true"/g) || []).length, 2, 'выбрано по одному: компания и подраздел (группа выбирается на нижней панели)');
+  assert.equal((lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'orders' }, { sub: subs }).barHTML().match(/<div class="tbar" role="group"/g) || []).length, 1, 'у «Заказов» подразделы есть: «Все», «По звонку»');
   const setH = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'settings' }, { sub: subs.filter(x => !['trash', 'comm'].includes(x[0])) }).barHTML();
-  assert.ok(!/class="sgs"/.test(setH) && (setH.match(/class="sgb"/g) || []).length === 5, 'у «Ещё» одна «Настройки»: подразделов под строкой нет');
+  assert.ok(!/<div class="tbar" role="group"/.test(setH) && !/class="chip"/.test(setH), 'у «Ещё» одна «Настройки»: ряда подразделов нет');
+  // нижняя панель: пять кнопок групп (значок, подпись, число), открытая группа отмечена
+  const sb = sl.sbarHTML();
+  assert.equal((sb.match(/class="nvb"/g) || []).length, 5, 'пять кнопок');
+  assert.equal((html.match(/class="nvb"/g) || []).length, 1, 'класс кнопок панели свой: прежний .sbb (тело раскрывающегося блока) не трогаем');
+  assert.ok(/\n\.sbb\{padding:2px 14px 14px\}/.test(html), 'прежний .sbb на месте');
+  assert.equal((sb.match(/<svg class="mic"/g) || []).length, 5, 'у каждой значок');
+  assert.equal((sb.match(/aria-pressed="true"/g) || []).length, 1, 'открыта одна группа');
+  assert.ok(sb.startsWith('<button type="button" class="nvb" data-act="stab" data-t="orders" aria-pressed="false"><svg class="mic"') && sb.includes('<span>Заказы</span> <span class="badge">4</span></button><button type="button" class="nvb" data-act="stab" data-t="prod" aria-pressed="false"><svg class="mic"') && sb.includes('<span>Товары</span> <span class="badge warn">3</span></button>') && sb.includes('data-t="dlv" aria-pressed="false"') && sb.includes('<span>Доставщики</span> <span class="badge warn">1</span>') && sb.includes('data-t="debts" aria-pressed="true"><svg class="mic"') && sb.includes('<span>Деньги</span> <span class="badge bad">3</span></button>') && sb.includes('data-t="settings" aria-pressed="false"') && sb.endsWith('<span>Ещё</span></button>'), 'порядок, действия (первый подраздел), числа и цвета кнопок');
+  const icons = [...sb.matchAll(/<svg class="mic"[^>]*>(.*?)<\/svg>/g)].map(x => x[1]);
+  assert.deepEqual(icons, ['go', 'gg', 'gd', 'gm', 'gx'].map(g => sl.MIC[{ go: 'clip', gg: 'box', gd: 'truck', gm: 'coin', gx: 'more' }[g]]), 'значки: «Заказы» — список, «Товары» — коробка, «Доставщики» — машина, «Деньги» — монета, «Ещё» — три точки');
+  assert.ok(icons.every(x => x), 'у каждого значка есть рисунок в наборе MIC');
+  assert.equal(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'dstat' }, { sub: subs }).sbarHTML().match(/aria-pressed="true"/g).length, 1, 'при «Итогах доставки» выбрана «Деньги»');
+  assert.ok(lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'dstat' }, { sub: subs }).sbarHTML().includes('data-t="debts" aria-pressed="true"'), 'в «Итогах» нижняя кнопка «Деньги» отмечена');
+  assert.equal(lab({ view: 'comm', did: 'b', admin: true, hub: { me: Object.assign({}, me, { owner: false }) } }, { sub: subs }).sbarHTML().includes('data-t="debts" aria-pressed="true"'), true, 'на экране «Комиссия» отмечена «Деньги», панель на месте');
+  // узбекский: короткие подписи на панели, полные в названиях групп
+  const sbu = lab({ view: 'seller', did: 'b', admin: true, sellerTab: 'calls' }, { sub: subs, uz: 1 }).sbarHTML();
+  assert.deepEqual([...sbu.matchAll(/<span>([^<]*)<\/span>/g)].map(x => x[1]), ['Buyurtma', 'Tovar', 'Kuryer', 'Pul', 'Yana'], 'по-узбекски на кнопках короткие подписи');
+  assert.ok([...sbu.matchAll(/<span>([^<]*)<\/span>/g)].every(x => x[1].length <= 8), 'не длиннее восьми знаков: влезают в пять кнопок на 320 пикселях');
+  // других ролей и экранов панели нет
+  for (const [st, why] of [[{ view: 'shop', did: 'b' }, 'каталог покупателя'], [{ view: 'courier', did: 'b' }, 'доставщик'], [{ view: 'owner', did: 'b' }, 'владелец'], [{ view: 'review', did: 'b' }, 'проверка товаров'], [{ view: 'comm', did: 'b' }, 'комиссия владельца']]) assert.equal(lab(Object.assign({ admin: true, hub: { me: me } }, st), { sub: subs }).sbarHTML(), '', 'нет панели: ' + why);
+  // вёрстка панели
+  assert.ok(/\n\.sbar\{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;/.test(html) && /\n\.sbar\[hidden\],html\.kb \.sbar\{display:none\}/.test(html) && /\n\.nvb\{[^}]*flex:1 1 0;min-width:0;height:48px;[^}]*flex-direction:column;/.test(html) && /\n\.nvb\[aria-pressed="true"\]::before\{[^}]*background:var\(--accent\)\}/.test(html) && /\n\.nvb \.badge\{position:absolute;/.test(html) && /\n\.nvb\[aria-pressed="true"\]\{color:var\(--ink\)\}/.test(html) && /\n\.nvb\[aria-pressed="true"\] \.mic\{color:var\(--accent\)\}/.test(html), 'вёрстка: внизу, поверх содержимого, кнопки в ряд поровну, у открытой черта, число в углу');
+  assert.ok(/--sbh:calc\(60px \+ env\(safe-area-inset-bottom,0px\)\)/.test(html) && /\nbody\.hasbar #view\{padding-bottom:var\(--sbh\)\}/.test(html) && /\nbody\.hasbar \.toast\{bottom:calc\(var\(--sbh\) \+ 14px\)\}/.test(html) && /\nbody\.hasbar \.ons-bar\{bottom:var\(--sbh\)\}/.test(html), 'панель ничего не закрывает: отступ у экрана, сообщение и «Выбрано заказов» выше панели');
+  assert.ok(/\n  \.bar,\.sbar\{left:260px\}/.test(html), 'на широком экране панель правее постоянного меню');
+  assert.ok(html.includes('<nav class="sbar" id="sbar" hidden></nav>\n<div class="toast"'), 'панель в оболочке страницы, вне #view');
   // страж: каждый подраздел из настоящего списка sellerSubs входит ровно в одну группу, и в таблице нет лишних
   const real = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека')), gr = html.slice(html.indexOf('const SELL_GR='), html.indexOf('const SELL_SHORT='));
   const inGr = [...gr.matchAll(/\['g[a-z]',\['[^\]]*'\],\[([^\]]*)\]\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z]+)'/g)].map(x => x[1]));
   const alias = html.slice(html.indexOf('const SELL_ALIAS='), html.indexOf('\n', html.indexOf('const SELL_ALIAS=')));
   for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length + (alias.includes(id + ':') ? 1 : 0), 1, 'подраздел ' + id + ' ровно в одной группе или в таблице замен'); }
   assert.equal(inGr.length, 10, 'в группах десять подразделов (одиннадцатый, «Итоги», — вторая половина «Отчётов»)'); assert.ok(/\{dstat:'reports'\}/.test(alias), 'таблица замен: «Итоги» → «Отчёты»');
-  assert.ok(/\n\.sgr\{display:flex;flex-direction:column;gap:4px;margin:0 0 8px\}/.test(html) && /\n\.sgb\{[^}]*width:100%;height:42px;[^}]*font:600 15px/.test(html) && /\n\.sgs\{display:flex;flex-direction:column;gap:4px;margin:0 0 0 18px\}/.test(html) && /\n\.sgs \.sgb\{height:38px;font-size:14px\}/.test(html) && /\n\.sgb\[aria-pressed="true"\]\{[^}]*box-shadow:0 0 0 1\.5px var\(--accent\) inset\}/.test(html) && /\n\.sgs \.sgb\[aria-pressed="true"\]\{background:var\(--accent\)/.test(html), 'вёрстка столбика: строки на всю ширину, подразделы со сдвигом вправо, открытый подраздел залит цветом');
   // тексты: README и «О нас» называют новую структуру и новые имена подразделов
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), userPart = rd.split('## Для разработчика')[0];
-  for (const x of ['Разделы продавца в два уровня, столбиком', 'пять строк друг под другом, сверху вниз', '«Заказы» (Все, «По звонку»)', '«Товары» (Каталог, Остатки)', '«Доставщики» (одна кнопка, подразделов нет)', '«Деньги» (Долги, Отчёты', '«Ещё» (Настройки, «Корзина»', 'кроме «По звонку» (это просто список записей доставщиков', 'Buyurtmalar, Tovarlar, Yetkazuvchilar, Pul, Yana', '«Hammasi», «Qoʻngʻiroq»; «Sotuvlar / Yetkazish»', 'сверху экрана переключатель «Продажи / Доставка»', 'Карточка «Что пора закупать» переехала из «Отчётов» в «Остатки»', 'Продавец → Ещё → Настройки']) assert.ok(userPart.includes(x), 'README: ' + x);
-  for (const x of ['`sellerBar(cur)`', '`SELL_GR`', '`SELL_SHORT`', '`SELL_ALIAS`', '`repSwitchHTML()`', '`buyCardHTML()`', '`subGo`', '`.sgr`', '`.sgs`']) assert.ok(rd.includes(x), 'README для разработчика: ' + x);
+  for (const x of ['Разделы продавца в два уровня, нижняя панель', 'пять кнопок внизу экрана, как в обычных приложениях', '«Заказы» (Все, «По звонку»)', '«Товары» (Каталог, Остатки)', '«Доставщики» (одна кнопка, подразделов нет)', '«Деньги» (Долги, Отчёты', '«Ещё» (Настройки, «Корзина»', 'кроме «По звонку» (это просто список записей доставщиков', 'в заголовках Buyurtmalar, Tovarlar, Yetkazuvchilar, Pul, Yana', 'Buyurtma, Tovar, Kuryer, Pul, Yana', '«Hammasi», «Qoʻngʻiroq»; «Sotuvlar / Yetkazish»', 'сверху экрана переключатель «Продажи / Доставка»', 'Карточка «Что пора закупать» переехала из «Отчётов» в «Остатки»', 'Продавец → Ещё → Настройки']) assert.ok(userPart.includes(x), 'README: ' + x);
+  for (const x of ['`sellerBar(cur)`', '`SELL_GR`', '`SELL_SHORT`', '`SELL_ALIAS`', '`repSwitchHTML()`', '`buyCardHTML()`', '`subGo`', '`sbarHTML()`', '`paintSbar()`', '`SELL_BARUZ`', '`SELL_IC`', '`#sbar`', '`kbField`']) assert.ok(rd.includes(x), 'README для разработчика: ' + x);
   assert.ok(html.includes('в «Заказы → По звонку», но только смотрит') && html.includes('«Buyurtmalar → Qoʻngʻiroq» boʻlimida koʻradi') && !html.includes('Доставка → По звонку') && !html.includes('Yetkazish → Qoʻngʻiroq') && !html.includes('на своей вкладке «Новые заказы»'), '«О нас»: где продавец видит записи доставщиков');
   // экран комиссии у продавца: та же полоска, выбрана «Комиссия»
   assert.equal(lab({ view: 'comm', did: 'b', admin: true, hub: { me: Object.assign({}, me, { owner: false }) } }, { sub: subs }).barSpec().cur, 'comm');
@@ -11762,7 +11785,7 @@ await t('переключатель компаний: сверху ряд мал
   const me = ownerMe({ sells: [{ id: 'a', name: 'Альфа Опт' }, { id: 'b', name: 'Бета' }, { id: 'c', name: 'Гамма «Длинное название компании»' }] });
   const shops = [{ id: 'a', name: 'Альфа Опт', logo: 'v7' }, { id: 'b', name: 'Бета' }, { id: 'c', name: 'Гамма', logo: 'v2' }];
   const sl = menuLab(html, { view: 'seller', did: 'b', admin: true, sellerTab: 'orders', hub: { me, shops } });
-  const h = sl.barHTML(), tabsAt = h.indexOf('<div class="sgr"'), co = h.slice(0, tabsAt);
+  const h = sl.barHTML(), tabsAt = h.indexOf('<div class="tbar" role="group"') < 0 ? h.length : h.indexOf('<div class="tbar" role="group"'), co = h.slice(0, tabsAt);
   assert.equal((co.match(/class="coi"/g) || []).length, 3, 'по маленькому фото на компанию');
   assert.ok(!/cotile|cotx/.test(h), 'прежних плиток с подписью под фото нет');
   assert.ok(co.indexOf('<div class="tbar co">') < co.indexOf('<div class="cobig') && co.indexOf('<div class="cobig') < tabsAt, 'порядок: ряд фото, крупная карточка, вкладки');
@@ -11772,7 +11795,6 @@ await t('переключатель компаний: сверху ряд мал
   assert.ok(/<div class="cobig" aria-live="polite"><span class="lgb" aria-hidden="true">Б<\/span><b class="cobn">Бета<\/b><\/div>/.test(co), 'в крупной карточке фото (буква) и название открытой компании');
   assert.equal((co.match(/class="cobig/g) || []).length, 1, 'крупная карточка одна');
   assert.ok(/aria-label="Гамма «Длинное название компании»"/.test(co), 'длинное название целиком в подписи кнопки');
-  assert.equal((h.match(/class="sgr"/g) || []).length, 1, 'столбик разделов по-прежнему один');
   // другая компания открыта: в карточке её фото и название
   const sa = menuLab(html, { view: 'seller', did: 'a', admin: true, sellerTab: 'orders', hub: { me, shops } }).barHTML();
   assert.ok(/<div class="cobig" aria-live="polite"><span class="lgb" aria-hidden="true"><img src="\/img\/a\/_logo\?v=v7"[^>]*><\/span><b class="cobn">Альфа Опт<\/b><\/div>/.test(sa), 'крупная карточка: фото и название «Альфа Опт»');
@@ -12208,8 +12230,8 @@ await t('«Назад» в панели продавца: карточка из 
   assert.ok(!ru.includes('«Заказы», «Каталог», «Долги», «Доставщики» у продавца;'), 'README: старое «вкладки продавца — шаги» убрано');
   assert.ok(dv.includes('`sellerUp(cur)`') && dv.includes('`navUpSeller()`') && dv.includes('убирает из пути записи `seller` этой компании'), 'README (разработчик): sellerUp, navUpSeller, очистка пути');
   assert.ok(/const up=navUpSeller\(\);\s*if\(up\)\{S\.navBusy=true;try\{navQuiet\(\(\)=>sellerOpen\(up\)\)\}finally\{S\.navBusy=false;navSync\(\)\}return\}/.test(html), '«Назад» делает шаг вверх тихо, под защитой от повторной записи');
-  assert.ok(html.includes("else if(a==='stab'){\n    if(t.closest&&t.closest('#tbar,#sbody'))navQuiet(()=>sellerOpen(t.dataset.t,true));"), 'нажатие на раздел — без записи шага');
-  assert.ok(html.includes("if(t.closest&&t.closest('#tbar .sgr'))navQuiet(()=>go(nv,{keep:true}));"), '«Комиссия» из столбика — без записи шага');
+  assert.ok(html.includes("    else if(t.closest&&t.closest('#tbar,#sbody'))navQuiet(()=>sellerOpen(t.dataset.t,true));") && html.includes("if(t.closest&&t.closest('#sbar')){if(t.getAttribute('aria-pressed')==='true')window.scrollTo(0,0);else navQuiet(()=>sellerOpen(t.dataset.t))}"), 'нажатие на раздел — без записи шага (и из нижней панели, и из ряда подразделов)');
+  assert.ok(html.includes("if(t.closest&&t.closest('#tbar,#sbar')&&(S.view==='seller'||(S.view==='comm'&&!commOwn())))navQuiet(()=>go(nv,{keep:true}));"), '«Комиссия» из ряда подразделов — без записи шага');
 });
 
 await t('«Касса / Должники»: переключатель закрывает карточку должника и грузит нужный список', () => {
@@ -17085,15 +17107,44 @@ await t('нажатие на раздел продавца: экран стои�
   n.w.scrollY = 300; n.go('comm', { keep: true }); assert.equal(n.w.scrollY, 300, 'go с keep: экран не двигается');
   n.go('seller'); assert.equal(n.w.scrollY, 0, 'go без keep: новый экран сверху');
   n.w.scrollY = 300; n.go('seller', { keep: false }); assert.equal(n.w.scrollY, 0);
-  // обработчики: «stab» из столбика и из экрана (переключатель «Продажи / Доставка») — с still; из меню — без; «nav» из столбика («Комиссия») — go с keep, остальные нажатия «nav» экран не трогают
-  assert.ok(html.includes("if(t.closest&&t.closest('#tbar,#sbody'))navQuiet(()=>sellerOpen(t.dataset.t,true));") && html.includes("else sellerOpen(t.dataset.t);"), '«stab»: в столбике и на экране — с still, из меню — без');
-  assert.ok(html.includes("if(t.closest&&t.closest('#tbar .sgr'))navQuiet(()=>go(nv,{keep:true}));") && html.includes("      else go(nv);\n    }\n    menuSet(false);"), '«nav»: «Комиссия» из столбика — go с keep, из меню — обычный go');
+  // обработчики: «stab» из ряда подразделов и с экрана (переключатель «Продажи / Доставка») — с still; с нижней панели — наверх (а на открытой группе только наверх); из меню — наверх; «nav» из ряда подразделов («Комиссия») — go с keep, остальные нажатия «nav» экран не трогают
+  assert.ok(html.includes("else if(t.closest&&t.closest('#tbar,#sbody'))navQuiet(()=>sellerOpen(t.dataset.t,true));\n    else sellerOpen(t.dataset.t);"), '«stab»: в ряду подразделов и на экране — с still, из меню — без');
+  assert.ok(html.includes("if(t.closest&&t.closest('#sbar')){if(t.getAttribute('aria-pressed')==='true')window.scrollTo(0,0);else navQuiet(()=>sellerOpen(t.dataset.t))}"), '«stab» с нижней панели: открытая группа — только наверх, другая — раздел сверху, без записи шага');
+  assert.ok(html.includes("if(t.closest&&t.closest('#tbar,#sbar')&&(S.view==='seller'||(S.view==='comm'&&!commOwn())))navQuiet(()=>go(nv,{keep:true}));") && html.includes("\n      else go(nv);\n    }\n    menuSet(false);"), '«nav»: «Комиссия» у продавца — go с keep, остальное — обычный go');
   assert.ok(html.includes("render();if(!(o&&o.keep))window.scrollTo(0,0);\n  if(v==='mine')loadMine();"), 'go: ключ keep пропускает прокрутку наверх');
   // прежней плавной прокрутки к строке больше нет
   assert.ok(!html.includes('barFocus') && !html.includes('fromBar'), 'barFocus и fromBar удалены');
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), ru = rd.split('## Для разработчика')[0], dv = rd.split('## Для разработчика')[1];
-  assert.ok(ru.includes('Нажатие на раздел или подраздел экран не двигает: он стоит на месте, меняется только содержимое, а двигает экран сам пользователь') && ru.includes('То же у переключателя «Продажи / Доставка» и у «Комиссии» из столбика. Вход в компанию, открытие из меню ☰ и «Назад» по-прежнему ставят экран наверх') && !ru.includes('экран плавно прокручивается'), 'README: экран при нажатии стоит на месте');
-  assert.ok(dv.includes('`sellerOpen(tab, still)`') && dv.includes('Ключ `keep` у `go(v, o)` пропускает `window.scrollTo(0,0)`') && dv.includes('`barFocus()` с плавной прокруткой к строке больше нет') && !dv.includes('fromBar'), 'README (разработчик): still и keep');
+  assert.ok(ru.includes('Нажатие на подраздел или на переключатель «Продажи / Доставка» экран не двигает: он стоит на месте, меняется только содержимое, а двигает экран сам пользователь') && ru.includes('Новый раздел с кнопки внизу открывается сверху') && ru.includes('Вход в компанию, открытие из меню ☰ и «Назад» тоже ставят экран наверх') && !ru.includes('экран плавно прокручивается'), 'README: экран при нажатии стоит на месте');
+  assert.ok(dv.includes('`sellerOpen(tab, true)`') && dv.includes('`still`: только перерисовывает без `scrollTo`') && dv.includes('Ключ `keep` у `go(v, o)` пропускает `window.scrollTo(0,0)`') && dv.includes('функции `barFocus()` с плавной прокруткой к строке больше нет') && !dv.includes('fromBar'), 'README (разработчик): still и keep');
+});
+
+await t('нижняя панель продавца: рисуется при каждой перерисовке полоски, прячется там, где групп нет, не рисуется заново без нужды; при печати прячется', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i > 0, 'есть ' + a); const j = html.indexOf(b, i + a.length); assert.ok(j > i, 'есть конец ' + b); return html.slice(i, j); };
+  const ps = cut('function paintSbar(){', '\nfunction paintBar(){');
+  const mk = (h) => { const nav = { hidden: true, dataset: {}, attrs: {}, writes: 0, setAttribute(k, v) { this.attrs[k] = v; }, _h: '', get innerHTML() { return this._h; }, set innerHTML(v) { this._h = v; this.writes++; } };
+    const cls = new Set(), doc = { getElementById: id => id === 'sbar' ? nav : null, body: { classList: { toggle: (c, on) => on ? cls.add(c) : cls.delete(c), contains: c => cls.has(c) } } };
+    const st = { h };
+    const f = new Function('document', 'sbarHTML', 'L', ps + '\nreturn paintSbar;')(doc, () => st.h, (ru, uz) => ru);
+    return { nav, cls, f, st }; };
+  let m = mk('<button class="nvb">x</button>'); m.f();
+  assert.equal(m.nav.hidden, false); assert.equal(m.nav._h, '<button class="nvb">x</button>'); assert.ok(m.cls.has('hasbar'), 'панель есть: у страницы отступ снизу'); assert.equal(m.nav.attrs['aria-label'], 'Разделы');
+  m.f(); m.f(); assert.equal(m.nav.writes, 1, 'то же содержимое: заново не рисуется (фокус и нажатие не сбиваются)');
+  m.st.h = '<button class="nvb">y</button>'; m.f(); assert.equal(m.nav.writes, 2); assert.equal(m.nav._h, '<button class="nvb">y</button>', 'число сменилось: перерисована');
+  m.st.h = ''; m.f(); assert.equal(m.nav.hidden, true, 'другой экран: панель спрятана'); assert.ok(!m.cls.has('hasbar'), 'и отступа снизу нет'); assert.equal(m.nav._h, '', 'содержимое очищено');
+  m.st.h = '<button class="nvb">x</button>'; m.f(); assert.equal(m.nav.hidden, false); assert.ok(m.cls.has('hasbar'), 'вернулись в панель продавца: снова видна');
+  const noNav = new Function('document', 'sbarHTML', 'L', ps + '\nreturn paintSbar;')({ getElementById: () => null, body: { classList: { toggle() { throw new Error('не должно'); } } } }, () => '', (a) => a);
+  noNav();   // нет элемента: тихо
+  // paintBar зовёт её первой строкой (и когда нет #tbar), чтобы панель не отставала от экрана
+  assert.ok(/function paintBar\(\)\{\n  paintSbar\(\);\n  const bar=document\.getElementById\('tbar'\);\n  if\(!bar\)return;/.test(html), 'paintBar: сначала панель, потом полоска');
+  const rdk = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rdk.split('## Для разработчика')[0].includes('Пока вы печатаете (открыта клавиатура), нижняя панель прячется, чтобы не съедать экран'), 'README: про клавиатуру');
+  // клавиатура: прячем панель, пока человек печатает
+  const kb = new Function(cut('const kbField=', '\ndocument.addEventListener(\'focusin\'') + '\nreturn kbField;')();
+  const el = (tagName, type) => ({ tagName, type });
+  for (const [e, want] of [[el('INPUT', 'text'), true], [el('INPUT', 'tel'), true], [el('INPUT', 'number'), true], [el('INPUT', 'search'), true], [el('TEXTAREA'), true], [el('SELECT'), true], [el('INPUT', 'checkbox'), false], [el('INPUT', 'radio'), false], [el('INPUT', 'file'), false], [el('INPUT', 'button'), false], [el('BUTTON'), false], [el('DIV'), false], [null, false], [undefined, false]]) assert.equal(kb(e), want, 'kbField: ' + (e && e.tagName + ':' + (e.type || '')));
+  assert.ok(html.includes("document.addEventListener('focusin',e=>{if(kbField(e.target))document.documentElement.classList.add('kb')});") && html.includes("document.addEventListener('focusout',()=>{setTimeout(()=>{if(!kbField(document.activeElement))document.documentElement.classList.remove('kb')},60)});"), 'слушатели фокуса: класс kb ставится и снимается');
 });
 
 /* ---------- итог ---------- */
