@@ -1451,6 +1451,9 @@ function agSum(list, got) {
   }
   return t;
 }
+/* Деньги, которые агент принял у покупателей в счёт долга: у компании agc:<ключ агента> = {id, n, cash, rows}; agcx — список ключей.
+   Наличные лежат у агента, пока продавец не запишет «Получил от агента». */
+const AGK_RE = /^(a[a-z0-9]{3,10}|[ou]\d{1,15})$/, AGC_KEEP = 100, AGC_SHOW = 20;
 const agEarn = (ds, pct) => Math.round((Number(ds) || 0) * (Number(pct) || 0) / 100);
 /* «Новые заказы»: заказы по звонку, которые доставщик записал заранее. Не больше CALL_MAX записей у доставщика, дата не дальше CALL_DAYS вперёд;
    CALL_CHARS ограничивает весь список одного доставщика, чтобы он умещался в одно значение хранилища (128 КиБ). */
@@ -2992,7 +2995,15 @@ export class Shop {
     // итоги агента: в каком состоянии заказы, которые он принял (номера из его журнала на площадке)
     if (path === '/__/agent-orders') {
       const ids = Array.isArray(b.ids) ? b.ids.filter(x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,20}$/.test(x)).slice(0, AG_LOG_MAX) : [];
-      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0 })) });
+      const c = AGK_RE.test(String(b.k || '')) ? await this.st.get('agc:' + b.k) : null;
+      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0 })), cash: c ? Number(c.cash) || 0 : 0 });
+    }
+    // долг покупателя у этой компании и наличные агента здесь (для карточки покупателя у агента)
+    if (path === '/__/agent-debt') {
+      const uid = Number(b.uid), k = String(b.k || '');
+      if (!Number.isSafeInteger(uid) || uid <= 0 || !AGK_RE.test(k)) return json({ error: 'bad_request' }, 400);
+      const lh = await this.st.get('lh:' + uid), c = await this.st.get('agc:' + k);
+      return json({ bal: lh ? Number(lh.bal) || 0 : 0, cash: c ? Number(c.cash) || 0 : 0 });
     }
     // вход своего агента по ссылке-приглашению: «/start g_<дистрибьютор>_<ключ>» разбирает площадка
     if (path === '/__/sagent-join') {
@@ -3112,6 +3123,12 @@ export class Shop {
       const r = await this.readBody(request, 20000);
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, r.err || 400);
       return await this.agentOrder(u, r.body);
+    }
+    // агент принял у покупателя наличные в счёт долга: долг уменьшается сразу, деньги числятся на агенте до сдачи продавцу
+    if (path === '/api/agent/debt-pay' && method === 'POST') {
+      const r = await this.readBody(request, 2000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, r.err || 400);
+      return await this.agentDebtPay(u, r.body);
     }
     if (path === '/api/cancel' && method === 'POST') {
       const r = await this.readBody(request, 2000);
@@ -3303,6 +3320,13 @@ export class Shop {
         return json({ stats: await this.dlvStats('', Number(q.get('days')), Number(q.get('lim'))) });
       }
       if (path === '/api/admin/debts' && method === 'GET') return json(await this.debtList());
+      if (path === '/api/admin/agent-cash' && method === 'GET') return json(await this.agCashList());
+      const acm = path.match(/^\/api\/admin\/agent-cash\/(c[a-z0-9]{6})\/take$/);
+      if (acm && method === 'POST') {
+        const r = await this.readBody(request, 500);
+        if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+        return await this.agCashTake(acm[1], r.body, u);
+      }
       if (path === '/api/admin/debts/morning' && method === 'POST') {
         const r = await this.readBody(request, 500);
         if (r.err || !r.body || typeof r.body.on !== 'boolean') return json({ error: 'bad_request' }, 400);
@@ -3563,6 +3587,63 @@ export class Shop {
   /* --- заказы --- */
   /* Заказ агента: площадка проверяет, что покупатель из зоны агента, и называет его номер аккаунта (у покупателя без Telegram — «заготовку»).
      Дальше всё как у обычного заказа: те же проверки, остатки, уведомления продавцу; имя и телефон берутся из базы. */
+  /* Агент принимает оплату долга наличными. Покупатель тот же, что и для заказа агента (площадка проверяет район и компанию).
+     Сумма не больше долга; покупатель с Telegram получает обычный вопрос «Верно?». */
+  async agentDebtPay(u, body) {
+    if (!this.env.HUB) return json({ error: 'no_hub' }, 403);
+    const amount = Number(body.amount);
+    if (!validBid(body.bid) || !Number.isInteger(amount) || amount < 1 || amount > MAX_PAY) return json({ error: 'bad_request' }, 400);
+    let hb = null;
+    try { hb = await hubCall(this.env, '/__/sale-buyer', { uid: u.id, did: this.did, bid: body.bid, peek: 1 }); } catch (e) { console.error('agent buyer failed', e && e.message || e); }
+    if (!hb || !hb.ok || !hb.buyer) return json({ error: hb && hb.error === 'forbidden' ? 'not_agent' : hb && hb.error === 'not_found' ? 'no_buyer' : 'hub_down' }, hb && hb.error === 'forbidden' ? 403 : hb && hb.error === 'not_found' ? 404 : 502);
+    const suid = Number(hb.buyer.uid), k = hb.ag && String(hb.ag.k || ''), an = cleanStr((hb.ag && hb.ag.n) || '', 40);
+    if (!Number.isSafeInteger(suid) || suid <= 0 || !AGK_RE.test(k)) return json({ error: 'hub_down' }, 502);
+    const { lh } = await this.lgLoad(suid);
+    const bal = lh ? Number(lh.bal) || 0 : 0;
+    if (bal <= 0) return json({ error: 'no_debt' }, 409);
+    if (amount > bal) return json({ error: 'over_debt', bal }, 409);
+    const who = lh.name || lh.org || hb.buyer.name || '';
+    const row = { k: 'pay', d: -amount, a: amount, m: 'cash', by: u.id, bn: an, agk: k, agn: an, note: cleanStr(body.note || '', LG_NOTE), cf: 'wait' };
+    const res = await this.lgAdd(suid, [row]);
+    const c = (await this.st.get('agc:' + k)) || { id: 'c' + randId(6).toLowerCase(), n: an, cash: 0, rows: [] };
+    c.n = an || c.n; c.cash = (Number(c.cash) || 0) + amount;
+    c.rows = c.rows.concat([{ t: new Date().toISOString(), k: 'in', a: amount, nm: cleanStr(who, 60), du: suid, n: res.ns[0] }]).slice(-AGC_KEEP);
+    res.put['agc:' + k] = c;
+    const idx = (await this.st.get('agcx')) || [];
+    if (!idx.includes(k)) res.put.agcx = idx.concat([k]);
+    await this.st.put(res.put);
+    await this.askConfirm(suid, res.ns[0]);
+    try { await hubCall(this.env, '/__/agent-cash-at', { k, did: this.did }); } catch (e) { console.error('agent cash index failed', e && e.message || e); }
+    await this.notifyAdmins(biL(() => L('💰 Агент ' + an + ' принял оплату долга наличными: ' + (who || 'покупатель') + ', ' + money(amount) + '. Деньги у агента, пока вы не запишете «Получил».',
+      '💰 Agent ' + an + ' qarz toʻlovini naqd qabul qildi: ' + (who || 'xaridor') + ', ' + money(amount) + '. «Oldim» deb yozmaguningizcha pul agentda.')));
+    return json({ ok: true, bal: res.hdr.bal, cash: c.cash });
+  }
+  /* «Деньги у агентов» для продавца: у кого сколько на руках и последние записи. Ключ агента наружу не уходит, только номер записи. */
+  async agCashList() {
+    const idx = (await this.st.get('agcx')) || [], items = [];
+    for (const k of idx) {
+      const c = await this.st.get('agc:' + k);
+      if (c) items.push({ id: c.id, name: c.n || '', cash: Number(c.cash) || 0, rows: c.rows.slice(-AGC_SHOW).reverse().map(x => ({ t: x.t, k: x.k, a: x.a, nm: x.nm || '', bn: x.bn || '' })) });
+    }
+    items.sort((a, b) => b.cash - a.cash || String(a.name).localeCompare(String(b.name)));
+    return { items, total: items.reduce((a, x) => a + x.cash, 0) };
+  }
+  /* Продавец записывает, что получил деньги от агента: сумма не больше того, что у агента на руках. */
+  async agCashTake(id, body, u) {
+    const amount = Number(body.amount);
+    if (!Number.isInteger(amount) || amount < 1 || amount > MAX_PAY) return json({ error: 'bad_request' }, 400);
+    const idx = (await this.st.get('agcx')) || [];
+    for (const k of idx) {
+      const c = await this.st.get('agc:' + k);
+      if (!c || c.id !== id) continue;
+      if (amount > (Number(c.cash) || 0)) return json({ error: 'over_cash', cash: Number(c.cash) || 0 }, 409);
+      c.cash = (Number(c.cash) || 0) - amount;
+      c.rows = c.rows.concat([{ t: new Date().toISOString(), k: 'out', a: amount, by: u.id, bn: whoName(u) }]).slice(-AGC_KEEP);
+      await this.st.put('agc:' + k, c);
+      return json(await this.agCashList());
+    }
+    return json({ error: 'not_found' }, 404);
+  }
   async agentOrder(u, body) {
     if (await this.isOff()) return json({ error: 'shop_off' }, 403);
     if (!this.env.HUB) return json({ error: 'no_hub' }, 403);
@@ -6213,6 +6294,14 @@ export class Hub {
     }
     if (path === '/__/sale-buyer') return await this.saleBuyer(b);
     if (path === '/__/agent-ordered') return json(await this.agentOrdered(b));
+    // компания, где у агента есть записи о принятых деньгах: её видно в «План и итоги» и без заказов
+    if (path === '/__/agent-cash-at') {
+      const k = String(b.k || '');
+      if (!AGK_RE.test(k) || !validDid(b.did)) return json({ error: 'bad_request' }, 400);
+      const list = (await this.st.get('agcd:' + k)) || [];
+      if (!list.includes(b.did)) await this.st.put('agcd:' + k, list.concat([b.did]).slice(-50));
+      return json({ ok: true });
+    }
     if (path === '/__/agent-log') {
       const k = String(b.k || ''), mon = String(b.mon || '');
       if (!/^(a[a-z0-9]{3,10}|[ou]\d{1,15})$/.test(k) || !/^\d{4}-\d{2}$/.test(mon) || !validDid(b.d)) return json({ error: 'bad_request' }, 400);
@@ -6664,7 +6753,8 @@ export class Hub {
     // свой агент продавца заказывает только у своих компаний
     if (role.r === 'agent' && role.ag.dids && !role.ag.dids.includes(b.did)) return json({ error: 'forbidden' }, 403);
     let suid = Number(rec.uid) || 0;
-    if (suid) {
+    if (b.peek) suid = suid || vuOf(rec.id);   // только узнать покупателя (оплата долга): ничего не записываем
+    else if (suid) {
       const list = await this.userShops(suid, b.did);
       if (!list.includes(b.did)) await this.st.put('u:' + suid, list.concat([b.did]));
     } else {
@@ -6735,7 +6825,33 @@ export class Hub {
       return json({ day: today, today, items: vz });
     }
     if (path === '/api/hub/agent/stats' && method === 'GET') return json(await this.agentStats(role, k, new URL(request.url).searchParams.get('mon')));
+    if (path === '/api/hub/agent/debts' && method === 'GET') {
+      const d = await this.agentDebts(role, k, new URL(request.url).searchParams.get('bid'));
+      return json(d, d.error ? ({ bad_request: 400, not_found: 404, forbidden: 403 })[d.error] : 200);
+    }
     return json({ error: 'not_found' }, 404);
+  }
+  /* Долги покупателя по компаниям, где он покупал (для агента: только его компании), и наличные агента в каждой из них. */
+  async agentDebts(role, k, bid) {
+    if (!validBid(bid)) return { error: 'bad_request' };
+    const rec = await this.st.get('b:' + bid);
+    if (!rec) return { error: 'not_found' };
+    if (role.r === 'agent' && !this.inScope(role.ag, rec)) return { error: 'forbidden' };
+    const real = Number(rec.uid) || 0, uid = real || vuOf(rec.id);
+    let dids = real ? ((await this.st.get('u:' + real)) || []) : (Array.isArray(rec.vs) ? rec.vs.map(x => x.d) : []);
+    if (role.r === 'agent' && role.ag.dids) dids = dids.filter(d => role.ag.dids.includes(d));
+    dids = dids.filter((d, i, a) => validDid(d) && a.indexOf(d) === i).slice(0, 30);
+    const recs = new Map((await this.allRecs()).map(r => [r.id, r])), items = [];
+    for (const d of dids) {
+      if (!recs.has(d)) continue;
+      try {
+        const r = await shopCall(this.env, d, '/__/agent-debt', { uid, k });
+        if (r && r.ok && r.data) items.push({ d, name: recs.get(d).name || '', bal: Number(r.data.bal) || 0, cash: Number(r.data.cash) || 0 });
+        else items.push({ d, name: recs.get(d).name || '', err: 1 });
+      } catch (e) { items.push({ d, name: recs.get(d).name || '', err: 1 }); }
+    }
+    items.sort((a, b) => (b.bal || 0) - (a.bal || 0));
+    return { bid: rec.id, name: rec.name, items };
   }
   /* «План и итоги» агента за месяц: по компаниям из его журнала заказов; состояние заказов спрашиваем у компаний.
      План и процент: у агента площадки общие (ставит владелец), у своего агента продавца — у каждой компании свои (ставит продавец). */
@@ -6746,24 +6862,23 @@ export class Hub {
     log.forEach(x => { const a = byD.get(x.d) || []; a.push(x); byD.set(x.d, a); });
     const own = role.r === 'agent' && role.ag.sa ? new Map(role.ag.sa.map(x => [x.d, x])) : null;
     if (own) for (const d of own.keys()) if (!byD.has(d)) byD.set(d, []);   // компания своего агента видна и без заказов (план стоит)
+    for (const d of (await this.st.get('agcd:' + k)) || []) if (!byD.has(d) && (!own || own.has(d))) byD.set(d, []);   // и компания, где у агента деньги на руках
     const recs = new Map((await this.allRecs()).map(r => [r.id, r]));
     const rows = [];
     for (const [d, list] of byD) {
-      let got = null;
-      if (list.length) {
-        try {
-          const r = await shopCall(this.env, d, '/__/agent-orders', { ids: list.map(x => x.o) });
-          if (r && r.ok && r.data && Array.isArray(r.data.items)) got = new Map(r.data.items.map(x => [x.o, x]));
-        } catch (e) { console.error('agent orders failed', e && e.message || e); }
-      }
-      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, got));
-      if (list.length && !got) row.err = 1;
+      let got = null, cash = 0, ok = false;
+      try {
+        const r = await shopCall(this.env, d, '/__/agent-orders', { ids: list.map(x => x.o), k });
+        if (r && r.ok && r.data && Array.isArray(r.data.items)) { ok = true; got = new Map(r.data.items.map(x => [x.o, x])); cash = Number(r.data.cash) || 0; }
+      } catch (e) { console.error('agent orders failed', e && e.message || e); }
+      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, list.length ? got : null), { cash });
+      if (!ok) row.err = 1;
       const sa = own && own.get(d);
       if (sa) { row.plan = sa.plan; row.pct = sa.pct; row.earn = agEarn(row.ds, sa.pct); }
       rows.push(row);
     }
     rows.sort((a, b) => b.ds - a.ds || b.n - a.n || String(a.name).localeCompare(String(b.name)));
-    const tot = { n: 0, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0 };
+    const tot = { n: 0, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, cash: 0 };
     rows.forEach(r => { for (const f of Object.keys(tot)) tot[f] += r[f]; });
     const out = { mon, cur, rows, tot, own: !!own };
     if (role.r === 'agent' && !own) { out.plan = Number(role.ag.plan) || 0; out.pct = Number(role.ag.pct) || 0; out.earn = agEarn(tot.ds, out.pct); }

@@ -4974,13 +4974,14 @@ function dvDel(id){
 /* ---------- продавец: свои агенты ----------
    Агент компании ходит по покупателям общей базы площадки, но только в районах, которые выбрал продавец, и принимает заказы только для этой компании.
    S.sg: list — агенты, add — открыта форма «Добавить агента», name/phone/terr — что в ней вписано, blk — какие блоки карточек раскрыты. */
-function newSg(){return {ok:false,list:[],name:'',phone:'',terr:[],busy:false,add:false,blk:{},st:{}}}
+function newSg(){return {ok:false,list:[],name:'',phone:'',terr:[],busy:false,add:false,blk:{},st:{},cash:null,take:{}}}
 async function loadSagents(){
   if(!S.admin||!S.did)return;
-  const r=await api('GET','/api/admin/agents');
+  const [r,c]=await Promise.all([api('GET','/api/admin/agents'),api('GET','/api/admin/agent-cash')]);
   if(!r.ok||!r.data||!Array.isArray(r.data.agents))return;
-  const g=S.sg,same=g.ok&&JSON.stringify(r.data.agents)===JSON.stringify(g.list);
-  g.ok=true;g.list=r.data.agents;
+  const g=S.sg,cash=c.ok&&c.data&&Array.isArray(c.data.items)?c.data:g.cash;
+  const same=g.ok&&JSON.stringify(r.data.agents)===JSON.stringify(g.list)&&JSON.stringify(cash)===JSON.stringify(g.cash);
+  g.ok=true;g.list=r.data.agents;g.cash=cash;
   if(same||S.view!=='seller'||S.sellerTab!=='agents')return;
   const ae=document.activeElement;
   if(!(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)))paintSeller();
@@ -5030,9 +5031,32 @@ function sgCardHTML(c){
     +sgBlkHTML(c,'access',L('Доступ','Kirish'),st[1].toLowerCase(),acc)+'</div>';
   return h+'</div>';
 }
+/* «Деньги у агентов»: наличные, которые агенты (свои и площадки) приняли у покупателей в счёт долга и ещё не отдали */
+function agCashHTML(){
+  const c=S.sg.cash;if(!c||!c.items.length)return '';
+  const dis=S.sg.busy?' disabled':'';
+  const row=x=>'<div class="dmeta">'+esc(dShort(x.t.slice(0,10))+' '+hmTxt(x.t)+' · '+(x.k==='in'?L('принял ','qabul qildi ')+money(x.a)+(x.nm?' · '+x.nm:''):L('сдал вам ','sizga topshirdi ')+money(x.a)))+'</div>';
+  return '<div class="card"><h3>'+L('Деньги у агентов','Agentlardagi pul')+'</h3><div class="dmeta">'+esc(L('Всего на руках: ','Jami qoʻlida: ')+money(c.total))+'</div>'
+    +c.items.map(x=>'<div class="dvblk" style="padding:8px 0"><div class="dvrt"><b>'+esc(x.name||L('Агент','Agent'))+'</b><small>'+esc(L('на руках ','qoʻlida ')+money(x.cash))+'</small></div>'
+      +(x.cash>0?'<div class="pyrow"><input type="number" data-sgtake="'+esc(x.id)+'" inputmode="numeric" min="1" max="'+x.cash+'" step="1" value="'+esc(S.sg.take[x.id]||'')+'" placeholder="'+x.cash+'" aria-label="'+esc(L('Сколько получили','Qancha oldingiz'))+'"'+dis+'><button type="button" class="btn sm" data-act="sgtake" data-id="'+esc(x.id)+'"'+dis+'>'+L('Получил','Oldim')+'</button></div>':'')
+      +x.rows.slice(0,3).map(row).join('')+'</div>').join('')
+    +hintD('Долг покупателя уже уменьшен, деньги у агента. Когда он отдаст их, впишите сумму и нажмите «Получил». Пусто — получили всё.','Xaridor qarzi allaqachon kamaydi, pul agentda. U berganida summani yozib «Oldim»ni bosing. Boʻsh — hammasini oldingiz.')+'</div>';
+}
+async function sgTake(id){
+  const g=S.sg,x=g.cash&&g.cash.items.find(i=>i.id===id);if(!x||g.busy)return;
+  const raw=String(g.take[id]||'').replace(/\s/g,''),amount=raw===''?x.cash:Number(raw);
+  if(!Number.isInteger(amount)||amount<1){toast(L('Впишите сумму целым числом','Summani butun son bilan yozing'));return}
+  if(amount>x.cash){toast(L('Это больше, чем у агента на руках','Bu agent qoʻlidagidan koʻp'));return}
+  g.busy=true;paintSeller();
+  const r=await api('POST','/api/admin/agent-cash/'+id+'/take',{amount});
+  g.busy=false;
+  if(!r.ok||!r.data||!Array.isArray(r.data.items)){toast(r.data&&r.data.error==='over_cash'?L('Это больше, чем у агента на руках','Bu agent qoʻlidagidan koʻp'):L('Не получилось. Проверьте соединение.','Muvaffaqiyatsiz. Ulanishni tekshiring.'))}
+  else{g.cash=r.data;delete g.take[id];toast(L('Записано','Yozildi'))}
+  paintSeller();
+}
 function sagentsHTML(){
   const g=S.sg;
-  let h='';
+  let h=agCashHTML();
   if(!g.ok)h+=loadingHTML();
   else if(!g.list.length)h+='<div class="empty"><b>'+L('Своих агентов пока нет','Oʻz agentlaringiz hozircha yoʻq')+'</b>'+L('Агент ходит к покупателям ваших районов и принимает у них заказы для вашей компании.','Agent tumanlaringizdagi xaridorlarga borib, kompaniyangiz uchun buyurtma qabul qiladi.')+'</div>';
   else h+='<div class="dlist">'+g.list.map(sgCardHTML).join('')+'</div>';
@@ -6798,7 +6822,7 @@ function baseLocHTML(x){
   else if(w)h+='<button type="button" class="lchip add" data-act="baseloc" data-id="'+id+'"'+(S.base.mark?' disabled':'')+'>'+ICO.pin+(busy?L('Определяем…','Aniqlanmoqda…'):L('Отметить здесь','Shu yerda belgilash'))+'</button>';
   let c='';
   if(w&&x.cloc)c='<div class="cloc"><span>'+L('Покупатель прислал точку','Xaridor nuqta yubordi')+' <i>'+L('отмечено покупателем','xaridor belgilagan')+'</i></span><span class="locbtns"><button type="button" class="btn ghost sm" data-act="map" data-lat="'+x.cloc.lat+'" data-lng="'+x.cloc.lng+'" data-t="'+esc(x.name)+'">'+L('На карте','Xaritada')+'</button><button type="button" class="btn sm" data-act="baseaccept" data-id="'+id+'"'+(S.base.mark?' disabled':'')+'>'+L('Принять','Qabul qilish')+'</button></span></div>';
-  h+=aoChip(x);
+  h+=aoChip(x)+adChip(x);
   return (h?'<div class="bloc">'+h+'</div>':'')+c;
 }
 /* «Отметить здесь» и «Обновить»: берём место, где стоит агент; не вышло — открываем форму, там можно вставить ссылку на карту */
@@ -7521,7 +7545,7 @@ function go(v,o){
   if(v==='route'&&!aoCan())v='shops';
   if(v==='agplan'&&!(isAgent()||isOwner()))v='shops';
   if(S.ao&&v!=='shop')aoEnd();   // ушли из каталога: заказ за покупателя отменяется, своя корзина агента возвращается
-  S.aop=null;
+  S.aop=null;S.adp=null;
   if(v==='wh'&&!(S.auth&&S.hub.me&&S.hub.me.wh))v='shops';
   if(v==='review'&&!isOwner())v='shops';
   if(v==='analytics'&&!isOwner())v='shops';
@@ -8084,7 +8108,7 @@ async function loadBase(reset){
 }
 /* фильтры экрана не переживают выход с него: при новом заходе список полный */
 function baseResetUI(){Object.assign(S.base,{terr:'',f:'',ag:'',ty:'',sort:'',q:'',mc:false,sheet:false,legend:false,cd:'',cx:null,cdd:null,cf:null,cbusy:false,edit:null,ferr:''});S.base.cseq++;setScrollLock()}
-function setScrollLock(){const b=S.base,v=S.rv;document.documentElement.classList.toggle('sh-open',!!(S.sv||S.aop||(S.view==='base'&&(b.sheet||b.legend||b.cd||b.mg))||(S.view==='review'&&(v.ret||v.edit))))}
+function setScrollLock(){const b=S.base,v=S.rv;document.documentElement.classList.toggle('sh-open',!!(S.sv||S.aop||S.adp||(S.view==='base'&&(b.sheet||b.legend||b.cd||b.mg))||(S.view==='review'&&(v.ret||v.edit))))}
 const ICO={
   talk:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H10l-4.5 3.5v-3.5H4z"/></svg>',
   app:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.2h2"/></svg>',
@@ -8167,6 +8191,62 @@ function aoEnd(){
   loadCart();pruneCart();
 }
 const aoBarHTML=()=>S.ao?'<div class="note aobar"><span>'+L('Заказ для: ','Buyurtma: ')+'<b>'+esc(S.ao.name)+'</b>'+(S.ao.addr?' · '+esc(S.ao.addr):'')+'</span><button type="button" class="btn ghost sm" data-act="aoend">'+L('Отменить','Bekor qilish')+'</button></div>':'';
+/* «Долг»: агент видит долг покупателя у компаний и принимает наличные в счёт долга.
+   Долг уменьшается сразу, покупатель с Telegram получает вопрос «Верно?», деньги числятся на агенте, пока продавец не запишет «Получил». */
+const adChip=x=>aoCan()?'<button type="button" class="lchip" data-act="adopen" data-id="'+esc(x.id)+'">💰 '+L('Долг','Qarz')+'</button>':'';
+async function adOpen(id){
+  const x=aoBuyer(id);if(!x)return;
+  S.adp={bid:id,name:x.name,loading:true,err:'',items:[],amt:{},busy:'',done:{}};adSheet();
+  const r=await api('GET','/api/hub/agent/debts?bid='+encodeURIComponent(id));
+  const A=S.adp;if(!A||A.bid!==id)return;
+  A.loading=false;
+  if(!r.ok||!r.data||!Array.isArray(r.data.items))A.err=adErr(r.data&&r.data.error);
+  else A.items=r.data.items;
+  adSheet();
+}
+const adErr=e=>({forbidden:L('Этот покупатель не в ваших районах','Bu xaridor sizning tumanlaringizda emas'),not_agent:L('Этот покупатель не в ваших районах','Bu xaridor sizning tumanlaringizda emas'),not_found:L('Покупатель не найден','Xaridor topilmadi'),no_buyer:L('Покупатель не найден','Xaridor topilmadi'),no_debt:L('Долга у этой компании уже нет','Bu kompaniyada endi qarz yoʻq'),over_debt:L('Сумма больше долга','Summa qarzdan katta'),bad_request:L('Впишите сумму целым числом','Summani butun son bilan yozing')}[e]||L('Не получилось. Проверьте соединение.','Muvaffaqiyatsiz. Ulanishni tekshiring.'));
+function adSheet(){
+  let el=$('#adsheet');
+  if(!S.adp){if(el)el.innerHTML='';setScrollLock();return}
+  const A=S.adp,dis=A.busy?' disabled':'';
+  if(!el){el=document.createElement('div');el.id='adsheet';view.appendChild(el)}
+  let b='';
+  if(A.loading)b+='<div class="dmeta">'+L('Смотрим долги…','Qarzlar tekshirilmoqda…')+'</div>';
+  else if(A.err)b+='<div class="err" role="alert">'+esc(A.err)+'</div>';
+  else{
+    const debt=A.items.filter(x=>x.bal>0),cash=A.items.filter(x=>x.cash>0&&!(x.bal>0));
+    if(!debt.length)b+='<div class="empty"><b>'+L('Долгов нет','Qarz yoʻq')+'</b>'+L('У этого покупателя нет долга в ваших компаниях.','Bu xaridorning kompaniyalaringizda qarzi yoʻq.')+'</div>';
+    b+=debt.map(x=>{
+      const done=A.done[x.d],v=A.amt[x.d]!==undefined?A.amt[x.d]:'';
+      return '<div class="card"><h3>'+esc(x.name||shopNameOf(x.d))+'</h3><div class="dmeta">'+esc(L('Долг: ','Qarz: ')+money(x.bal))+(x.cash>0?esc(L(' · у вас на руках ',' · qoʻlingizda ')+money(x.cash)):'')+'</div>'
+        +(done?'<div class="note">'+esc(done)+'</div>':'')
+        +'<div class="pyrow"><label for="ad-'+esc(x.d)+'">'+L('Принял наличными','Naqd qabul qildim')+'</label><input type="number" id="ad-'+esc(x.d)+'" data-ad="'+esc(x.d)+'" inputmode="numeric" min="1" max="'+x.bal+'" step="1" value="'+esc(v)+'" placeholder="'+x.bal+'"'+dis+'><span class="rnote" style="margin:0">'+L('сум','soʻm')+'</span></div>'
+        +'<div class="pyrow"><button type="button" class="btn sm" data-act="adpay" data-did="'+esc(x.d)+'"'+dis+'>'+(A.busy===x.d?L('Записываем…','Yozilmoqda…'):L('Записать оплату','Toʻlovni yozish'))+'</button></div></div>';
+    }).join('');
+    b+=cash.map(x=>'<div class="dmeta">'+esc((x.name||shopNameOf(x.d))+L(': долга нет, у вас на руках ',': qarz yoʻq, qoʻlingizda ')+money(x.cash))+'</div>').join('');
+    if(A.items.some(x=>x.err))b+='<div class="dmeta">'+L('Часть компаний сейчас не ответила. Попробуйте позже.','Ayrim kompaniyalar hozir javob bermadi. Keyinroq urinib koʻring.')+'</div>';
+    b+=hintD('Пусто — отдал весь долг. Долг уменьшится сразу. Деньги числятся на вас, пока продавец не запишет, что получил их.','Boʻsh — butun qarzni berdi. Qarz darhol kamayadi. Sotuvchi olganini yozmaguncha pul sizda hisoblanadi.');
+  }
+  el.innerHTML='<div class="fs-bg" data-act="adpx"></div><div class="fs" role="dialog" aria-modal="true" aria-label="'+esc(L('Долг покупателя','Xaridor qarzi'))+'"><div class="fs-grab"></div>'
+    +'<div class="fs-head"><h2>'+L('Долг «','«')+esc(A.name)+L('»','» qarzi')+'</h2><button type="button" class="lnk" data-act="adpx">'+L('Закрыть','Yopish')+'</button></div><div class="fs-body">'+b+'</div></div>';
+  setScrollLock();
+}
+async function adPay(did){
+  const A=S.adp;if(!A||A.busy)return;
+  const x=A.items.find(i=>i.d===did);if(!x)return;
+  const raw=String(A.amt[did]===undefined?'':A.amt[did]).replace(/\s/g,''),amount=raw===''?x.bal:Number(raw);
+  if(!Number.isInteger(amount)||amount<1){toast(adErr('bad_request'));return}
+  if(amount>x.bal){toast(adErr('over_debt'));return}
+  A.busy=did;adSheet();
+  const r=await api('POST','/api/agent/debt-pay',{bid:A.bid,amount},did);
+  if(S.adp!==A)return;
+  A.busy='';
+  if(!r.ok||!r.data){toast(adErr(r.data&&r.data.error));if(r.data&&r.data.bal!==undefined)x.bal=r.data.bal;adSheet();return}
+  x.bal=Number(r.data.bal)||0;x.cash=Number(r.data.cash)||0;delete A.amt[did];
+  A.done[did]=L('Записано: ','Yozildi: ')+money(amount)+'. '+(x.bal>0?L('Осталось ','Qoldi ')+money(x.bal)+'.':L('Долг закрыт.','Qarz yopildi.'));
+  toast(L('Оплата записана','Toʻlov yozildi'));
+  adSheet();
+}
 const aoBuyerHTML=()=>'<div class="full"><div class="lab">'+L('Покупатель','Xaridor')+'</div><div class="aobuy"><b>'+esc(S.ao.name)+'</b>'+(S.ao.phone?' · '+esc(S.ao.phone):'')+'</div>'+hintD('Имя и телефон продавец получит из базы покупателей.','Ism va telefonni sotuvchi xaridorlar bazasidan oladi.')+'</div>';
 
 /* «Маршрут на день»: покупатели района агента, ближайшие сверху. «Был здесь» отмечает визит по геолокации, с заказом или без. */
@@ -8229,11 +8309,12 @@ function renderAgPlan(){
     const bad='<div class="dmeta">'+L('Компания сейчас не ответила: суммы показаны по заказам, как вы их приняли.','Kompaniya hozir javob bermadi: summalar siz qabul qilgan buyurtmalar boʻyicha koʻrsatilgan.')+'</div>';
     if(d.own){   // свой агент продавца: план и процент у каждой компании свои
       if(!d.rows.length)h+='<div class="empty"><b>'+L('Пока пусто','Hozircha boʻsh')+'</b>'+L('Здесь появятся заказы, которые вы приняли у покупателей.','Bu yerda xaridorlardan qabul qilgan buyurtmalaringiz chiqadi.')+'</div>';
-      h+=d.rows.map(x=>'<div class="card"><h3>'+esc(x.name||L('Компания','Kompaniya'))+'</h3>'+agSumHTML(x,Number(x.plan)||0,Number(x.pct)||0,x.earn||0)+(x.err?bad:'')+'</div>').join('');
+      h+=d.rows.map(x=>'<div class="card"><h3>'+esc(x.name||L('Компания','Kompaniya'))+'</h3>'+agSumHTML(x,Number(x.plan)||0,Number(x.pct)||0,x.earn||0)+(x.cash>0?'<div class="note">'+esc(L('У вас на руках: ','Qoʻlingizda: ')+money(x.cash)+L('. Отдайте продавцу.','. Sotuvchiga topshiring.'))+'</div>':'')+(x.err?bad:'')+'</div>').join('');
       if(d.rows.length>1&&d.earn>0)h+='<div class="note">'+esc(L('Заработок за месяц всего: ','Oy boʻyicha jami daromad: ')+money(d.earn))+'</div>';
     }else{
       h+='<div class="card">'+agSumHTML(d.tot,Number(d.plan)||0,Number(d.pct)||0,d.earn||0)+'</div>';
-      if(d.rows.length)h+='<div class="card"><h3>'+L('По компаниям','Kompaniyalar boʻyicha')+'</h3>'+d.rows.map(x=>'<div class="dvr"><div class="dvrt"><b>'+esc(x.name||L('Компания','Kompaniya'))+'</b><small>'+esc(L('выдано ','topshirildi ')+money(x.ds)+' · '+L('в работе ','jarayonda ')+money(x.ws))+'</small>'+(x.err?'<small>'+L('компания не ответила','kompaniya javob bermadi')+'</small>':'')+'</div></div>').join('')+'</div>';
+      if(d.tot.cash>0)h+='<div class="note">'+esc(L('У вас на руках: ','Qoʻlingizda: ')+money(d.tot.cash)+L('. Отдайте каждой компании её деньги: ','. Har bir kompaniyaga oʻz pulini topshiring: ')+d.rows.filter(x=>x.cash>0).map(x=>(x.name||L('компания','kompaniya'))+' '+money(x.cash)).join(', ')+'.')+'</div>';
+      if(d.rows.some(x=>x.n))h+='<div class="card"><h3>'+L('По компаниям','Kompaniyalar boʻyicha')+'</h3>'+d.rows.filter(x=>x.n).map(x=>'<div class="dvr"><div class="dvrt"><b>'+esc(x.name||L('Компания','Kompaniya'))+'</b><small>'+esc(L('выдано ','topshirildi ')+money(x.ds)+' · '+L('в работе ','jarayonda ')+money(x.ws))+'</small>'+(x.err?'<small>'+L('компания не ответила','kompaniya javob bermadi')+'</small>':'')+'</div></div>').join('')+'</div>';
       else h+='<div class="empty"><b>'+L('Заказов за этот месяц нет','Bu oy buyurtmalar yoʻq')+'</b>'+L('Здесь появятся заказы, которые вы приняли у покупателей.','Bu yerda xaridorlardan qabul qilgan buyurtmalaringiz chiqadi.')+'</div>';
     }
     h+='<p class="lead dvlead">'+L('Выдано — заказы, которые покупатель уже получил. Процент считается только с них. Отменённые заказы не считаются. План и процент ставит тот, на кого вы работаете.','Topshirildi — xaridor allaqachon olgan buyurtmalar. Foiz faqat ulardan hisoblanadi. Bekor qilinganlar hisoblanmaydi. Reja va foizni siz ishlaydigan kishi belgilaydi.')+'</p>';
@@ -8277,6 +8358,7 @@ function renderRoute(){
   }
   view.innerHTML=h+'</div>';
   if(S.aop)aoSheet();
+  if(S.adp)adSheet();
 }
 function rtCardHTML(x){
   const v=S.rt.vis[x.id],busy=S.rt.busy===x.id,id=esc(x.id);
@@ -8286,7 +8368,7 @@ function rtCardHTML(x){
     :'<button type="button" class="btn sm" data-act="rtvisit" data-id="'+id+'"'+(S.rt.busy?' disabled':'')+'>'+(busy?L('Отмечаем…','Belgilanmoqda…'):L('Был здесь','Shu yerda boʻldim'))+'</button>';
   return '<article class="bcard"><div class="bh"><h3>'+esc(x.name)+'</h3>'+mark+'<span class="dtag">'+esc(rtTerrName(x.terr))+'</span></div>'
     +(x.addr?'<div class="dmeta">'+esc(x.addr)+'</div>':'')
-    +'<div class="bloc"><span class="lchips">'+loc+'</span>'+aoChip(x)+'</div>'
+    +'<div class="bloc"><span class="lchips">'+loc+'</span>'+aoChip(x)+adChip(x)+'</div>'
     +'<div class="bact"><a class="bphone" href="'+esc(telHref(x.phone))+'">'+ICO.tel+'<span>'+esc(x.phone)+'</span></a><div class="bic">'+btn+'</div></div></article>';
 }
 function rtNear(){
@@ -8325,6 +8407,7 @@ function renderBase(){
   }
   view.innerHTML=h+'</div>';
   if(b.loaded)paintBase();
+  if(S.adp)adSheet();
 }
 /* дополнительные номера магазина (заказывает с нескольких номеров): все с кнопкой звонка */
 function phonesMoreHTML(x){
@@ -9830,6 +9913,9 @@ document.addEventListener('click',e=>{
   else if(a==='aopick')aoPick(t.dataset.id);
   else if(a==='aogo')aoStart(t.dataset.id,t.dataset.did);
   else if(a==='aopx'){S.aop=null;aoSheet()}
+  else if(a==='adopen')adOpen(t.dataset.id)
+  else if(a==='adpx'){S.adp=null;adSheet()}
+  else if(a==='adpay')adPay(t.dataset.did)
   else if(a==='aoend'){const v=S.ao?S.ao.from:'base';aoEnd();go(v)}
   else if(a==='aoback'){S.shopPlaced=null;go(t.dataset.v==='route'?'route':'base')}
   else if(a==='rtreload'){S.rt.err=false;renderRoute();loadRoute(true)}
@@ -10274,6 +10360,7 @@ document.addEventListener('click',e=>{
   else if(a==='sgdel')sgDel(t.dataset.id)
   else if(a==='sgblk'){const k=t.dataset.id+':'+t.dataset.k;S.sg.blk[k]=!S.sg.blk[k];paintSeller();if(S.sg.blk[k]&&t.dataset.k==='plan')sgStats(t.dataset.id)}
   else if(a==='sgmon')sgStats(t.dataset.id,t.dataset.v)
+  else if(a==='sgtake')sgTake(t.dataset.id)
   else if(a==='sgplan')sgPlan(t.dataset.id)
   else if(a==='dvlink')dvLink(t.dataset.id)
   else if(a==='dvdel')dvDel(t.dataset.id)
@@ -10380,6 +10467,8 @@ document.addEventListener('input',e=>{
   else if(t.dataset.olegal!==undefined)S.own.legals[t.dataset.olegal]=t.value;
   else if(t.dataset.cm!==undefined)S.cm[t.dataset.cm]=t.value;
   else if(t.dataset.cmo!==undefined){const f=S.cm.ow[t.dataset.did]||(S.cm.ow[t.dataset.did]={a:'',note:'',open:true});f[t.dataset.cmo]=t.value}
+  else if(t.dataset.ad!==undefined&&S.adp)S.adp.amt[t.dataset.ad]=t.value;
+  else if(t.dataset.sgtake!==undefined)S.sg.take[t.dataset.sgtake]=t.value;
   else if(t.dataset.bq!==undefined){S.base.q=t.value;clearTimeout(S.base.qt);S.base.qt=setTimeout(()=>loadBase(true),350)}
   else if(t.dataset.bf!==undefined)S.base.fm[t.dataset.bf]=t.value;
   else if(t.dataset.bph!==undefined)S.base.fm.ph[Number(t.dataset.bph)]=t.value;
