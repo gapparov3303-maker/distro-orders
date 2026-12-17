@@ -158,6 +158,11 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .stat small{display:block;font-size:12px;color:var(--ink-2)}
 .stat b{font:700 16px/1.3 var(--f-display);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .stat.hot{background:var(--accent-soft);border-color:var(--accent)}
+/* план агента: полоска выполнения */
+.agbar{height:8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--edge);overflow:hidden;margin:6px 0 2px}
+.agbar i{display:block;height:100%;background:var(--accent)}
+.agmon{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+.agmon b{font:700 15px/1.3 var(--f-display)}
 .payb{display:grid;gap:8px;background:var(--surface-2);border:1px solid var(--edge);border-radius:12px;padding:10px 12px;margin-top:4px}
 .payb .pt{font-weight:700;font-size:14px}
 /* раздел «Доставка»: вкладки одним рядом, одна кнопка продажи, одна рамка «нужно сделать», сжатые строки заказов */
@@ -1330,6 +1335,7 @@ const S={
   rv:{seg:'wait',items:[],counts:{wait:0,ret:0,ok:0},shops:[],loaded:false,err:false,q:'',did:'',cat:'',busy:false,ret:null,rtxt:'',edit:null},
   ao:null,aop:null,
   rt:{terr:'',near:null,geo:false,items:[],vis:{},terrs:[],mine:[],counts:{},total:0,more:false,loaded:false,err:false,busy:'',seq:0},
+  ap:{mon:'',d:null,err:false,seq:0},
   base:{role:'',loaded:false,err:false,items:[],total:0,all:0,counts:{},tcounts:{},fcounts:{},ty:'',unchk:0,tmore:false,terrs:[],mine:[],agents:[],more:false,terr:'',f:'',ag:'',sort:'',sheet:false,legend:false,q:'',busy:false,seq:0,qt:null,edit:null,fm:{},ferr:'',near:null,link:'',locBusy:false,mark:'',mc:false,cd:'',cx:null,cdd:null,cf:null,cbusy:false,cseq:0,mg:null}
 };
 const view=$('#view');
@@ -1979,6 +1985,8 @@ function menuGroups(){
   if(S.courier&&S.did&&(!as||as==='courier'))work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:'hub'},b:subSum(crTabs().filter(x=>x[0]!=='calls')),c:'',on:cur==='courier'});
   if(canBase()&&(!as||as==='seller'||as==='agent'))work.push(mk('base',L('Покупатели','Xaridorlar'),'users'));
   if((isAgent()&&(!as||as==='agent'))||(isOwner()&&as==='agent'))work.push(mk('route',L('Маршрут на день','Kunlik marshrut'),'route'));
+  /* у владельца в обычном виде строки нет: итоги своих агентов он видит в «Люди → Агенты», а меню не длиннее 13 строк */
+  if((isAgent()&&!isOwner()&&(!as||as==='agent'))||(isOwner()&&as==='agent'))work.push(mk('agplan',L('План и итоги','Reja va natijalar'),'chart'));
   if(S.auth&&S.hub.me&&S.hub.me.wh&&!as)work.push(mk('wh',L('Склад','Ombor'),'ware',{b:whWaiting(),c:'bad'}));
   if(work.length)g.push([L('Моя работа','Mening ishim'),work]);
   if(isOwner()&&!as){
@@ -4966,7 +4974,7 @@ function dvDel(id){
 /* ---------- продавец: свои агенты ----------
    Агент компании ходит по покупателям общей базы площадки, но только в районах, которые выбрал продавец, и принимает заказы только для этой компании.
    S.sg: list — агенты, add — открыта форма «Добавить агента», name/phone/terr — что в ней вписано, blk — какие блоки карточек раскрыты. */
-function newSg(){return {ok:false,list:[],name:'',phone:'',terr:[],busy:false,add:false,blk:{}}}
+function newSg(){return {ok:false,list:[],name:'',phone:'',terr:[],busy:false,add:false,blk:{},st:{}}}
 async function loadSagents(){
   if(!S.admin||!S.did)return;
   const r=await api('GET','/api/admin/agents');
@@ -4977,7 +4985,7 @@ async function loadSagents(){
   const ae=document.activeElement;
   if(!(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)))paintSeller();
 }
-const sgErr=er=>({bad_name:L('Введите имя (от 2 букв)','Ismni kiriting (kamida 2 harf)'),bad_phone:L('Проверьте номер телефона','Telefon raqamini tekshiring'),bad_terr:L('Выберите районы из списка','Tumanlarni roʻyxatdan tanlang'),too_many:L('Слишком много агентов','Agentlar juda koʻp')}[er]||L('Не получилось. Проверьте соединение.','Muvaffaqiyatsiz. Ulanishni tekshiring.'));
+const sgErr=er=>agPlanErr(er)||({bad_name:L('Введите имя (от 2 букв)','Ismni kiriting (kamida 2 harf)'),bad_phone:L('Проверьте номер телефона','Telefon raqamini tekshiring'),bad_terr:L('Выберите районы из списка','Tumanlarni roʻyxatdan tanlang'),too_many:L('Слишком много агентов','Agentlar juda koʻp')}[er]||L('Не получилось. Проверьте соединение.','Muvaffaqiyatsiz. Ulanishni tekshiring.'));
 const sgTerrName=id=>{const t=S.hub.terrs.find(x=>x.id===id);return t?t.name:''};
 const sgTerrSum=list=>{const n=(list||[]).map(sgTerrName).filter(Boolean);return n.length?n.join(', '):L('районы не выбраны','tumanlar tanlanmagan')};
 /* кнопки районов площадки: нажатый район — в работе у агента */
@@ -5012,7 +5020,13 @@ function sgCardHTML(c){
   const acc=(c.joined?dvRow(L('Доступ в приложение','Ilovaga kirish'),c.on?L('сейчас работает','hozir ishlayapti'):L('сейчас отключён','hozir oʻchirilgan'),btn('sgon',c.on?L('Отключить','Oʻchirib qoʻyish'):L('Включить','Yoqish'))):'')
     +dvRow(L('Ссылка для входа','Kirish havolasi'),L('прежняя перестанет работать','eskisi ishlamay qoladi'),btn('sglink',c.joined?L('Новая ссылка','Yangi havola'):L('Обновить ссылку','Havolani yangilash')))
     +dvRow(L('Удалить агента','Agentni oʻchirish'),L('покупатели и заказы останутся','xaridorlar va buyurtmalar qoladi'),trashBtn('sgdel',c.id,L('Удалить агента','Agentni oʻchirish'),dis));
+  const sst=g.st[c.id],sd=sst&&sst.d;
+  const plan=agPlanForm('sg',c.id,c.plan,c.pct,'sgplan',dis)
+    +'<div class="pt" style="margin-top:10px">'+L('Итоги за месяц','Oy natijalari')+'</div>'
+    +(sd?agMonBar(sd,'sgmon',c.id)+agSumHTML(sd,Number(sd.plan)||0,Number(sd.pct)||0,sd.earn||0)+(sd.err?'<div class="dmeta">'+L('Итоги сейчас не загрузились, попробуйте позже.','Natijalar hozir yuklanmadi, keyinroq urinib koʻring.')+'</div>':'')
+      :'<div class="dmeta">'+(sst&&sst.err?L('Не удалось загрузить итоги.','Natijalarni yuklab boʻlmadi.'):L('Загружаем…','Yuklanmoqda…'))+'</div>');
   h+='<div class="dvblks">'+sgBlkHTML(c,'terr',L('Районы','Tumanlar'),sgTerrSum(c.terr),sgTerrChips(c.terr||[],'sgterr',c.id,dis))
+    +sgBlkHTML(c,'plan',L('План и итоги','Reja va natijalar'),agPlanSum(c.plan,c.pct),plan)
     +sgBlkHTML(c,'access',L('Доступ','Kirish'),st[1].toLowerCase(),acc)+'</div>';
   return h+'</div>';
 }
@@ -5047,6 +5061,20 @@ async function sgAdd(){
   g.name='';g.phone='';g.terr=[];g.add=false;
   toast(L('Готово. Отправьте агенту ссылку.','Tayyor. Agentga havolani yuboring.'));
   await loadSagents();paintSeller();
+}
+/* итоги своего агента за месяц; mon пусто — текущий месяц */
+async function sgStats(id,mon){
+  const g=S.sg,cur=g.st[id]||{seq:0};cur.seq++;cur.err=false;g.st[id]=cur;const seq=cur.seq;
+  const r=await api('GET','/api/admin/agents/'+id+'/stats'+(mon?'?mon='+encodeURIComponent(mon):''));
+  if(g.st[id]!==cur||seq!==cur.seq)return;
+  if(r.ok&&r.data&&r.data.mon)cur.d=r.data;else if(!cur.d)cur.err=true;else toast(L('Не удалось загрузить. Проверьте соединение.','Yuklab boʻlmadi. Ulanishni tekshiring.'));
+  paintSeller();
+}
+async function sgPlan(id){
+  const v=agPlanRead('sg',id);
+  if(typeof v==='string'){toast(agPlanErr(v));return}
+  await sgPut(id,v);
+  const st=S.sg.st[id];sgStats(id,st&&st.d?st.d.mon:'');
 }
 async function sgPut(id,body){
   const g=S.sg;if(g.busy)return;
@@ -7471,6 +7499,7 @@ function render(){
   else if(S.view==='profile')renderProfile();
   else if(S.view==='base')renderBase();
   else if(S.view==='route')renderRoute();
+  else if(S.view==='agplan')renderAgPlan();
   else if(S.view==='wh')renderWh();
   else if(S.view==='review')renderReview();
   else if(S.view==='analytics')renderAnalytics();
@@ -7490,6 +7519,7 @@ function go(v,o){
   if(v==='owner'&&!isOwner())v='shops';
   if(v==='base'&&!canBase())v='shops';
   if(v==='route'&&!aoCan())v='shops';
+  if(v==='agplan'&&!(isAgent()||isOwner()))v='shops';
   if(S.ao&&v!=='shop')aoEnd();   // ушли из каталога: заказ за покупателя отменяется, своя корзина агента возвращается
   S.aop=null;
   if(v==='wh'&&!(S.auth&&S.hub.me&&S.hub.me.wh))v='shops';
@@ -7503,6 +7533,7 @@ function go(v,o){
   if(v==='comm'&&was!=='comm')S.cm.fo={};   // при входе на экран все карточки продавцов свёрнуты
   if(v==='base'&&was!=='base')baseResetUI();
   if(v==='route'&&was!=='route'){Object.assign(S.rt,{loaded:false,err:false,busy:'',geo:false});loadRoute(true)}
+  if(v==='agplan'&&was!=='agplan'){Object.assign(S.ap,{mon:'',d:null,err:false});loadAgPlan()}
   if(v==='feedback'&&was!=='feedback'){S.fb.sent='';S.fb.err=''}
   if(v==='become'&&was!=='become'){S.bs.ferr='';S.bs.cerr=''}
   if(v==='shops'&&!back){S.shopsCat='';S.shopsBz=''}
@@ -8140,6 +8171,75 @@ const aoBuyerHTML=()=>'<div class="full"><div class="lab">'+L('Покупате�
 
 /* «Маршрут на день»: покупатели района агента, ближайшие сверху. «Был здесь» отмечает визит по геолокации, с заказом или без. */
 function routeOpen(){go('route')}
+/* «План и итоги»: один вид для самого агента, для владельца площадки (агенты площадки) и для продавца (свои агенты).
+   Выдано — заказы, которые покупатель уже получил; процент агента считается только с них. */
+const agMonStep=(m,k)=>{let y=Number(m.slice(0,4)),n=Number(m.slice(5,7))+k;if(n<1){y--;n=12}if(n>12){y++;n=1}return y+'-'+String(n).padStart(2,'0')};
+function agMonBar(d,act,id){
+  const at=(id?' data-id="'+esc(id)+'"':'');
+  return '<div class="agmon"><button type="button" class="btn ghost sm" data-act="'+act+'"'+at+' data-v="'+agMonStep(d.mon,-1)+'" aria-label="'+esc(L('Прошлый месяц','Oldingi oy'))+'">‹</button>'
+    +'<b>'+esc(mFull(d.mon))+'</b>'
+    +'<button type="button" class="btn ghost sm" data-act="'+act+'"'+at+' data-v="'+agMonStep(d.mon,1)+'" aria-label="'+esc(L('Следующий месяц','Keyingi oy'))+'"'+(d.mon>=d.cur?' disabled':'')+'>›</button></div>';
+}
+function agSumHTML(t,plan,pct,earn){
+  const tile=(lab,v,sub,hot)=>'<div class="stat'+(hot?' hot':'')+'"><small>'+lab+'</small><b>'+v+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div>';
+  let h='<div class="stats">'+tile(L('Выдано','Topshirildi'),esc(money(t.ds)),esc(ordTxt(t.dn)),true)
+    +tile(L('В работе','Jarayonda'),esc(money(t.ws)),esc(ordTxt(t.wn)))
+    +tile(L('Отменено','Bekor qilindi'),esc(ordTxt(t.cn)))
+    +(pct>0?tile(L('Заработок','Daromad'),esc(money(earn)),esc(fmtPct(pct)+'% '+L('от выданных','topshirilganlardan'))):'')+'</div>';
+  if(plan>0){
+    const p=Math.round(t.ds*100/plan);
+    h+='<div class="dmeta">'+esc(L('План: ','Reja: ')+money(t.ds)+L(' из ',' / ')+money(plan)+' · '+p+'%')+'</div>'
+      +'<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.min(100,p)+'" aria-label="'+esc(L('Выполнение плана','Reja bajarilishi'))+'"><i style="width:'+Math.min(100,p)+'%"></i></div>';
+  }else h+='<div class="dmeta">'+L('План на месяц не задан.','Oylik reja belgilanmagan.')+'</div>';
+  return h;
+}
+/* поля плана и процента: id — у кого (агент площадки или свой агент), act — кнопка «Сохранить» */
+function agPlanForm(pre,id,plan,pct,act,dis){
+  return '<div class="pyrow"><label for="'+pre+'p-'+esc(id)+'">'+L('План на месяц, сум','Oylik reja, soʻm')+'</label><input type="number" id="'+pre+'p-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(plan||'')+'" placeholder="0"'+dis+'></div>'
+    +'<div class="pyrow"><label for="'+pre+'c-'+esc(id)+'">'+L('Процент агента','Agent foizi')+'</label><input type="text" id="'+pre+'c-'+esc(id)+'" inputmode="decimal" maxlength="5" value="'+(pct?fmtPct(pct):'')+'" placeholder="0"'+dis+'><span class="rnote" style="margin:0">%</span></div>'
+    +hintD('План — сумма выданных заказов за месяц. Процент считается только с выданных заказов. Пусто или 0 — без плана или без процента.','Reja — oy davomida topshirilgan buyurtmalar summasi. Foiz faqat topshirilgan buyurtmalardan hisoblanadi. Boʻsh yoki 0 — rejasiz yoki foizsiz.')
+    +'<div class="pyrow"><button type="button" class="btn sm" data-act="'+act+'" data-id="'+esc(id)+'"'+dis+'>'+L('Сохранить','Saqlash')+'</button></div>';
+}
+/* чтение полей: {plan,pct} или строка ошибки */
+function agPlanRead(pre,id){
+  const pe=$('#'+pre+'p-'+id),ce=$('#'+pre+'c-'+id);
+  const pr=String(pe?pe.value:'').replace(/\s/g,''),cr=String(ce?ce.value:'').replace(/\s/g,'').replace(',','.');
+  const plan=pr===''?0:Number(pr),pct=cr===''?0:Number(cr);
+  if(!Number.isInteger(plan)||plan<0)return 'bad_plan';
+  if(!Number.isFinite(pct)||pct<0||pct>50||Math.round(pct*10)!==pct*10)return 'bad_pct';
+  return {plan,pct};
+}
+const agPlanErr=e=>e==='bad_plan'?L('План — целое число сум, без копеек','Reja — butun son, soʻmda'):e==='bad_pct'?L('Процент — от 0 до 50, например 2,5','Foiz — 0 dan 50 gacha, masalan 2,5'):'';
+const agPlanSum=(plan,pct)=>(plan?L('план ','reja ')+money(plan):L('без плана','rejasiz'))+' · '+(pct?fmtPct(pct)+'%':L('без процента','foizsiz'));
+async function loadAgPlan(){
+  const A=S.ap,seq=++A.seq;
+  const r=await api('GET','/api/hub/agent/stats'+(A.mon?'?mon='+encodeURIComponent(A.mon):''));
+  if(seq!==A.seq)return;
+  if(!r.ok||!r.data||!Array.isArray(r.data.rows)){if(!A.d)A.err=true;else toast(L('Не удалось загрузить. Проверьте соединение.','Yuklab boʻlmadi. Ulanishni tekshiring.'))}
+  else{A.d=r.data;A.mon=r.data.mon;A.err=false}
+  if(S.view==='agplan')renderAgPlan();
+}
+function renderAgPlan(){
+  const A=S.ap,d=A.d;
+  let h='<div class="wrap page bpage"><h1>'+L('План и итоги','Reja va natijalar')+'</h1>';
+  if(!d&&!A.err)h+='<div class="empty"><b>'+L('Загружаем','Yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
+  else if(!d)h+='<div class="empty"><b>'+L('Не удалось загрузить','Yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и попробуйте ещё раз.','Ulanishni tekshirib, qayta urinib koʻring.')+'</div><div class="row-btns" style="margin-top:10px;justify-content:center"><button type="button" class="btn" data-act="apreload">'+L('Повторить','Qayta urinish')+'</button></div>';
+  else{
+    h+=agMonBar(d,'apmon');
+    const bad='<div class="dmeta">'+L('Компания сейчас не ответила: суммы показаны по заказам, как вы их приняли.','Kompaniya hozir javob bermadi: summalar siz qabul qilgan buyurtmalar boʻyicha koʻrsatilgan.')+'</div>';
+    if(d.own){   // свой агент продавца: план и процент у каждой компании свои
+      if(!d.rows.length)h+='<div class="empty"><b>'+L('Пока пусто','Hozircha boʻsh')+'</b>'+L('Здесь появятся заказы, которые вы приняли у покупателей.','Bu yerda xaridorlardan qabul qilgan buyurtmalaringiz chiqadi.')+'</div>';
+      h+=d.rows.map(x=>'<div class="card"><h3>'+esc(x.name||L('Компания','Kompaniya'))+'</h3>'+agSumHTML(x,Number(x.plan)||0,Number(x.pct)||0,x.earn||0)+(x.err?bad:'')+'</div>').join('');
+      if(d.rows.length>1&&d.earn>0)h+='<div class="note">'+esc(L('Заработок за месяц всего: ','Oy boʻyicha jami daromad: ')+money(d.earn))+'</div>';
+    }else{
+      h+='<div class="card">'+agSumHTML(d.tot,Number(d.plan)||0,Number(d.pct)||0,d.earn||0)+'</div>';
+      if(d.rows.length)h+='<div class="card"><h3>'+L('По компаниям','Kompaniyalar boʻyicha')+'</h3>'+d.rows.map(x=>'<div class="dvr"><div class="dvrt"><b>'+esc(x.name||L('Компания','Kompaniya'))+'</b><small>'+esc(L('выдано ','topshirildi ')+money(x.ds)+' · '+L('в работе ','jarayonda ')+money(x.ws))+'</small>'+(x.err?'<small>'+L('компания не ответила','kompaniya javob bermadi')+'</small>':'')+'</div></div>').join('')+'</div>';
+      else h+='<div class="empty"><b>'+L('Заказов за этот месяц нет','Bu oy buyurtmalar yoʻq')+'</b>'+L('Здесь появятся заказы, которые вы приняли у покупателей.','Bu yerda xaridorlardan qabul qilgan buyurtmalaringiz chiqadi.')+'</div>';
+    }
+    h+='<p class="lead dvlead">'+L('Выдано — заказы, которые покупатель уже получил. Процент считается только с них. Отменённые заказы не считаются. План и процент ставит тот, на кого вы работаете.','Topshirildi — xaridor allaqachon olgan buyurtmalar. Foiz faqat ulardan hisoblanadi. Bekor qilinganlar hisoblanmaydi. Reja va foizni siz ishlaydigan kishi belgilaydi.')+'</p>';
+  }
+  view.innerHTML=h+'</div>';
+}
 async function loadRoute(reset){
   const R=S.rt,seq=++R.seq;
   const q='/api/hub/base?terr='+encodeURIComponent(R.terr)+'&sort='+(R.near?'near&lat='+R.near.lat+'&lng='+R.near.lng:'')+(isOwner()||!isAgent()?'&sh='+encodeURIComponent(baseShop()):'')+'&off='+(reset?0:R.items.length);
@@ -9075,7 +9175,7 @@ async function ownToggle(id){
 }
 /* ---------- владелец: база, территории и агенты ---------- */
 const NAVOI_TERR=['Навои','Зарафшан','Учкудук','Кармана','Нурата','Навбахор','Конимех','Томды','Хатырчи','Кызылтепа'];
-const peopleErr=e=>({
+const peopleErr=e=>agPlanErr(e)||({
   not_found:L('Уже удалён. Обновите страницу.','Allaqachon oʻchirilgan. Sahifani yangilang.'),
   bad_name:L('Название — от 2 символов','Nomi kamida 2 belgi boʻlsin'),
   terr_dup:L('Такая территория уже есть (или нечего добавлять)','Bunday hudud bor (yoki qoʻshadigan narsa yoʻq)'),
@@ -9519,6 +9619,7 @@ function ownPeopleHTML(part){
       ?'<div class="tline"><div class="t"><small>'+esc(L('Территории','Hududlar'))+': '+esc(cnt(mine.length))+'</small></div><button type="button" class="btn sm" data-act="agtopen" data-id="'+esc(a.id)+'">'+L('Готово','Tayyor')+'</button></div>'
         +'<div class="pgrid" role="group" aria-label="'+esc(L('Территории агента','Agent hududlari'))+'">'+p.terr.map(t=>chip(t,a.terr.includes(t.id),'data-agterr="'+esc(a.id+':'+t.id)+'"')).join('')+'</div>'
       :'<div class="tline"><div class="t"><small>'+esc(L('Территории','Hududlar'))+'</small><b>'+esc(sum)+'</b></div><button type="button" class="btn ghost sm" data-act="agtopen" data-id="'+esc(a.id)+'">'+L('Изменить','Oʻzgartirish')+'</button></div>'):'')
+    +agOwnPlanHTML(a,dis)
     /* редкие действия (отключить, новый код, удалить, ссылка) спрятаны под «Ещё», чтобы у агента не было пяти кнопок сразу */
     +'<div class="row-btns"><button type="button" class="btn ghost sm" data-act="agmore" data-id="'+esc(a.id)+'" aria-expanded="'+more+'">'+(more?L('Скрыть','Yashirish'):L('··· Ещё','··· Yana'))+'</button></div>'
     +(!more?'':'<div class="row-btns"><button type="button" class="btn ghost sm" data-act="agenton" data-id="'+esc(a.id)+'"'+dis+'>'+(a.on?L('Отключить','Oʻchirib qoʻyish'):L('Включить','Yoqish'))+'</button>'
@@ -9528,6 +9629,32 @@ function ownPeopleHTML(part){
   }).join('');
   }
   return h;
+}
+/* план, процент и итоги агента площадки на его карточке у владельца */
+function agOwnPlanHTML(a,dis){
+  const o=S.own,open=!!(o.agp&&o.agp[a.id]);
+  if(!open)return '<div class="tline"><div class="t"><small>'+esc(L('План и итоги','Reja va natijalar'))+'</small><b>'+esc(agPlanSum(a.plan,a.pct))+'</b></div><button type="button" class="btn ghost sm" data-act="agpopen" data-id="'+esc(a.id)+'">'+L('Открыть','Ochish')+'</button></div>';
+  const st=o.agst&&o.agst[a.id],d=st&&st.d;
+  return '<div class="tline"><div class="t"><small>'+esc(L('План и итоги','Reja va natijalar'))+'</small></div><button type="button" class="btn sm" data-act="agpopen" data-id="'+esc(a.id)+'">'+L('Скрыть','Yashirish')+'</button></div>'
+    +agPlanForm('ow',a.id,a.plan,a.pct,'agpsave',dis)
+    +'<div class="pt" style="margin-top:10px">'+L('Итоги за месяц','Oy natijalari')+'</div>'
+    +(d?agMonBar(d,'agpmon',a.id)+agSumHTML(d.tot,Number(d.plan)||0,Number(d.pct)||0,d.earn||0)
+      +(d.rows.some(x=>x.err)?'<div class="dmeta">'+L('Часть компаний сейчас не ответила: их суммы показаны по заказам, как агент их принял.','Ayrim kompaniyalar hozir javob bermadi: ularning summalari agent qabul qilgan buyurtmalar boʻyicha.')+'</div>':'')
+      :'<div class="dmeta">'+(st&&st.err?L('Не удалось загрузить итоги.','Natijalarni yuklab boʻlmadi.'):L('Загружаем…','Yuklanmoqda…'))+'</div>');
+}
+async function agOwnStats(id,mon){
+  const o=S.own;o.agst=o.agst||{};
+  const cur=o.agst[id]||{seq:0};cur.seq++;cur.err=false;o.agst[id]=cur;const seq=cur.seq;
+  const r=await api('GET','/api/hub/admin/agents/'+encodeURIComponent(id)+'/stats'+(mon?'?mon='+encodeURIComponent(mon):''));
+  if(o.agst[id]!==cur||seq!==cur.seq)return;
+  if(r.ok&&r.data&&Array.isArray(r.data.rows))cur.d=r.data;else if(!cur.d)cur.err=true;else toast(L('Не удалось загрузить. Проверьте соединение.','Yuklab boʻlmadi. Ulanishni tekshiring.'));
+  if(S.view==='owner')renderOwner();
+}
+async function agOwnSave(id){
+  const v=agPlanRead('ow',id);
+  if(typeof v==='string'){S.own.perr=agPlanErr(v);renderOwner();return}
+  const d=await peopleCall('PUT','/agents/'+id,v);
+  if(d){toast(L('Сохранено','Saqlandi'));const st=S.own.agst&&S.own.agst[id];agOwnStats(id,st&&st.d?st.d.mon:'')}
 }
 async function ownTerrAdd(names){
   const d=await peopleCall('POST','/terr',{names});
@@ -9796,6 +9923,11 @@ document.addEventListener('click',e=>{
   else if(a==='ownall'){const o=S.own,any=o.shops.some(r=>o.cardOpen[r.id]);o.shops.forEach(r=>{o.cardOpen[r.id]=!any});renderOwner()}
   else if(a==='agaddopen'){S.own.agOpen=!S.own.agOpen;renderOwner()}
   else if(a==='agtopen'){const o=S.own;o.agopen[t.dataset.id]=!o.agopen[t.dataset.id];renderOwner()}
+  else if(a==='agpopen'){const o=S.own,id=t.dataset.id;o.agp=o.agp||{};o.agp[id]=!o.agp[id];renderOwner();if(o.agp[id])agOwnStats(id)}
+  else if(a==='agpsave')agOwnSave(t.dataset.id)
+  else if(a==='agpmon')agOwnStats(t.dataset.id,t.dataset.v)
+  else if(a==='apmon'){S.ap.mon=t.dataset.v;loadAgPlan()}
+  else if(a==='apreload'){S.ap.err=false;renderAgPlan();loadAgPlan()}
   else if(a==='agtall'){const o=S.own,ids=(o.ppl?o.ppl.terr:[]).map(x=>x.id);o.aterr=o.aterr.length===ids.length?[]:ids;renderOwner()}
   else if(a==='agentdel'){
     const ag=S.own.ppl&&S.own.ppl.agents.find(x=>x.id===t.dataset.id);
@@ -10140,7 +10272,9 @@ document.addEventListener('click',e=>{
   else if(a==='sgon')sgOn(t.dataset.id)
   else if(a==='sglink')sgLink(t.dataset.id)
   else if(a==='sgdel')sgDel(t.dataset.id)
-  else if(a==='sgblk'){const k=t.dataset.id+':'+t.dataset.k;S.sg.blk[k]=!S.sg.blk[k];paintSeller()}
+  else if(a==='sgblk'){const k=t.dataset.id+':'+t.dataset.k;S.sg.blk[k]=!S.sg.blk[k];paintSeller();if(S.sg.blk[k]&&t.dataset.k==='plan')sgStats(t.dataset.id)}
+  else if(a==='sgmon')sgStats(t.dataset.id,t.dataset.v)
+  else if(a==='sgplan')sgPlan(t.dataset.id)
   else if(a==='dvlink')dvLink(t.dataset.id)
   else if(a==='dvdel')dvDel(t.dataset.id)
   else if(a==='dvflag')dvFlag(t.dataset.id,t.dataset.k)

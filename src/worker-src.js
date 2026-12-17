@@ -1421,6 +1421,37 @@ const MAX_COURIERS = 30, CC_KEEP = 200, CC_SHOW = 60, CINV_MS = 7 * 86400000;
 /* Свои агенты продавца: не больше MAX_SAGENTS, районов у одного агента не больше SAG_TERR_MAX. */
 const MAX_SAGENTS = 30, SAG_TERR_MAX = 40;
 const validGid = id => typeof id === 'string' && /^g[a-z0-9]{3,9}$/.test(id);
+/* План агента на месяц (сумма выданных заказов, 0 — без плана) и его процент от выданного (0–50, шаг 0,1). Проверяются только присланные поля. */
+const AG_PCT_MAX = 50;
+function agPlanPct(b, rec) {
+  if (b.plan !== undefined) {
+    const v = b.plan === null || b.plan === '' ? 0 : Number(b.plan);
+    if (!Number.isInteger(v) || v < 0 || v > MAX_PAY) return 'bad_plan';
+    rec.plan = v;
+  }
+  if (b.pct !== undefined) {
+    const v = b.pct === null || b.pct === '' ? 0 : Number(b.pct);
+    if (!Number.isFinite(v) || v < 0 || v > AG_PCT_MAX || Math.round(v * 10) !== v * 10) return 'bad_pct';
+    rec.pct = v;
+  }
+  return '';
+}
+/* Месяц для итогов агента: 'ГГГГ-ММ' не позже текущего, иначе текущий. */
+const agMon = (q, cur) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || '') && q <= cur ? q : cur;
+/* Итоги по записям журнала агента [{o, s}] и состояниям заказов Map(o → {st, s}): выдано, в работе, отменено.
+   Заказ, которого у компании нет (стёрт), считается отменённым; компания не ответила (st === undefined у всех) — всё «в работе» по сумме из журнала. */
+function agSum(list, got) {
+  const t = { n: list.length, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0 };
+  for (const x of list) {
+    const o = got ? got.get(x.o) : undefined, s = o && Number.isFinite(Number(o.s)) ? Math.round(Number(o.s)) : Math.round(Number(x.s) || 0);
+    if (got && !o) t.cn++;
+    else if (o && o.st === 'done') { t.dn++; t.ds += s; }
+    else if (o && o.st === 'cancelled') t.cn++;
+    else { t.wn++; t.ws += s; }
+  }
+  return t;
+}
+const agEarn = (ds, pct) => Math.round((Number(ds) || 0) * (Number(pct) || 0) / 100);
 /* «Новые заказы»: заказы по звонку, которые доставщик записал заранее. Не больше CALL_MAX записей у доставщика, дата не дальше CALL_DAYS вперёд;
    CALL_CHARS ограничивает весь список одного доставщика, чтобы он умещался в одно значение хранилища (128 КиБ). */
 const CALL_MAX = 50, CALL_DAYS = 30, CALL_NOTE = 200, CALL_CHARS = 55000, CALL_ID = /^q[a-z0-9]{7}$/;
@@ -2953,10 +2984,15 @@ export class Shop {
       const uid = Number(b.uid);
       if (!Number.isSafeInteger(uid)) return json({ error: 'bad_request' }, 400);
       const g = await this.sagentOf(uid);
-      if (g) return json({ agent: { id: g.id, name: g.name, terr: g.terr || [] } });
+      if (g) return json({ agent: { id: g.id, name: g.name, terr: g.terr || [], plan: Number(g.plan) || 0, pct: Number(g.pct) || 0 } });
       // отключён продавцом: сейчас не агент, но запись осталась, и после включения площадка снова его узнает
       const id = await this.st.get('sgu:' + uid), off = id ? await this.sgGet(id) : null;
       return json({ agent: null, off: !!(off && off.uid === uid) });
+    }
+    // итоги агента: в каком состоянии заказы, которые он принял (номера из его журнала на площадке)
+    if (path === '/__/agent-orders') {
+      const ids = Array.isArray(b.ids) ? b.ids.filter(x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,20}$/.test(x)).slice(0, AG_LOG_MAX) : [];
+      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0 })) });
     }
     // вход своего агента по ссылке-приглашению: «/start g_<дистрибьютор>_<ключ>» разбирает площадка
     if (path === '/__/sagent-join') {
@@ -4979,7 +5015,7 @@ export class Shop {
     return idx.map(x => map.get('sg:' + x)).filter(Boolean);
   }
   async sgOut(g) {
-    const o = { id: g.id, name: g.name, phone: g.phone || '', on: g.on !== false, joined: !!g.uid, terr: g.terr || [], since: g.since || '' };
+    const o = { id: g.id, name: g.name, phone: g.phone || '', on: g.on !== false, joined: !!g.uid, terr: g.terr || [], since: g.since || '', plan: Number(g.plan) || 0, pct: Number(g.pct) || 0 };
     const fresh = g.tok && Date.now() - (Number(g.tokAt) || 0) < CINV_MS;
     const bn = fresh ? await this.botUser() : '';
     o.link = fresh && bn ? 'https://t.me/' + bn + '?start=g_' + this.did + '_' + g.tok : '';
@@ -5008,7 +5044,7 @@ export class Shop {
       await this.st.put({ ['sg:' + id]: g, sgx: idx.concat([id]), ['sgt:' + g.tok]: id });
       return json({ agent: await this.sgOut(g) });
     }
-    const m = path.match(/^\/api\/admin\/agents\/(g[a-z0-9]{3,9})(?:\/(link))?$/);
+    const m = path.match(/^\/api\/admin\/agents\/(g[a-z0-9]{3,9})(?:\/(link|stats))?$/);
     if (!m) return json({ error: 'not_found' }, 404);
     const g = await this.sgGet(m[1]), sub = m[2];
     if (!g) return json({ error: 'not_found' }, 404);
@@ -5020,6 +5056,8 @@ export class Shop {
       if (b.phone !== undefined) { g.phone = cleanStr(b.phone, 25); if (g.phone && !phoneOk(g.phone)) return json({ error: 'bad_phone' }, 400); }
       if (b.terr !== undefined) { const t = this.sgTerr(b.terr); if (!t) return json({ error: 'bad_terr' }, 400); g.terr = t; }
       if (b.on !== undefined) g.on = b.on !== false;
+      const pe = agPlanPct(b, g);
+      if (pe) return json({ error: pe }, 400);
       await this.st.put('sg:' + g.id, g);
       return json({ agent: await this.sgOut(g) });
     }
@@ -5030,6 +5068,18 @@ export class Shop {
       await this.st.put('sgx', ((await this.st.get('sgx')) || []).filter(x => x !== g.id));
       await this.st.delete(del);
       return json({ ok: true });
+    }
+    // итоги агента за месяц в этой компании: номера заказов из его журнала на площадке, состояние — по своим заказам
+    if (sub === 'stats' && method === 'GET') {
+      const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(new URL(request.url).searchParams.get('mon'), cur);
+      let list = [], err = false;
+      if (g.uid) {
+        try { const r = await hubCall(this.env, '/__/agent-log', { k: 'u' + g.uid, mon, d: this.did }); list = r && Array.isArray(r.items) ? r.items : []; }
+        catch (e) { console.error('agent log failed', e && e.message || e); err = true; }
+      }
+      const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, { st: o.status, s: Number(o.total) || 0 }]));
+      const t = agSum(list, got), plan = Number(g.plan) || 0, pct = Number(g.pct) || 0;
+      return json(Object.assign({ mon, cur, plan, pct, earn: agEarn(t.ds, pct), err }, t));
     }
     if (sub === 'link' && method === 'POST') {
       if (g.tok) await this.st.delete('sgt:' + g.tok);
@@ -6163,6 +6213,11 @@ export class Hub {
     }
     if (path === '/__/sale-buyer') return await this.saleBuyer(b);
     if (path === '/__/agent-ordered') return json(await this.agentOrdered(b));
+    if (path === '/__/agent-log') {
+      const k = String(b.k || ''), mon = String(b.mon || '');
+      if (!/^(a[a-z0-9]{3,10}|[ou]\d{1,15})$/.test(k) || !/^\d{4}-\d{2}$/.test(mon) || !validDid(b.d)) return json({ error: 'bad_request' }, 400);
+      return json({ items: ((await this.st.get('ao:' + k + ':' + mon)) || []).filter(x => x.d === b.d) });
+    }
     if (path === '/__/ordered') {
       const uid = Number(b.uid);
       if (!validDid(b.did) || !Number.isSafeInteger(uid)) return json({ ok: false });
@@ -6487,7 +6542,7 @@ export class Hub {
     if (ag) return { r: 'agent', ag };
     // свой агент продавца: работает в районах, которые дали ему продавцы, и заказывает только у них
     const sa = await this.sagOf(uid);
-    if (sa.length) return { r: 'agent', ag: { id: 'u' + uid, name: sa[0].n, terr: [...new Set(sa.flatMap(x => x.terr))], dids: sa.map(x => x.d) } };
+    if (sa.length) return { r: 'agent', ag: { id: 'u' + uid, name: sa[0].n, terr: [...new Set(sa.flatMap(x => x.terr))], dids: sa.map(x => x.d), sa } };
     if ((await this.sellsOf(uid)).length) return { r: 'dist' };
     return null;
   }
@@ -6506,7 +6561,7 @@ export class Hub {
       if (r && r.ok && r.data && r.data.agent === null && !r.data.off) continue;     // агентом больше не является (отключённого помним)
       keep.push(did);
       const g = r && r.ok && r.data && r.data.agent;
-      if (g) out.push({ d: did, cn: rec.name, n: cleanStr(g.name, 40), terr: (Array.isArray(g.terr) ? g.terr : []).filter(validTid) });
+      if (g) out.push({ d: did, cn: rec.name, n: cleanStr(g.name, 40), terr: (Array.isArray(g.terr) ? g.terr : []).filter(validTid), plan: Math.max(0, Math.round(Number(g.plan) || 0)), pct: Math.min(AG_PCT_MAX, Math.max(0, Number(g.pct) || 0)) });
     }
     if (keep.length !== list.length) { if (keep.length) await this.st.put('sag:' + uid, keep); else await this.st.delete('sag:' + uid); }
     return out;
@@ -6679,7 +6734,41 @@ export class Hub {
       await this.st.put('vz:' + k + ':' + today, vz);
       return json({ day: today, today, items: vz });
     }
+    if (path === '/api/hub/agent/stats' && method === 'GET') return json(await this.agentStats(role, k, new URL(request.url).searchParams.get('mon')));
     return json({ error: 'not_found' }, 404);
+  }
+  /* «План и итоги» агента за месяц: по компаниям из его журнала заказов; состояние заказов спрашиваем у компаний.
+     План и процент: у агента площадки общие (ставит владелец), у своего агента продавца — у каждой компании свои (ставит продавец). */
+  async agentStats(role, k, q) {
+    const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(q, cur);
+    const log = (await this.st.get('ao:' + k + ':' + mon)) || [];
+    const byD = new Map();
+    log.forEach(x => { const a = byD.get(x.d) || []; a.push(x); byD.set(x.d, a); });
+    const own = role.r === 'agent' && role.ag.sa ? new Map(role.ag.sa.map(x => [x.d, x])) : null;
+    if (own) for (const d of own.keys()) if (!byD.has(d)) byD.set(d, []);   // компания своего агента видна и без заказов (план стоит)
+    const recs = new Map((await this.allRecs()).map(r => [r.id, r]));
+    const rows = [];
+    for (const [d, list] of byD) {
+      let got = null;
+      if (list.length) {
+        try {
+          const r = await shopCall(this.env, d, '/__/agent-orders', { ids: list.map(x => x.o) });
+          if (r && r.ok && r.data && Array.isArray(r.data.items)) got = new Map(r.data.items.map(x => [x.o, x]));
+        } catch (e) { console.error('agent orders failed', e && e.message || e); }
+      }
+      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, got));
+      if (list.length && !got) row.err = 1;
+      const sa = own && own.get(d);
+      if (sa) { row.plan = sa.plan; row.pct = sa.pct; row.earn = agEarn(row.ds, sa.pct); }
+      rows.push(row);
+    }
+    rows.sort((a, b) => b.ds - a.ds || b.n - a.n || String(a.name).localeCompare(String(b.name)));
+    const tot = { n: 0, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0 };
+    rows.forEach(r => { for (const f of Object.keys(tot)) tot[f] += r[f]; });
+    const out = { mon, cur, rows, tot, own: !!own };
+    if (role.r === 'agent' && !own) { out.plan = Number(role.ag.plan) || 0; out.pct = Number(role.ag.pct) || 0; out.earn = agEarn(tot.ds, out.pct); }
+    else if (own) out.earn = rows.reduce((a, r) => a + (r.earn || 0), 0);
+    return out;
   }
   /* Поля записи из запроса: проверяет только присланные. role решает, какие территории можно выбрать. */
   async baseFields(b, role) {
@@ -7039,7 +7128,7 @@ export class Hub {
     const byT = {}, byA = {};
     rows.forEach(b => { byT[b.terr || ''] = (byT[b.terr || ''] || 0) + 1; byA[b.agent || ''] = (byA[b.agent || ''] || 0) + 1; });
     const terr = (await this.terrs()).map(t => ({ id: t.id, name: t.name, n: byT[t.id] || 0 }));
-    const agents = await Promise.all((await this.allAgents()).map(async a => ({ id: a.id, name: a.name, on: a.on, since: a.since, terr: a.terr || [], used: !!a.uid, n: byA[a.id] || 0, link: await this.agentLink(a.id) })));
+    const agents = await Promise.all((await this.allAgents()).map(async a => ({ id: a.id, name: a.name, on: a.on, since: a.since, terr: a.terr || [], used: !!a.uid, n: byA[a.id] || 0, link: await this.agentLink(a.id), plan: Number(a.plan) || 0, pct: Number(a.pct) || 0 })));
     const bzs = new Set((await this.bazaars()).map(b => b.id));
     const wh = (await this.allWh()).map(w => ({ id: w.id, name: w.name, on: w.on, since: w.since, bz: bzs.has(w.bz) ? w.bz : '', used: !!w.uid }));
     return { terr, agents, wh, whrate: await this.whRate(), free: byT[''] || 0, total: rows.length, max: { terr: MAX_TERR, agents: MAX_AGENTS, base: MAX_BASE, wh: MAX_WH } };
@@ -7165,10 +7254,13 @@ export class Hub {
       await this.st.put({ ['a:' + id]: { id, name, on: true, hash: c.hash, since: new Date().toISOString(), uid: 0, terr }, ax: idx.concat([id]) });
       return json(Object.assign(await this.peopleState(), { code: c.code, agentId: id }));
     }
-    const am = path.match(/^\/api\/hub\/admin\/agents\/(a[a-z0-9]{3,10})(\/code)?$/);
+    const am = path.match(/^\/api\/hub\/admin\/agents\/(a[a-z0-9]{3,10})(\/code|\/stats)?$/);
     if (am) {
       const a = await this.st.get('a:' + am[1]);
       if (!a) return json({ error: 'not_found' }, 404);
+      // итоги агента площадки за месяц: те же, что видит сам агент в «План и итоги»
+      if (am[2] === '/stats' && method === 'GET') return json(await this.agentStats({ r: 'agent', ag: a }, a.id, new URL(request.url).searchParams.get('mon')));
+      if (am[2] === '/stats') return json({ error: 'not_found' }, 404);
       const r = await this.readBody(request, 3000);
       if (r.err) return json({ error: 'bad_request' }, 400);
       const b = r.body && typeof r.body === 'object' ? r.body : {};
@@ -7198,6 +7290,8 @@ export class Hub {
           const valid = new Set((await this.terrs()).map(t => t.id));
           a.terr = b.terr.filter(x => valid.has(x)).filter((x, i, arr) => arr.indexOf(x) === i);
         }
+        const pe = agPlanPct(b, a);
+        if (pe) return json({ error: pe }, 400);
         await this.st.put('a:' + a.id, a);
         return json(await this.peopleState());
       }
