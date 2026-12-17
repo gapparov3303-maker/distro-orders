@@ -7209,7 +7209,7 @@ await t('«Каталог»: «Прайс из Excel» — свёрнутый б
   assert.ok(!/\.crdn\+\.crdn/.test(html), 'линии между строками (.crdn+.crdn) больше нет');
   assert.ok(/font-size:15px/.test(css('.crdn .crrow .l b')) && /font-weight:700/.test(css('.crdn .crrow .l b')), 'у доставщика имя 15px жирно');
   assert.ok(/font-weight:400/.test(css('.crdn .crrow .l small')), 'у доставщика номер тонко');
-  assert.ok(/font-size:16px/.test(css('.odh .odn b')) && /font-weight:400/.test(css('.odh .odn small')), 'у продавца то же');
+  assert.ok(/font-size:15px/.test(css('.odh .odn b')) && /font-weight:400/.test(css('.odh .odn small')), 'у продавца то же');
   // подпись под именем: части склеены без пустых « · »
   assert.ok(/\[o\.id,hmTxt\(o\.statusAt\),o\.fs\?L\('на месте','joyida'\):''\]\.filter\(Boolean\)\.join\(' · '\)/.test(fn('crDoneRow')), 'crDoneRow склеивает непустые части');
 });
