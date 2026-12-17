@@ -6710,7 +6710,14 @@ export class Hub {
       out.items.forEach(o => { const e = ext.get(o.id); if (e) { if (e.m) o.m = e.m; if (e.my) o.my = e.my; } });
       out.sh = sh;
     }
-    if (full) out.unchk = scope.filter(b => !b.chk).length;
+    if (full) {
+      out.unchk = scope.filter(b => !b.chk).length;
+      // числа у статусов в окне «Фильтры»: с учётом района, типа, агента и поиска, но без самого статуса
+      const stIs = (b, k) => !k || (k === 'chk' ? !b.chk : k === 'app' ? !!b.uid : b.st === k);
+      const pre1 = scope.filter(b => agOk(b) && qOk(b) && (!mine || mine.has(b.id)) && tyOk(b) && (!terr || (terr === '-' ? !b.terr : b.terr === terr)));
+      out.fcounts = {};
+      ['', 'new', 'chk', 'talk', 'app', 'refuse'].forEach(k => { out.fcounts[k] = pre1.filter(b => stIs(b, k)).length; });
+    }
     if (role.r === 'agent') out.mine = role.ag.terr || [];
     if (role.r === 'owner') out.agents = (await this.allAgents()).map(a => ({ id: a.id, name: a.name }));
     return json(out);
