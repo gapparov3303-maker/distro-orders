@@ -17264,6 +17264,19 @@ await t('компактный вид: текст не мельче 12px, выб�
   assert.ok(!/магазин|клиент/i.test(para), 'в абзаце для пользователя нет слов «магазин» и «клиент»');
 });
 
+await t('меню ☰ просторное: строки 46 px, воздух перед подписями групп, нижний ряд отделён; «Профиль» и «Доставка» — при открытой компании', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const css = html.slice(0, html.indexOf('</style>'));
+  const R = sel => { const m = css.match(new RegExp('\\n' + sel.replace(/[.\\[\]"=*+?^${}()|>]/g, '\\$&') + '\\{([^}]*)\\}')); assert.ok(m, 'правило ' + sel); return m[1]; };
+  assert.ok(/min-height:46px/.test(R('.mi')) && /font-size:15px/.test(R('.mi')) && /gap:12px/.test(R('.mi')), 'строки меню 46 px, текст 15 px');
+  assert.ok(/padding:26px 10px 8px/.test(R('.mgh')) && /font:600 12px\/1/.test(R('.mgh')), 'перед подписью группы 26 px, подпись 12 px');
+  assert.ok(/border-top:1\.5px solid var\(--edge\)/.test(R('.mfoot')) && /background:var\(--bg\)/.test(R('.mfoot')) && /padding:8px 6px 10px/.test(R('.mfoot')), 'нижний ряд отделён линией и фоном');
+  const mg = html.slice(html.indexOf('function menuGroups(){'), html.indexOf('\n}\n', html.indexOf('function menuGroups(){')));
+  assert.ok(mg.includes("if(S.auth&&S.did)top.push(mk('profile'") && mg.includes("if(S.courier&&S.did&&(!as||as==='courier'))work.push({k:'courier'"), '«Профиль» и «Доставка» показываются при открытой компании');
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser, rdDev] = rd.split('## Для разработчика');
+  assert.ok(rdUser.includes('- Меню ☰ просторное:') && rdDev.includes('**Меню ☰ (размеры).**'), 'README');
+});
+
 /* ---------- итог ---------- */
 let bad = 0;
 for (const r of results) {
