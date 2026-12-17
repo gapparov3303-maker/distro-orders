@@ -8943,7 +8943,7 @@ await t('меню: плоский список без раскрывающихс
   m = menuLab(html, { did: 'a', admin: true, courier: { id: 'a' }, hub: { me } }, { base: true, whn: 2, mod: 1, cb: 1 });
   g = m.menuGroups();
   assert.deepEqual(g.map(x => x[0]), ['', 'Моя работа', 'Площадка']);
-  assert.deepEqual(g[1][1].map(x => x.n), ['Моя компания', 'Доставка', 'Покупатели', 'Маршрут на день', 'Склад'], 'моя работа: компания, доставка, покупатели (бывшая «База»), маршрут агента, склад');
+  assert.deepEqual(g[1][1].map(x => x.n), ['Моя компания', 'Доставка', 'Покупатели', 'Маршрут на день', 'Склад'], 'моя работа: компания, доставка, покупатели (бывшая «База»), маршрут агента, склад (у владельца без «План и итоги»)');
   assert.deepEqual(g[2][1].map(x => x.n), ['Входящие', 'Продавцы', 'Люди', 'Аналитика', 'Настройки'], 'площадка: пять строк, подразделы уйдут во вкладки');
   const all = menuRows(g);
   assert.ok(all.length <= 13, 'строк не больше тринадцати даже у владельца со всеми ролями: ' + all.length);
@@ -9011,7 +9011,7 @@ await t('меню: «Смотреть как» убирает чужие стр�
   assert.equal(keys('shop'), 'shop,mine,profile', 'как покупатель: только каталог, заказы, профиль');
   assert.equal(keys('seller'), 'shop,mine,profile,seller,base', 'как продавец: строки покупателя, компания и покупатели');
   assert.equal(keys('courier'), 'shop,mine,profile,courier', 'как доставщик: строки покупателя и доставка');
-  assert.equal(keys('agent'), 'shop,mine,profile,base,route', 'как агент: строки покупателя, покупатели и маршрут на день');
+  assert.equal(keys('agent'), 'shop,mine,profile,base,route,agplan', 'как агент: строки покупателя, покупатели, маршрут на день, план и итоги');
   // не владелец площадки: блока «Площадка» нет, даже если подсунуть
   const nk = menuRows(menuLab(html, { hub: { me: { sells, delivers: [], owner: false } } }).menuGroups()).map(x => x.k).join();
   assert.ok(!/inbox|o_|analytics/.test(nk), 'не владельцу площадки строк нет: ' + nk);
@@ -11019,7 +11019,7 @@ await t('владелец: «Агенты» с кнопкой «＋ Добави
     { id: 'a3', name: 'Азиз', on: true, used: true, n: 1, terr: ['tZZ'], link: '' }
   ];
   const own = (extra, ag) => Object.assign({ ppl: { terr, agents: ag || agents }, pbusy: false, perr: '', aname: '', acode: '', aterr: [], agopen: {}, agOpen: false, amade: null }, extra);
-  const draw = (uz, part, extra, ag) => { const S = { own: own(extra, ag) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', 'hlpOpen', TRASH_ICO + TRASH_FN + src + '\nreturn ownPeopleHTML;')(S, (ru, u) => uz ? u : ru, esc, () => '', () => ({ title: '' }), x => x, (k, x) => S.hlpOn ? x : '')(part); };
+  const draw = (uz, part, extra, ag) => { const S = { own: own(extra, ag) }; return new Function('S', 'L', 'esc', 'hintD', 'ownSecInfo', 'num', 'hlpOpen', 'agPlanSum', TRASH_ICO + TRASH_FN + src + '\nreturn ownPeopleHTML;')(S, (ru, u) => uz ? u : ru, esc, () => '', () => ({ title: '' }), x => x, (k, x) => S.hlpOn ? x : '', () => 'без плана')(part); };
   const allMore = { agmore: { a1: true, a2: true, a3: true } };
   const count = (h, re) => (h.match(re) || []).length;
   // список: один заголовок, у каждого агента строка территорий и «Изменить», галочек нет
@@ -11955,7 +11955,7 @@ await t('«Смотреть как»: меню в каждой роли совп
   };
   assert.equal(real.shop, 'shop,mine,profile,become', 'настоящий покупатель');
   assert.equal(real.courier, 'shop,mine,profile,become,courier', 'настоящий доставщик видит и каталог с заказами, и доставку');
-  assert.equal(real.agent, 'shop,mine,profile,become,base,route', 'настоящий агент: покупатели и маршрут на день');
+  assert.equal(real.agent, 'shop,mine,profile,become,base,route,agplan', 'настоящий агент: покупатели, маршрут на день, план и итоги');
   assert.equal(real.seller, 'shop,mine,profile,seller,base', 'настоящий продавец: «Стать продавцом» ему не нужно');
   const owner = ownerMe({ sells, delivers: [{ id: 'a' }], agent: { id: 'x' }, wh: { name: 'С' } });
   for (const as of ['shop', 'seller', 'courier', 'agent']) {
@@ -13426,6 +13426,72 @@ await t('свой агент продавца на экране: вкладка 
   assert.ok(/const isAgent=\(\)=>!!\(S\.hub\.me&&\(S\.hub\.me\.agent\|\|sagList\(\)\.length\)\)/.test(html), 'свой агент видит «Покупатели» и «Маршрут на день»');
   assert.ok(/if\(me\.owner\|\|me\.agent\)return all;/.test(html) && /all\.filter\(x=>ids\.includes\(x\.id\)\)/.test(html), 'заказ за покупателя только у своих компаний');
   for (const a of ['sgaddt', 'sgaddterr', 'sgadd', 'sgterr', 'sgon', 'sglink', 'sgdel', 'sgblk']) assert.equal((html.match(new RegExp("a==='" + a + "'", 'g')) || []).length, 1, 'обработчик ' + a + ' один');
+});
+
+/* ---------- агент: план, процент и итоги за месяц ---------- */
+const agStats = async (init, mon) => jsonOf(await call('GET', '/api/hub/agent/stats' + (mon ? '?mon=' + mon : ''), { init: init || iR() }));
+const ordSet = async (sid, id, status) => { const o = await shopSt(sid).get('o:' + id); o.status = status; await shopSt(sid).put('o:' + id, o); };
+await t('агент площадки: план и процент ставит владелец, итоги считают только выданные заказы, отменённые отдельно', async () => {
+  const { sid, rec } = await fieldWorld();
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  assert.deepEqual([ag.plan || 0, ag.pct || 0], [0, 0], 'по умолчанию без плана и процента');
+  assert.equal((await adm('PUT', '/agents/' + ag.id, { pct: 60 })).status, 400, 'процент не больше 50');
+  assert.equal((await adm('PUT', '/agents/' + ag.id, { pct: 2.55 })).status, 400, 'шаг процента 0,1');
+  assert.equal((await adm('PUT', '/agents/' + ag.id, { plan: 1.5 })).status, 400, 'план целым числом');
+  const ps = await jsonOf(await adm('PUT', '/agents/' + ag.id, { plan: 2000000, pct: 2.5 }));
+  assert.deepEqual([ps.agents.find(x => x.id === ag.id).plan, ps.agents.find(x => x.id === ag.id).pct], [2000000, 2.5]);
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o2 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o3 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  await ordSet(sid, o1.id, 'done'); await ordSet(sid, o2.id, 'cancelled');
+  const d = await agStats();
+  assert.equal(d.own, false);
+  assert.deepEqual([d.tot.n, d.tot.dn, d.tot.ds, d.tot.wn, d.tot.ws, d.tot.cn], [3, 1, o1.total, 1, o3.total, 1]);
+  assert.deepEqual([d.plan, d.pct, d.earn], [2000000, 2.5, Math.round(o1.total * 2.5 / 100)]);
+  assert.equal(d.rows.length, 1);
+  assert.equal(d.rows[0].d, sid);
+  // владелец видит те же итоги на карточке агента; продавцу и чужим — нельзя
+  const od = await jsonOf(await adm('GET', '/agents/' + ag.id + '/stats'));
+  assert.deepEqual([od.tot.ds, od.earn, od.plan], [o1.total, d.earn, 2000000]);
+  assert.equal((await adm('GET', '/agents/' + ag.id + '/stats', undefined, iD())).status, 403, 'не владелец');
+  assert.equal((await adm('POST', '/agents/' + ag.id + '/stats')).status, 404, 'итоги только читаются, код не сбрасывается');
+  // прошлый месяц пуст, будущий месяц не открывается
+  assert.deepEqual((await agStats(iR(), '2020-01')).tot.n, 0);
+  assert.equal((await agStats(iR(), '2999-01')).mon, d.cur, 'будущий месяц — текущий');
+  assert.equal((await call('GET', '/api/hub/agent/stats', { init: iD() })).status, 403, 'не агент');
+});
+
+await t('свой агент продавца: план и процент у компании свои, продавец видит итоги агента, агент видит их у себя', async () => {
+  const { sid, rec, terr } = await fieldWorld();
+  const made = await jsonOf(await sgAdmin(sid, 'POST', '', { name: 'Азиз', terr: [terr('Навои')] }));
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  const id = made.agent.id;
+  assert.equal((await sgAdmin(sid, 'PUT', '/' + id, { pct: 51 })).status, 400);
+  assert.equal((await sgAdmin(sid, 'PUT', '/' + id, { plan: -1 })).status, 400);
+  const pa = await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { plan: 5000000, pct: 3 }));
+  assert.deepEqual([pa.agent.plan, pa.agent.pct], [5000000, 3]);
+  // компания видна агенту сразу, ещё без заказов
+  let d = await agStats(iR2());
+  assert.deepEqual([d.own, d.rows.length, d.rows[0].plan, d.rows[0].pct, d.rows[0].n], [true, 1, 5000000, 3, 0]);
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id }), iR2()))).order;
+  await agOrder(sid, ob(CART, { bid: rec.id }), iR2());
+  await ordSet(sid, o1.id, 'done');
+  d = await agStats(iR2());
+  assert.deepEqual([d.rows[0].dn, d.rows[0].ds, d.rows[0].wn, d.rows[0].earn, d.earn], [1, o1.total, 1, Math.round(o1.total * 0.03), Math.round(o1.total * 0.03)]);
+  const sd = await jsonOf(await sgAdmin(sid, 'GET', '/' + id + '/stats'));
+  assert.deepEqual([sd.dn, sd.ds, sd.wn, sd.plan, sd.pct, sd.earn], [1, o1.total, 1, 5000000, 3, Math.round(o1.total * 0.03)]);
+  assert.equal((await callS(sid, 'GET', '/api/admin/agents/' + id + '/stats', { init: iR2() })).status, 403, 'агент не видит раздел продавца');
+});
+
+await t('план и итоги на экране: строка в меню агента, поля плана у владельца и у продавца, обработчики по одному', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
+  assert.ok(/isAgent\(\)&&!isOwner\(\)&&\(!as\|\|as==='agent'\)\)\|\|\(isOwner\(\)&&as==='agent'\)\)work\.push\(mk\('agplan',L\('План и итоги','Reja va natijalar'\),'chart'\)\)/.test(html) && /else if\(S\.view==='agplan'\)renderAgPlan\(\)/.test(fn('render')), 'экран «План и итоги» в меню агента');
+  assert.ok(/'\/api\/hub\/agent\/stats'/.test(fn('loadAgPlan')), 'агент берёт итоги у площадки');
+  assert.ok(/agOwnPlanHTML\(a,dis\)/.test(html) && /'\/api\/hub\/admin\/agents\/'\+encodeURIComponent\(id\)\+'\/stats'/.test(fn('agOwnStats')), 'владелец: план и итоги на карточке агента');
+  assert.ok(/sgBlkHTML\(c,'plan'/.test(fn('sgCardHTML')) && /'\/api\/admin\/agents\/'\+id\+'\/stats'/.test(fn('sgStats')), 'продавец: блок «План и итоги» у своего агента');
+  for (const a of ['agpopen', 'agpsave', 'agpmon', 'apmon', 'apreload', 'sgmon', 'sgplan']) assert.equal((html.match(new RegExp("a==='" + a + "'", 'g')) || []).length, 1, 'обработчик ' + a + ' один');
 });
 
 await t('агент: «Был здесь» — нужна геолокация, одна отметка на покупателя в день, заказ помечает визит, отметку можно снять', async () => {
