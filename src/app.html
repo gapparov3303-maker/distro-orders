@@ -943,6 +943,10 @@ button.mtag{border:0;font-family:inherit;cursor:pointer}
 .regbar{margin-bottom:10px}
 .bcard{background:var(--surface);border:1.5px solid var(--edge);border-radius:16px;padding:14px;display:grid;gap:8px;margin-bottom:8px;min-width:0}
 .bcard h3{margin:0;overflow-wrap:anywhere}
+/* заказ за покупателя: строка «Заказ для: …» над каталогом и корзиной, покупатель вместо полей имени и телефона */
+.aobar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.aobar .btn{flex:none}
+.aobuy{padding:10px 12px;border:1.5px solid var(--edge);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
 .brow,.btags{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .btags{gap:6px}
 .btag{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--accent-soft);color:var(--tx)}
@@ -1324,6 +1328,8 @@ const S={
   own:{sec:'dist',addOpen:false,agOpen:false,dn:0,fbn:0,apn:0,ap:{ok:false,err:false,items:[],f:'new',busy:'',ask:'',why:'',made:null},fb:{ok:false,err:false,items:[],f:'new',busy:''},disp:{ok:false,items:[],note:{},busy:''},shops:[],title:'',max:50,loaded:false,err:false,made:null,busy:'',fname:'',fcode:'',fcat:'',fbz:'',cardOpen:{},legals:{},bz:{name:'',uz:'',err:'',edit:{}},ftitle:null,faRu:null,faUz:null,faPhone:null,faTg:null,faIg:null,rc:'',err2:'',period:'month',stats:null,serr:false,pcts:{},ppl:null,pbusy:false,perr:'',tname:'',aname:'',acode:'',aterr:[],agopen:{},amade:null,wname:'',wcode:'',wbz:'',wrate:null,wmade:null,imp:null,who:{ok:false,err:false,people:[],total:0,q:'',f:'all',all:false},vid:{ok:false,err:false,ch:'',fch:null,items:[],bot:'',busy:'',ask:''}},
   cm:{d:null,o:null,err:false,a:'',note:'',busy:'',nb:0,ow:{},all:{},fo:{}},
   rv:{seg:'wait',items:[],counts:{wait:0,ret:0,ok:0},shops:[],loaded:false,err:false,q:'',did:'',cat:'',busy:false,ret:null,rtxt:'',edit:null},
+  ao:null,aop:null,
+  rt:{terr:'',near:null,geo:false,items:[],vis:{},terrs:[],mine:[],counts:{},total:0,more:false,loaded:false,err:false,busy:'',seq:0},
   base:{role:'',loaded:false,err:false,items:[],total:0,all:0,counts:{},tcounts:{},fcounts:{},ty:'',unchk:0,tmore:false,terrs:[],mine:[],agents:[],more:false,terr:'',f:'',ag:'',sort:'',sheet:false,legend:false,q:'',busy:false,seq:0,qt:null,edit:null,fm:{},ferr:'',near:null,link:'',locBusy:false,mark:'',mc:false,cd:'',cx:null,cdd:null,cf:null,cbusy:false,cseq:0,mg:null}
 };
 const view=$('#view');
@@ -1484,6 +1490,7 @@ function sellerUp(cur0){
 function navUp(){
   const v=S.view,did=S.did||'',home=navHome(),co=did?{v:'shop',did,step:'list'}:home;   // экраны компании (панель продавца, доставка, профиль) выходят в каталог этой компании
   if(v==='shops')return S.shopsBz?{v,cat:S.shopsCat||''}:S.shopsCat?{v}:null;
+  if(v==='shop'&&S.ao&&S.shopStep!=='cart')return {v:S.ao.from};   // заказ за покупателя: «Назад» из каталога возвращает к покупателям или маршруту
   if(v==='shop')return S.shopStep==='cart'?{v,did,step:'list'}:home.v==='shop'?null:{v:'shops',any:true};   // из каталога компании — в список продавцов, туда же, где выбирали (категория, базар)
   if(v==='seller'||(v==='comm'&&!commOwn())){
     const tab=v==='comm'?'comm':S.sellerTab;
@@ -1684,6 +1691,7 @@ const pimg=p=>p.pv?'<img src="'+imgUrl(p)+'" alt="'+esc(nm(p))+'" loading="lazy"
 /* Корзина одна на всё приложение и принадлежит одному дистрибьютору: {did, name, items}. Прежний формат (просто {товар: штуки}) — это первый дистрибьютор. */
 function loadCart(){
   S.cart={};S.otherCart=null;
+  if(S.ao)return;   // заказ за покупателя начинается с пустой корзины, своя корзина агента ждёт в памяти телефона
   try{
     const c=JSON.parse(localStorage.getItem('sh-cart')||'{}');
     if(!c||typeof c!=='object'||Array.isArray(c))return;
@@ -1695,7 +1703,7 @@ function loadCart(){
   }catch(e){}
 }
 function saveCart(){
-  if(S.otherCart)return;   // пока открыт другой продавец, его корзину не трогаем
+  if(S.otherCart||S.ao)return;   // пока открыт другой продавец, его корзину не трогаем
   try{
     if(Object.keys(S.cart).length)localStorage.setItem('sh-cart',JSON.stringify({did:S.did,name:S.cfg.shop.name||'',items:S.cart}));
     else localStorage.removeItem('sh-cart');
@@ -1939,6 +1947,7 @@ const MIC={
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.01"/>',
   msg:'<path d="M4 5.5h16v11H9.5L4 20.5v-15z"/>',
   home:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M12 9v6M9 12h6"/>',
+  route:'<path d="M12 21s-6-5.3-6-10.5a6 6 0 0 1 12 0C18 15.7 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/>',
   eye:'<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
 };
 const micon=k=>'<svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(MIC[k]||'')+'</svg>';
@@ -1967,6 +1976,7 @@ function menuGroups(){
   }
   if(S.courier&&S.did&&(!as||as==='courier'))work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:'hub'},b:subSum(crTabs().filter(x=>x[0]!=='calls')),c:'',on:cur==='courier'});
   if(canBase()&&(!as||as==='seller'||as==='agent'))work.push(mk('base',L('Покупатели','Xaridorlar'),'users'));
+  if((isAgent()&&(!as||as==='agent'))||(isOwner()&&as==='agent'))work.push(mk('route',L('Маршрут на день','Kunlik marshrut'),'route'));
   if(S.auth&&S.hub.me&&S.hub.me.wh&&!as)work.push(mk('wh',L('Склад','Ombor'),'ware',{b:whWaiting(),c:'bad'}));
   if(work.length)g.push([L('Моя работа','Mening ishim'),work]);
   if(isOwner()&&!as){
@@ -2283,7 +2293,7 @@ function renderShop(){
   if(S.shopPlaced)return renderShopPlaced();
   const pend=pendList().length,aprN=S.prod.items.filter(apr).length;
   if(!aprN&&!pend){
-    view.innerHTML='<div class="wrap page">'+backHTML()+offHTML()+'<div class="empty"><b>'+L('Каталог пока пуст','Katalog hozircha boʻsh')+'</b>'+L('Загляните позже.','Keyinroq qaytib keling.')+'</div></div>';
+    view.innerHTML='<div class="wrap page">'+backHTML()+offHTML()+aoBarHTML()+'<div class="empty"><b>'+L('Каталог пока пуст','Katalog hozircha boʻsh')+'</b>'+L('Загляните позже.','Keyinroq qaytib keling.')+'</div></div>';
     return;
   }
   if(S.shopStep==='cart'&&cartCount()>0)return renderCart();
@@ -2297,7 +2307,7 @@ function renderShop(){
   const chips=cats.length>1||specials.length||pend?'<div class="pchips" role="group" aria-label="'+esc(L('Категории','Kategoriyalar'))+'">'
     +(aprN?[['all',L('Все','Barchasi')]].concat(specials,cats.length>1?cats.map(c=>[c.id,nm(c)]):[]):[]).concat(modChip).map(c=>'<button type="button" class="chip'+(c[0]==='mod'?' mod':'')+'" data-act="scat" data-id="'+esc(c[0])+'" aria-pressed="'+(S.shopCat===c[0])+'">'+(c[0]==='mod'?c[1]:esc(c[1]))+'</button>').join('')+'</div>':'';
   const search=aprN+pend>8?'<div class="search"><input type="search" id="q" value="'+esc(S.q)+'" placeholder="'+esc(L('Поиск по названию и описанию','Nomi va tavsifi boʻyicha qidirish'))+'" autocomplete="off" aria-label="'+esc(L('Поиск по названию и описанию','Nomi va tavsifi boʻyicha qidirish'))+'"></div>':'';
-  view.innerHTML='<div class="wrap shop">'+backHTML()+offHTML()+bannerSlot()+regionNoteHTML()+shopHeadHTML()+search+chips+'<div id="pgrid"></div></div><div class="bar" id="bar"></div>';
+  view.innerHTML='<div class="wrap shop">'+backHTML()+offHTML()+aoBarHTML()+bannerSlot()+regionNoteHTML()+shopHeadHTML()+search+chips+'<div id="pgrid"></div></div><div class="bar" id="bar"></div>';
   paintGrid();paintShopBar();
 }
 /* Шапка каталога: название, юридическое название, строка адреса; слева фото компании, если оно есть */
@@ -2417,14 +2427,15 @@ function formHTML(pk){
     +(canDel&&!far?'<div class="full"><div class="seg" role="group" aria-label="'+esc(L('Способ получения','Olish usuli'))+'"><button type="button" data-act="mode" data-v="pickup" aria-pressed="'+(!del)+'">'+(bz?L('Заберу сам в Навои','Navoiyda oʻzim olaman'):L('Самовывоз','Olib ketish'))+'</button><button type="button" data-act="mode" data-v="delivery" aria-pressed="'+del+'">'+(bz?L('Доставка до двери','Eshikkacha yetkazish'):L('Доставка','Yetkazib berish'))+'</button></div>'
       +(bz?hintD(del?'Стоимость и время доставки согласует с вами продавец.':'Заберёте на складе в Навои, когда товар придёт.',del?'Yetkazib berish narxi va vaqtini sotuvchi siz bilan kelishadi.':'Tovar kelgach, Navoiydagi ombordan olib ketasiz.'):'')+'</div>':'')
     +(del&&zoneOn()&&!far?regionFieldHTML():'')
+    +(S.ao?aoBuyerHTML():''
     +'<div><label class="lab" for="f-name">'+L('Ваше имя или название компании','Ismingiz yoki kompaniya nomi')+'</label><input type="text" id="f-name" data-f="name" value="'+esc(S.form.name)+'" autocomplete="name">'+hintD('Так продавец увидит заказ. Пример: Анвар или магазин «Зафар».','Sotuvchi buyurtmani shu nom bilan koʻradi. Masalan: Anvar yoki «Zafar» doʻkoni.')+'<div class="err" id="e-name"></div></div>'
-    +'<div><label class="lab" for="f-phone">'+L('Телефон','Telefon')+'</label><input type="tel" id="f-phone" data-f="phone" value="'+esc(S.form.phone)+'" placeholder="+998 90 123 45 67" autocomplete="tel">'+hintD('По этому номеру продавец позвонит, если нужно уточнить заказ.','Buyurtmani aniqlashtirish kerak boʻlsa, sotuvchi shu raqamga qoʻngʻiroq qiladi.')+'<div class="err" id="e-phone"></div></div>'
-    +(terrOn()?terrFieldHTML():'')
-    +(del?'<div class="full"><label class="lab" for="f-address">'+L('Адрес доставки','Yetkazib berish manzili')+'</label><textarea id="f-address" data-f="address" rows="2" maxlength="200" placeholder="'+esc(L('Город, улица, дом, ориентир','Shahar, koʻcha, uy, moʻljal'))+'" autocomplete="street-address">'+esc(S.form.address)+'</textarea>'+hintD('Город, улица, дом и ориентир, чтобы доставщик вас нашёл. Можно выбрать сохранённый адрес.','Yetkazuvchi sizni topishi uchun shahar, koʻcha, uy va moʻljalni yozing. Saqlangan manzilni tanlash mumkin.')+'<div class="err" id="e-address"></div>'+addrChips()+'</div>':'')
+    +'<div><label class="lab" for="f-phone">'+L('Телефон','Telefon')+'</label><input type="tel" id="f-phone" data-f="phone" value="'+esc(S.form.phone)+'" placeholder="+998 90 123 45 67" autocomplete="tel">'+hintD('По этому номеру продавец позвонит, если нужно уточнить заказ.','Buyurtmani aniqlashtirish kerak boʻlsa, sotuvchi shu raqamga qoʻngʻiroq qiladi.')+'<div class="err" id="e-phone"></div></div>')
+    +(terrOn()&&!S.ao?terrFieldHTML():'')
+    +(del?'<div class="full"><label class="lab" for="f-address">'+L('Адрес доставки','Yetkazib berish manzili')+'</label><textarea id="f-address" data-f="address" rows="2" maxlength="200" placeholder="'+esc(L('Город, улица, дом, ориентир','Shahar, koʻcha, uy, moʻljal'))+'" autocomplete="street-address">'+esc(S.form.address)+'</textarea>'+hintD('Город, улица, дом и ориентир, чтобы доставщик вас нашёл. Можно выбрать сохранённый адрес.','Yetkazuvchi sizni topishi uchun shahar, koʻcha, uy va moʻljalni yozing. Saqlangan manzilni tanlash mumkin.')+'<div class="err" id="e-address"></div>'+(S.ao?'':addrChips())+'</div>':'')
     +(bz||far?'':'<div><label class="lab" for="f-date">'+(del?L('Дата доставки','Yetkazib berish sanasi'):L('Дата получения','Olish sanasi'))+'</label><input type="date" id="f-date" data-f="date" min="'+pk.min+'" max="'+pk.max+'" value="'+esc(S.form.date)+'">'+hintD(del?'День, когда нужно привезти заказ.':'День, когда вы заберёте заказ.',del?'Buyurtmani olib kelish kerak boʻlgan kun.':'Buyurtmani olib ketadigan kuningiz.')+'<div class="err" id="e-date"></div></div>'
     +'<div><label class="lab" for="f-time">'+L('Время','Vaqt')+'</label><select id="f-time" data-f="time"></select>'+hintD('Время с шагом 30 минут, не раньше срока подготовки заказа.','Vaqt 30 daqiqa qadam bilan, buyurtma tayyorlanish muddatidan oldin emas.')+'<div class="err" id="e-time"></div></div>')
     +'<div class="full"><label class="lab" for="f-comment">'+L('Пожелания к заказу','Buyurtmaga istaklar')+'</label><textarea id="f-comment" data-f="comment" placeholder="'+esc(L('Как позвонить, пожелания к упаковке','Qachon qoʻngʻiroq qilish, qadoqlash boʻyicha istaklar'))+'">'+esc(S.form.comment)+'</textarea>'+hintD('Необязательно. Например: позвонить за час, мелкие товары в отдельный пакет.','Majburiy emas. Masalan: bir soat oldin qoʻngʻiroq qiling, mayda mahsulotlarni alohida paketga soling.')+'</div>'
-    +'<div class="full locbox" id="locbox">'+locBoxHTML()+'</div>'
+    +(S.ao?'':'<div class="full locbox" id="locbox">'+locBoxHTML()+'</div>')
     +'</div>';
 }
 /* сохранённые адреса из профиля: нажал и адрес подставился */
@@ -2457,11 +2468,11 @@ function renderCart(){
   const pk=pickup();
   if(!bzShop()&&(!S.form.date||S.form.date<pk.min))S.form.date=pk.min;
   S.shopStep='cart';
-  view.innerHTML='<div class="wrap shop">'+bkLink('shoplist',L('К каталогу','Katalogga'))+'<h1>'+L('Корзина','Savat')+'</h1>'+offHTML()+'<div class="stack">'
+  view.innerHTML='<div class="wrap shop">'+bkLink('shoplist',L('К каталогу','Katalogga'))+'<h1>'+L('Корзина','Savat')+'</h1>'+offHTML()+aoBarHTML()+'<div class="stack">'
     +'<div class="card" id="clines" style="margin-bottom:0"></div>'
     +'<div class="sum" id="csum"></div><div id="cmin"></div>'
     +'<section class="sec" style="padding-top:6px"><h2>'+L('Получение заказа','Buyurtmani olish')+'</h2><div class="stack">'
-    +(S.blocked?'<div class="bannerbad" role="alert">'+esc(blockedTxt())+'</div>':'')
+    +(S.blocked&&!S.ao?'<div class="bannerbad" role="alert">'+esc(blockedTxt())+'</div>':'')
     +formHTML(pk)
     +'<div class="note" id="cnote">'+cartNote()+'</div>'
     +'<button type="button" class="btn" id="submit" data-act="submitorder">'+L('Заказать','Buyurtma berish')+'</button>'
@@ -2479,6 +2490,7 @@ const kgTxt=k=>nfKg.format(Number(k)||0)+' '+L('кг','kg');
 function itemRow(it){const pk=packText(it,it.qty);return '<span>'+esc(nm(it))+(weightLabel(it)?' ('+esc(weightLabel(it))+')':'')+' × '+esc(qtyStr(it,it.qty))+(pk?' ('+esc(pk)+')':'')+'</span><span>'+(it.bp>it.price?'<s class="olds">'+money(lineSum(it.bp,it.qty))+'</s> ':'')+money(lineSum(it.price,it.qty))+'</span>'}
 const discRow=(o,cls)=>o.disc>0?'<div class="'+cls+'"><span>'+L('Скидка '+o.dpct+'%','Chegirma '+o.dpct+'%')+'</span><span>−'+money(o.disc)+'</span></div>':'';
 function renderShopPlaced(){
+  if(S.shopPlaced.ao){renderAoPlaced();return}
   const o=S.shopPlaced.order,tg=tgLink(o),del=o.mode==='delivery',nw=noWhen(o);
   view.innerHTML='<div class="wrap page"><div class="stack" style="max-width:560px"><div><div class="eyebrow">'+L('Заказ отправлен','Buyurtma yuborildi')+'</div><h1>'+L('Номер ','Raqam ')+esc(o.id)+'</h1></div>'
     +'<div class="note">'+L('Продавец получил заказ и скоро подтвердит его. Мы напишем вам в этом чате, когда статус изменится. '+(o.far?'Реквизиты и сумму оплаты пришлём сюда же: товар отправляется после оплаты.':nw?'Оплату и доставку согласуете с продавцом.':'Оплата только при получении.'),'Sotuvchi buyurtmani oldi va tez orada tasdiqlaydi. Holat oʻzgarganda shu chatda yozamiz. '+(o.far?'Rekvizitlar va toʻlov summasini shu yerga yuboramiz: yuk toʻlovdan keyin joʻnatiladi.':nw?'Toʻlov va yetkazib berishni sotuvchi bilan kelishasiz.':'Toʻlov faqat olganda.'))+'</div>'
@@ -2494,11 +2506,24 @@ function renderShopPlaced(){
     +'<button type="button" class="btn ghost" data-act="shopagain">'+L('Ещё из каталога','Katalogdan yana')+'</button>'
     +'<button type="button" class="btn ghost" data-act="nav" data-v="mine">'+L('Мои заказы','Mening buyurtmalarim')+'</button></div></div></div>';
 }
+/* заказ за покупателя отправлен: коротко что ушло и куда вернуться */
+function renderAoPlaced(){
+  const o=S.shopPlaced.order,a=S.shopPlaced.ao,del=o.mode==='delivery',rt=a.from==='route';
+  view.innerHTML='<div class="wrap page"><div class="stack" style="max-width:560px"><div><div class="eyebrow">'+L('Заказ отправлен','Buyurtma yuborildi')+'</div><h1>'+L('Номер ','Raqam ')+esc(o.id)+'</h1></div>'
+    +'<div class="note">'+L('Заказ для «'+esc(a.name)+'» ушёл продавцу «'+esc(o.shopName||'')+'». Продавец увидит, что его принял агент.','«'+esc(a.name)+'» uchun buyurtma «'+esc(o.shopName||'')+'» sotuvchisiga yuborildi. Sotuvchi uni agent qabul qilganini koʻradi.')+'</div>'
+    +'<div class="sum"><div class="r"><span>'+(del?L('Доставка','Yetkazib berish'):L('Самовывоз','Olib ketish'))+'</span><span>'+esc(whenText(o))+'</span></div>'
+    +(del?'<div class="r"><span>'+L('Адрес','Manzil')+'</span><span style="white-space:normal;text-align:right">'+esc(o.address)+'</span></div>':'')
+    +(o.items||[]).map(it=>'<div class="r">'+itemRow(it)+'</div>').join('')
+    +discRow(o,'r disc')
+    +(o.fee>0?'<div class="r"><span>'+L('Стоимость доставки','Yetkazib berish narxi')+'</span><span>'+money(o.fee)+'</span></div>':'')
+    +'<div class="r t"><span>'+L('Сумма заказа','Buyurtma summasi')+'</span><span>'+money(o.total)+'</span></div></div>'
+    +'<div class="row-btns"><button type="button" class="btn" data-act="aoback" data-v="'+(rt?'route':'base')+'">'+(rt?L('К маршруту','Marshrutga'):L('К покупателям','Xaridorlarga'))+'</button></div></div></div>';
+}
 function validate(){
   const e={},f=S.form;
-  if(!f.name.trim())e.name=L('Укажите имя','Ismingizni kiriting');
-  if(f.phone.replace(/\D/g,'').length<9)e.phone=L('Укажите номер телефона','Telefon raqamini kiriting');
-  if(terrOn()&&!terrCur())e.terr=L('Выберите ваш район или город','Rayon yoki shahringizni tanlang');
+  if(!S.ao&&!f.name.trim())e.name=L('Укажите имя','Ismingizni kiriting');
+  if(!S.ao&&f.phone.replace(/\D/g,'').length<9)e.phone=L('Укажите номер телефона','Telefon raqamini kiriting');
+  if(!S.ao&&terrOn()&&!terrCur())e.terr=L('Выберите ваш район или город','Rayon yoki shahringizni tanlang');
   if(mode()==='delivery'&&zoneOn()&&!orderRegion()&&!farShop())e.region=L('Выберите регион доставки','Yetkazib berish hududini tanlang');
   if(mode()==='delivery'&&f.address.trim().length<5)e.address=L('Укажите адрес доставки','Yetkazib berish manzilini kiriting');
   if(!bzShop()&&!farShop()){
@@ -2532,7 +2557,7 @@ async function submitOrder(){
   const first=FIELDS.find(k=>e[k]);
   if(first){const inp=$('#f-'+first);if(inp){inp.focus();try{inp.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}}return}
   if(!S.auth){toast(L('Откройте приложение через бота в Telegram, чтобы оформить заказ','Buyurtma berish uchun ilovani Telegramdagi bot orqali oching'));return}
-  if(S.blocked){toast(blockedTxt());return}
+  if(S.blocked&&!S.ao){toast(blockedTxt());return}
   if(S.off){toast(offTxt());return}
   if(minOrder()>0&&cartTotal()<minOrder()){
     toast(L('Минимальная сумма заказа: '+money(minOrder()),'Buyurtmaning minimal summasi: '+money(minOrder())));
@@ -2542,8 +2567,13 @@ async function submitOrder(){
   S.busy=true;
   const btn=$('#submit');if(btn){btn.disabled=true;btn.textContent=L('Отправляем…','Yuborilmoqda…')}
   const f=S.form,del=mode()==='delivery';
-  const r=await api('POST','/api/order',{
-    cart:lines.map(l=>({id:l.p.id,qty:l.qty})),
+  const cart=lines.map(l=>({id:l.p.id,qty:l.qty}));
+  const r=S.ao?await api('POST','/api/agent/order',{
+    bid:S.ao.bid,cart,
+    form:{mode:mode(),address:del?f.address.trim():'',region:del?orderRegion():'',date:bzShop()||farShop()?'':f.date,time:bzShop()||farShop()?'':f.time,comment:f.comment.trim(),fp:farShop()?farFp():undefined},
+    lang:LANG,expectTotal:cartPay()
+  }):await api('POST','/api/order',{
+    cart,
     form:{name:f.name.trim(),phone:f.phone.trim(),mode:mode(),address:del?f.address.trim():'',region:del?orderRegion():'',terr:terrKnown()?S.hub.me.card.terr:(terrCur()==='-'?'':terrCur()),date:bzShop()||farShop()?'':f.date,time:bzShop()||farShop()?'':f.time,comment:f.comment.trim(),loc:f.loc||undefined,fp:farShop()?farFp():undefined},
     lang:LANG,expectTotal:cartPay()
   });
@@ -2598,6 +2628,15 @@ async function submitOrder(){
   }
   const order=r.data.order;
   order.did=S.did;order.shopName=S.cfg.shop.name||'';
+  if(S.ao){
+    // заказ за покупателя: в «Мои заказы» агента он не попадает, профиль агента не меняется
+    const a=S.ao;aoEnd();
+    S.shopPlaced={order,ao:{name:a.name,from:a.from,bid:a.bid}};S.shopStep='list';
+    if(S.rt.vis[a.bid])S.rt.vis[a.bid].o=1;
+    try{S.tg&&S.tg.HapticFeedback&&S.tg.HapticFeedback.notificationOccurred('success')}catch(x){}
+    renderNav();renderShop();window.scrollTo(0,0);
+    return;
+  }
   S.cart={};saveCart();
   S.shopPlaced={order};S.shopStep='list';
   loadHub();   // покупатель уже в общей базе: поле района больше не нужно
@@ -2787,6 +2826,7 @@ function orderCard(o,m){
     +(m==='seller'||m==='courier'?'<div class="cust"><b>'+esc(o.name)+'</b>'+(o.org?' <span>'+esc(o.org)+'</span>':'')+' <span>'+esc(o.phone)+'</span>'+(o.tg&&o.tg.username?' <span>@'+esc(o.tg.username)+'</span>':'')+(m==='courier'?' <a class="btn ghost sm" href="'+telHref(o.phone)+'">'+L('Позвонить','Qoʻngʻiroq')+'</a>':'')+' <button type="button" class="btn ghost sm ic" data-act="copy" data-v="'+esc(m==='courier'&&o.address?o.address:o.phone)+'"'+(m==='courier'?' data-ok="'+L('Адрес скопирован','Manzil nusxalandi')+'" data-lab=""':'')+' title="'+(m==='courier'?L('Копировать адрес','Manzilni nusxalash'):L('Копировать','Nusxalash'))+'" aria-label="'+(m==='courier'?L('Копировать адрес','Manzilni nusxalash'):L('Копировать','Nusxalash'))+'">'+ICO.copy+'</button></div>':'')
     +((m==='seller'||m==='courier')&&o.crn&&!o.mine&&o.status!=='done'?'<div class="note">🚚 '+L('Везёт: ','Olib ketmoqda: ')+esc(o.crn)+'</div>':'')
     +(m==='seller'&&del&&o.status==='ready'&&!o.crn&&S.crs.length?'<div class="note">🚚 '+L('Ждёт доставщика','Yetkazuvchi kutilmoqda')+'</div>':'')
+    +(o.agn?'<div class="note">🧑‍💼 '+L('Заказ принял агент: ','Buyurtmani agent qabul qildi: ')+esc(o.agn)+'</div>':'')
     +(o.fs?'<div class="note">🛒 '+L('Продажа на месте','Joyida sotuv')+(o.crn?' · '+L('продал: ','sotdi: ')+esc(o.crn):'')+'</div>':'')
     +(o.vd?'<div class="note">❌ '+L('Продажа отменена','Sotuv bekor qilindi')+' · '+esc(o.vd.bn||'')+' · '+esc(fmtWhen(o.vd.at))+(o.vd.why?' · '+esc(o.vd.why):'')+'</div>':'')
     +(o.md>0?'<div class="note">🏷 '+L('Скидка доставщика: −','Yetkazuvchi chegirmasi: −')+money(o.md)+(o.crn?' · '+esc(o.crn):'')+'</div>':'')
@@ -6611,6 +6651,7 @@ function baseLocHTML(x){
   else if(w)h+='<button type="button" class="lchip add" data-act="baseloc" data-id="'+id+'"'+(S.base.mark?' disabled':'')+'>'+ICO.pin+(busy?L('Определяем…','Aniqlanmoqda…'):L('Отметить здесь','Shu yerda belgilash'))+'</button>';
   let c='';
   if(w&&x.cloc)c='<div class="cloc"><span>'+L('Покупатель прислал точку','Xaridor nuqta yubordi')+' <i>'+L('отмечено покупателем','xaridor belgilagan')+'</i></span><span class="locbtns"><button type="button" class="btn ghost sm" data-act="map" data-lat="'+x.cloc.lat+'" data-lng="'+x.cloc.lng+'" data-t="'+esc(x.name)+'">'+L('На карте','Xaritada')+'</button><button type="button" class="btn sm" data-act="baseaccept" data-id="'+id+'"'+(S.base.mark?' disabled':'')+'>'+L('Принять','Qabul qilish')+'</button></span></div>';
+  h+=aoChip(x);
   return (h?'<div class="bloc">'+h+'</div>':'')+c;
 }
 /* «Отметить здесь» и «Обновить»: берём место, где стоит агент; не вышло — открываем форму, там можно вставить ссылку на карту */
@@ -7310,6 +7351,7 @@ function render(){
   else if(S.view==='debt')renderMyDebt();
   else if(S.view==='profile')renderProfile();
   else if(S.view==='base')renderBase();
+  else if(S.view==='route')renderRoute();
   else if(S.view==='wh')renderWh();
   else if(S.view==='review')renderReview();
   else if(S.view==='analytics')renderAnalytics();
@@ -7328,6 +7370,9 @@ function go(v,o){
   if(v==='courier'&&!S.courier)v='shop';
   if(v==='owner'&&!isOwner())v='shops';
   if(v==='base'&&!canBase())v='shops';
+  if(v==='route'&&!aoCan())v='shops';
+  if(S.ao&&v!=='shop')aoEnd();   // ушли из каталога: заказ за покупателя отменяется, своя корзина агента возвращается
+  S.aop=null;
   if(v==='wh'&&!(S.auth&&S.hub.me&&S.hub.me.wh))v='shops';
   if(v==='review'&&!isOwner())v='shops';
   if(v==='analytics'&&!isOwner())v='shops';
@@ -7338,6 +7383,7 @@ function go(v,o){
   if(was==='comm'&&v!=='comm')S.cm.nb=0;
   if(v==='comm'&&was!=='comm')S.cm.fo={};   // при входе на экран все карточки продавцов свёрнуты
   if(v==='base'&&was!=='base')baseResetUI();
+  if(v==='route'&&was!=='route'){Object.assign(S.rt,{loaded:false,err:false,busy:'',geo:false});loadRoute(true)}
   if(v==='feedback'&&was!=='feedback'){S.fb.sent='';S.fb.err=''}
   if(v==='become'&&was!=='become'){S.bs.ferr='';S.bs.cerr=''}
   if(v==='shops'&&!back){S.shopsCat='';S.shopsBz=''}
@@ -7888,7 +7934,7 @@ async function loadBase(reset){
 }
 /* фильтры экрана не переживают выход с него: при новом заходе список полный */
 function baseResetUI(){Object.assign(S.base,{terr:'',f:'',ag:'',ty:'',sort:'',q:'',mc:false,sheet:false,legend:false,cd:'',cx:null,cdd:null,cf:null,cbusy:false,edit:null,ferr:''});S.base.cseq++;setScrollLock()}
-function setScrollLock(){const b=S.base,v=S.rv;document.documentElement.classList.toggle('sh-open',!!(S.sv||(S.view==='base'&&(b.sheet||b.legend||b.cd||b.mg))||(S.view==='review'&&(v.ret||v.edit))))}
+function setScrollLock(){const b=S.base,v=S.rv;document.documentElement.classList.toggle('sh-open',!!(S.sv||S.aop||(S.view==='base'&&(b.sheet||b.legend||b.cd||b.mg))||(S.view==='review'&&(v.ret||v.edit))))}
 const ICO={
   talk:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H10l-4.5 3.5v-3.5H4z"/></svg>',
   app:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.2h2"/></svg>',
@@ -7901,6 +7947,7 @@ const ICO={
   tel:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l1.5 4-2 1.3a11 11 0 0 0 5.2 5.2L15 12.5l4 1.5v4a1.5 1.5 0 0 1-1.6 1.5C10.7 19 5 13.3 4.5 5.6A1.5 1.5 0 0 1 5 4z"/></svg>',
   chev:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>',
   pin:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
+  cart:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 4.5h2.2l2.1 10.5h9.7l2-7.5H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/></svg>',
   filt:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
   fold1:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7l6 5 6-5M6 13l6 5 6-5"/></svg>',
   fold0:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17l6-5 6 5M6 11l6-5 6 5"/></svg>'
@@ -7919,6 +7966,128 @@ const bFilterN=()=>{const b=S.base;return (b.f?1:0)+(b.ag?1:0)+(b.ty?1:0)+(b.sor
 const BTYPE=()=>[['shop',L('Магазин','Doʻkon')],['super',L('Супермаркет','Supermarket')],['whole',L('Оптом','Ulgurji')],['horeca','HoReCa']];
 const bTyName=k=>k==='-'?L('Не указан','Koʻrsatilmagan'):((BTYPE().find(x=>x[0]===k)||[])[1]||'');
 const bAgName=id=>id==='-'?L('Без агента','Agentsiz'):((S.base.agents.find(a=>a.id===id)||{}).name||'');
+/* ---------- агент: заказ за покупателя и маршрут на день ---------- */
+/* Агент (или владелец) оформляет заказ за покупателя из базы: выбирает компанию, товары и отправляет заказ продавцу с пометкой «Заказ принял агент».
+   Пока идёт такой заказ, своя корзина и форма агента отложены (корзина лежит в памяти телефона) и возвращаются, когда заказ отправлен или отменён.
+   Имя и телефон покупателя сервер берёт из базы, поэтому в форме их нет. */
+const aoCan=()=>!!(S.auth&&(isOwner()||isAgent()));
+const aoShops=()=>(S.hub.shops||[]).filter(x=>x&&validDid(x.id));
+const aoBuyer=id=>S.base.items.concat(S.rt.items).find(x=>x.id===id)||null;
+const aoChip=x=>aoCan()&&aoShops().length?'<button type="button" class="lchip" data-act="aopick" data-id="'+esc(x.id)+'">'+ICO.cart+L('Заказ','Buyurtma')+'</button>':'';
+function aoPick(id){
+  const x=aoBuyer(id),sh=aoShops();if(!x||!sh.length)return;
+  if(sh.length===1){aoStart(id,sh[0].id);return}
+  S.aop=id;aoSheet();
+}
+/* нижняя панель «Заказ для …: какая компания?» */
+function aoSheet(){
+  let el=$('#aosheet');
+  if(!S.aop){if(el)el.innerHTML='';setScrollLock();return}
+  const x=aoBuyer(S.aop);if(!x){S.aop=null;aoSheet();return}
+  if(!el){el=document.createElement('div');el.id='aosheet';view.appendChild(el)}
+  el.innerHTML='<div class="fs-bg" data-act="aopx"></div><div class="fs" role="dialog" aria-modal="true" aria-label="'+esc(L('Выберите компанию','Kompaniyani tanlang'))+'"><div class="fs-grab"></div>'
+    +'<div class="fs-head"><h2>'+L('Заказ для «','«')+esc(x.name)+L('»','» uchun buyurtma')+'</h2><button type="button" class="lnk" data-act="aopx">'+L('Закрыть','Yopish')+'</button></div><div class="fs-body">'
+    +'<div class="fs-g"><div class="fs-t">'+L('У какой компании заказать?','Qaysi kompaniyadan buyurtma beramiz?')+'</div><div class="fs-rows">'
+    +aoShops().map(s=>'<button type="button" class="sopt" data-act="aogo" data-id="'+esc(x.id)+'" data-did="'+esc(s.id)+'"><span>'+esc(s.name||shopNameOf(s.id))+'</span></button>').join('')
+    +'</div></div></div></div>';
+  setScrollLock();
+}
+async function aoStart(bid,did){
+  const x=aoBuyer(bid);S.aop=null;aoSheet();
+  if(!x||S.switching)return;
+  saveCart();
+  const from=S.view==='route'?'route':'base';
+  S.ao={bid:x.id,name:x.name,phone:x.phone||'',addr:x.addr||'',from,form:Object.assign({},S.form)};
+  if(!(await openShop(did))){aoEnd();return}
+  S.cart={};S.otherCart=null;
+  S.form=Object.assign({},S.form,{mode:'delivery',address:S.ao.addr,comment:'',loc:null});
+  S.shopPlaced=null;S.shopStep='list';
+  go('shop');
+}
+/* заказ отправлен, отменён или агент ушёл с каталога: возвращаем его корзину и форму */
+function aoEnd(){
+  if(!S.ao)return;
+  const f=S.ao.form;S.ao=null;
+  if(f)S.form=f;
+  loadCart();pruneCart();
+}
+const aoBarHTML=()=>S.ao?'<div class="note aobar"><span>'+L('Заказ для: ','Buyurtma: ')+'<b>'+esc(S.ao.name)+'</b>'+(S.ao.addr?' · '+esc(S.ao.addr):'')+'</span><button type="button" class="btn ghost sm" data-act="aoend">'+L('Отменить','Bekor qilish')+'</button></div>':'';
+const aoBuyerHTML=()=>'<div class="full"><div class="lab">'+L('Покупатель','Xaridor')+'</div><div class="aobuy"><b>'+esc(S.ao.name)+'</b>'+(S.ao.phone?' · '+esc(S.ao.phone):'')+'</div>'+hintD('Имя и телефон продавец получит из базы покупателей.','Ism va telefonni sotuvchi xaridorlar bazasidan oladi.')+'</div>';
+
+/* «Маршрут на день»: покупатели района агента, ближайшие сверху. «Был здесь» отмечает визит по геолокации, с заказом или без. */
+function routeOpen(){go('route')}
+async function loadRoute(reset){
+  const R=S.rt,seq=++R.seq;
+  const q='/api/hub/base?terr='+encodeURIComponent(R.terr)+'&sort='+(R.near?'near&lat='+R.near.lat+'&lng='+R.near.lng:'')+(isOwner()||!isAgent()?'&sh='+encodeURIComponent(baseShop()):'')+'&off='+(reset?0:R.items.length);
+  const [r,v]=await Promise.all([api('GET',q),reset?api('GET','/api/hub/agent/visits'):Promise.resolve(null)]);
+  if(seq!==R.seq)return;
+  if(!r.ok||!r.data||!Array.isArray(r.data.items)){
+    if(!R.loaded)R.err=true;else toast(baseErr(r.data&&r.data.error));
+    if(S.view==='route')renderRoute();
+    return;
+  }
+  const d=r.data;
+  Object.assign(R,{terrs:d.terrs||[],mine:d.mine||[],counts:d.counts||{},total:d.total||0,more:!!d.more,loaded:true,err:false});
+  R.items=reset?d.items:R.items.concat(d.items);
+  if(v&&v.ok&&v.data&&Array.isArray(v.data.items))rtVis(v.data.items);
+  if(S.view==='route')renderRoute();
+}
+function rtVis(items){const m={};items.forEach(x=>{if(x&&x.b)m[x.b]=x});S.rt.vis=m}
+const rtTerrs=()=>{const R=S.rt;return R.mine.length?R.terrs.filter(t=>R.mine.includes(t.id)):R.terrs};
+const rtTerrName=id=>{const t=S.rt.terrs.find(x=>x.id===id);return t?t.name:''};
+function renderRoute(){
+  const R=S.rt;
+  let h='<div class="wrap page bpage"><h1>'+L('Маршрут на день','Kunlik marshrut')+'</h1>';
+  if(!R.loaded&&!R.err)h+='<div class="empty"><b>'+L('Загружаем','Yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
+  else if(!R.loaded)h+='<div class="empty"><b>'+L('Не удалось загрузить','Yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и попробуйте ещё раз.','Ulanishni tekshirib, qayta urinib koʻring.')+'</div><div class="row-btns" style="margin-top:10px;justify-content:center"><button type="button" class="btn" data-act="rtreload">'+L('Повторить','Qayta urinish')+'</button></div>';
+  else{
+    const vs=Object.keys(R.vis).map(k=>R.vis[k]),n=vs.length,k=vs.filter(x=>x.o).length;
+    h+='<div class="note">'+L('Сегодня: был у '+n+', с заказом '+k+'.','Bugun: '+n+' ta nuqtada boʻldingiz, '+k+' tasida buyurtma.')+'</div>';
+    const tl=rtTerrs(),cur=R.terr&&tl.find(t=>t.id===R.terr),tsum=Object.keys(R.counts).reduce((a,x)=>a+R.counts[x],0);
+    h+='<div class="bbar"><div class="chip selc'+(R.terr?' on':'')+'"><span>'+esc(cur?cur.name:L('Все районы','Barcha rayonlar'))+'</span>'+ICO.chev
+      +'<select data-rtterr="1" aria-label="'+esc(L('Район','Rayon'))+'"><option value=""'+(R.terr?'':' selected')+'>'+esc(L('Все районы','Barcha rayonlar'))+' · '+tsum+'</option>'
+      +tl.map(t=>'<option value="'+esc(t.id)+'"'+(R.terr===t.id?' selected':'')+'>'+esc(t.name)+' · '+(R.counts[t.id]||0)+'</option>').join('')+'</select></div>'
+      +'<button type="button" class="chip'+(R.near?' on':'')+'" data-act="rtnear" aria-pressed="'+!!R.near+'"'+(R.geo?' disabled':'')+'>'+ICO.pin+(R.geo?L('Определяем…','Aniqlanmoqda…'):L('Ближайшие','Eng yaqinlari'))+'</button></div>';
+    h+=R.items.length?R.items.map(rtCardHTML).join(''):'<div class="empty"><b>'+L('Здесь пока никого нет','Bu yerda hozircha hech kim yoʻq')+'</b>'+L('Выберите другой район или добавьте покупателя в «Покупателях».','Boshqa rayonni tanlang yoki «Xaridorlar»da xaridor qoʻshing.')+'</div>';
+    if(R.more)h+='<div class="row-btns" style="justify-content:center;margin-bottom:10px"><button type="button" class="btn ghost" data-act="rtmore">'+L('Показать ещё','Yana koʻrsatish')+'</button></div>';
+  }
+  view.innerHTML=h+'</div>';
+  if(S.aop)aoSheet();
+}
+function rtCardHTML(x){
+  const v=S.rt.vis[x.id],busy=S.rt.busy===x.id,id=esc(x.id);
+  const mark=v?'<span class="st '+(v.o?'ok':'info')+'">'+(v.o?L('С заказом ','Buyurtmali ')+hmTxt(v.t):L('Был ','Boʻldim ')+hmTxt(v.t))+'</span>':'';
+  const loc=(x.loc?'<button type="button" class="lchip" data-act="map" data-lat="'+x.loc.lat+'" data-lng="'+x.loc.lng+'" data-t="'+esc(x.name)+'">'+ICO.pin+L('На карте','Xaritada')+'</button>':'')+(x.d!==undefined?'<span class="dkm">'+esc(fmtKm(x.d))+'</span>':'');
+  const btn=v?'<button type="button" class="btn ghost sm" data-act="rtundo" data-id="'+id+'"'+(S.rt.busy?' disabled':'')+'>'+L('Отменить отметку','Belgini bekor qilish')+'</button>'
+    :'<button type="button" class="btn sm" data-act="rtvisit" data-id="'+id+'"'+(S.rt.busy?' disabled':'')+'>'+(busy?L('Отмечаем…','Belgilanmoqda…'):L('Был здесь','Shu yerda boʻldim'))+'</button>';
+  return '<article class="bcard"><div class="bh"><h3>'+esc(x.name)+'</h3>'+mark+'<span class="dtag">'+esc(rtTerrName(x.terr))+'</span></div>'
+    +(x.addr?'<div class="dmeta">'+esc(x.addr)+'</div>':'')
+    +'<div class="bloc"><span class="lchips">'+loc+'</span>'+aoChip(x)+'</div>'
+    +'<div class="bact"><a class="bphone" href="'+esc(telHref(x.phone))+'">'+ICO.tel+'<span>'+esc(x.phone)+'</span></a><div class="bic">'+btn+'</div></div></article>';
+}
+function rtNear(){
+  const R=S.rt;
+  if(R.near){R.near=null;loadRoute(true);return}
+  R.geo=true;renderRoute();
+  getPos(l=>{R.geo=false;R.near=l;loadRoute(true)},e=>{R.geo=false;if(S.view==='route')renderRoute();toast(geoErr(e))});
+}
+/* «Был здесь»: место берётся с телефона; сервер запоминает визит и расстояние до точки покупателя */
+function rtVisit(id,undo){
+  const R=S.rt;if(R.busy)return;
+  R.busy=id;renderRoute();
+  const send=async loc=>{
+    const r=await api('POST','/api/hub/agent/visit',undo?{bid:id,undo:true}:{bid:id,loc});
+    R.busy='';
+    if(r.ok&&r.data&&Array.isArray(r.data.items)){
+      rtVis(r.data.items);
+      const v=R.vis[id];
+      if(v&&v.km>0.5)toast(L('Отмечено. Вы в '+fmtKm(Math.round(v.km*10)/10)+' от точки покупателя на карте.','Belgilandi. Siz xaridorning xaritadagi nuqtasidan '+fmtKm(Math.round(v.km*10)/10)+' uzoqdasiz.'));
+    }else toast(r.data&&r.data.error==='too_many'?L('За день можно отметить не больше 200 визитов.','Bir kunda 200 tadan ortiq tashrif belgilab boʻlmaydi.'):baseErr(r.data&&r.data.error));
+    if(S.view==='route')renderRoute();
+  };
+  if(undo){send(null);return}
+  getPos(l=>send(l),e=>{R.busy='';if(S.view==='route')renderRoute();toast(geoErr(e))});
+}
 function renderBase(){
   const b=S.base,ag=S.hub.me&&S.hub.me.agent,w=baseW();
   let h='<div class="wrap page bpage">';
@@ -9407,6 +9576,16 @@ document.addEventListener('click',e=>{
       setTimeout(()=>{if(S.own.rc===id){S.own.rc='';if(S.view==='owner')renderOwner()}},5000);
     }
   }
+  else if(a==='aopick')aoPick(t.dataset.id);
+  else if(a==='aogo')aoStart(t.dataset.id,t.dataset.did);
+  else if(a==='aopx'){S.aop=null;aoSheet()}
+  else if(a==='aoend'){const v=S.ao?S.ao.from:'base';aoEnd();go(v)}
+  else if(a==='aoback'){S.shopPlaced=null;go(t.dataset.v==='route'?'route':'base')}
+  else if(a==='rtreload'){S.rt.err=false;renderRoute();loadRoute(true)}
+  else if(a==='rtmore')loadRoute(false);
+  else if(a==='rtnear')rtNear();
+  else if(a==='rtvisit')rtVisit(t.dataset.id,false);
+  else if(a==='rtundo')rtVisit(t.dataset.id,true);
   else if(a==='basereload'){S.base.err=false;renderBase();loadBase(true)}
   else if(a==='bsheet'){S.base.sheet=true;S.base.legend=false;paintSheet()}
   else if(a==='blegend'){S.base.legend=true;S.base.sheet=false;paintSheet()}
@@ -10087,6 +10266,7 @@ document.addEventListener('change',e=>{
   else if(t&&t.dataset&&t.dataset.own==='fcat'){S.own.fcat=t.value;if(cleanCat(t.value)!=='bazaar')S.own.fbz='';renderOwner()}
   else if(t&&t.dataset&&t.dataset.rfil!==undefined){S.rv[t.dataset.rfil]=t.value;paintReview()}
   else if(t&&t.dataset&&t.dataset.bterr!==undefined){S.base.terr=t.value;loadBase(true)}
+  else if(t&&t.dataset&&t.dataset.rtterr!==undefined){S.rt.terr=t.value;loadRoute(true)}
   else if(t&&t.dataset&&t.dataset.bty!==undefined){S.base.ty=t.value;loadBase(true)}
   else if(t&&t.dataset&&t.dataset.ash!==undefined){S.an.sh=t.value;S.an.all=false;loadAnalytics()}
   else if(t&&t.dataset&&t.dataset.cf==='blocked'){if(S.base.cf)S.base.cf.blocked=!!t.checked}

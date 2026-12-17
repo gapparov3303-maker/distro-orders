@@ -8905,7 +8905,7 @@ const menuLab = (html, st = {}, o = {}) => {
     viewAs: () => S.as, cartCount: () => o.cart || 0, activeMine: () => o.act || 0,
     sellerSubs: () => o.sub || [['orders', 'Заказы', o.nc || 0], ['debts', 'Долги', o.late || 0, 'warn'], ['settings', 'Настройки']],
     crTabs: () => o.crt || [['today', 'Сегодня', o.crn || 0]], canBase: () => !!o.base, whWaiting: () => o.whn || 0,
-    isOwner: () => !!(S.hub.me && S.hub.me.owner), modN: () => o.mod || 0, commBadge: () => o.cb || 0, commOwn: () => !!(S.hub.me && S.hub.me.owner) && S.as !== 'seller',
+    isOwner: () => !!(S.hub.me && S.hub.me.owner), isAgent: () => !!(S.hub.me && S.hub.me.agent), modN: () => o.mod || 0, commBadge: () => o.cb || 0, commOwn: () => !!(S.hub.me && S.hub.me.owner) && S.as !== 'seller',
     go: v => calls.push(['go', v]), ownOpen: s => calls.push(['own', s]), enterSeller: (d, t) => calls.push(['seller', d, t]),
   };
   env.becomeOn = new Function('S', 'viewAs', 'isOwner', html.match(/^const becomeOn=.*$/m)[0] + '\nreturn becomeOn;')(S, env.viewAs, env.isOwner);   // настоящая проверка «показывать ли «Стать продавцом»»
@@ -8943,7 +8943,7 @@ await t('меню: плоский список без раскрывающихс
   m = menuLab(html, { did: 'a', admin: true, courier: { id: 'a' }, hub: { me } }, { base: true, whn: 2, mod: 1, cb: 1 });
   g = m.menuGroups();
   assert.deepEqual(g.map(x => x[0]), ['', 'Моя работа', 'Площадка']);
-  assert.deepEqual(g[1][1].map(x => x.n), ['Моя компания', 'Доставка', 'Покупатели', 'Склад'], 'моя работа: компания, доставка, покупатели (бывшая «База»), склад');
+  assert.deepEqual(g[1][1].map(x => x.n), ['Моя компания', 'Доставка', 'Покупатели', 'Маршрут на день', 'Склад'], 'моя работа: компания, доставка, покупатели (бывшая «База»), маршрут агента, склад');
   assert.deepEqual(g[2][1].map(x => x.n), ['Входящие', 'Продавцы', 'Люди', 'Аналитика', 'Настройки'], 'площадка: пять строк, подразделы уйдут во вкладки');
   const all = menuRows(g);
   assert.ok(all.length <= 13, 'строк не больше тринадцати даже у владельца со всеми ролями: ' + all.length);
@@ -9007,11 +9007,11 @@ await t('меню: «Смотреть как» убирает чужие стр�
   // «Смотреть как»
   const me = ownerMe({ sells: sells.slice(0, 1), delivers: [{ id: 'a' }], agent: { id: 'x' }, wh: { name: 'С' } });
   const keys = as => menuRows(menuLab(html, { as, did: 'a', admin: true, courier: { id: 'a' }, hub: { me } }, { base: true }).menuGroups()).map(x => x.k).join();
-  assert.equal(keys(''), 'shop,mine,profile,seller,courier,base,wh,inbox,o_dists,o_team,analytics,o_site');
+  assert.equal(keys(''), 'shop,mine,profile,seller,courier,base,route,wh,inbox,o_dists,o_team,analytics,o_site');
   assert.equal(keys('shop'), 'shop,mine,profile', 'как покупатель: только каталог, заказы, профиль');
   assert.equal(keys('seller'), 'shop,mine,profile,seller,base', 'как продавец: строки покупателя, компания и покупатели');
   assert.equal(keys('courier'), 'shop,mine,profile,courier', 'как доставщик: строки покупателя и доставка');
-  assert.equal(keys('agent'), 'shop,mine,profile,base', 'как агент: строки покупателя и покупатели');
+  assert.equal(keys('agent'), 'shop,mine,profile,base,route', 'как агент: строки покупателя, покупатели и маршрут на день');
   // не владелец площадки: блока «Площадка» нет, даже если подсунуть
   const nk = menuRows(menuLab(html, { hub: { me: { sells, delivers: [], owner: false } } }).menuGroups()).map(x => x.k).join();
   assert.ok(!/inbox|o_|analytics/.test(nk), 'не владельцу площадки строк нет: ' + nk);
@@ -11955,7 +11955,7 @@ await t('«Смотреть как»: меню в каждой роли совп
   };
   assert.equal(real.shop, 'shop,mine,profile,become', 'настоящий покупатель');
   assert.equal(real.courier, 'shop,mine,profile,become,courier', 'настоящий доставщик видит и каталог с заказами, и доставку');
-  assert.equal(real.agent, 'shop,mine,profile,become,base', 'настоящий агент');
+  assert.equal(real.agent, 'shop,mine,profile,become,base,route', 'настоящий агент: покупатели и маршрут на день');
   assert.equal(real.seller, 'shop,mine,profile,seller,base', 'настоящий продавец: «Стать продавцом» ему не нужно');
   const owner = ownerMe({ sells, delivers: [{ id: 'a' }], agent: { id: 'x' }, wh: { name: 'С' } });
   for (const as of ['shop', 'seller', 'courier', 'agent']) {
@@ -11963,7 +11963,7 @@ await t('«Смотреть как»: меню в каждой роли совп
     assert.equal(view, real[as], 'роль «' + as + '»: предпросмотр совпадает с настоящим меню');
   }
   // без режима у владельца всё по-прежнему, плюс «Площадка»
-  assert.ok(/^shop,mine,profile,seller,courier,base,wh,inbox/.test(rows({ ...base, admin: true, courier: { id: 'a' }, hub: { loaded: true, me: owner } }, { base: true })), 'обычный вид владельца не изменился');
+  assert.ok(/^shop,mine,profile,seller,courier,base,route,wh,inbox/.test(rows({ ...base, admin: true, courier: { id: 'a' }, hub: { loaded: true, me: owner } }, { base: true })), 'обычный вид владельца не изменился');
 });
 
 /* ---------- кнопка «Назад» ---------- */
@@ -13324,6 +13324,70 @@ await t('продажа на месте: наличные — заказ сра�
   assert.deepEqual((await drvCash(iR(), sid)).nv.map(x => [x.k, x.m]), [['o', 'card']], 'ждёт сверки продавцом');
   const hub = await hubStorageGet('b:' + rec.id);
   assert.deepEqual(hub.vs, [{ d: sid, u: fsUid(rec.id) }], 'склад записан один раз');
+});
+
+/* ---------- агент: заказ за покупателя из базы и отметки «Был здесь» ---------- */
+await t('агент на экране: «Заказ» в карточке покупателя, своя корзина отложена, заказ уходит на /api/agent/order, «Маршрут на день» в меню', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
+  assert.ok(/h\+=aoChip\(x\)/.test(fn('baseLocHTML')) && /aoChip\(x\)/.test(fn('rtCardHTML')), 'кнопка «Заказ» в карточке покупателя и в маршруте');
+  assert.ok(/if\(S\.otherCart\|\|S\.ao\)return/.test(fn('saveCart')) && /if\(S\.ao\)return/.test(fn('loadCart')), 'своя корзина агента не трогается, пока идёт заказ за покупателя');
+  assert.ok(/S\.ao\?await api\('POST','\/api\/agent\/order'/.test(fn('submitOrder')) && /bid:S\.ao\.bid/.test(fn('submitOrder')), 'заказ за покупателя уходит с номером покупателя');
+  assert.ok(/S\.ao\?aoBuyerHTML\(\)/.test(fn('formHTML')) && /terrOn\(\)&&!S\.ao/.test(fn('formHTML')), 'в форме покупатель вместо имени и телефона, района нет');
+  assert.ok(/if\(S\.ao&&v!=='shop'\)aoEnd\(\)/.test(fn('go')) && /S\.ao&&S\.shopStep!=='cart'\)return \{v:S\.ao\.from\}/.test(fn('navUp')), 'уход из каталога отменяет заказ за покупателя, «Назад» ведёт к покупателям или маршруту');
+  assert.ok(/mk\('route',L\('Маршрут на день','Kunlik marshrut'\),'route'\)/.test(html) && /else if\(S\.view==='route'\)renderRoute\(\)/.test(fn('render')), 'маршрут в меню и на экране');
+  assert.ok(/'\/api\/hub\/agent\/visit'/.test(fn('rtVisit')) && /getPos\(/.test(fn('rtVisit')), '«Был здесь» берёт место с телефона');
+  for (const a of ['aopick', 'aogo', 'aopx', 'aoend', 'aoback', 'rtreload', 'rtmore', 'rtnear', 'rtvisit', 'rtundo']) assert.equal((html.match(new RegExp("a==='" + a + "'", 'g')) || []).length, 1, 'обработчик ' + a + ' один');
+  assert.ok(/o\.agn\?'<div class="note">🧑‍💼 '/.test(html), 'в карточке заказа строка «Заказ принял агент»');
+});
+
+const agOrder = (sid, body, init) => callS(sid, 'POST', '/api/agent/order', { init: init || iR(), body });
+const agVisit = (body, init) => call('POST', '/api/hub/agent/visit', { init: init || iR(), body });
+const agVisits = async init => jsonOf(await call('GET', '/api/hub/agent/visits', { init: init || iR() }));
+
+await t('агент: заказ за покупателя из базы уходит продавцу с пометкой агента, имя и телефон из базы, заготовке ничего не пишется', async () => {
+  const { sid, rec } = await fieldWorld();
+  tgLog = [];
+  const r = await agOrder(sid, ob(CART, { bid: rec.id }));
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.deepEqual([d.order.name, d.order.phone, d.order.agn, d.order.status], ['Ромашка', '+998 90 111 22 33', 'Рустам', 'new']);
+  assert.equal(d.order.agk, undefined, 'ключ агента наружу не идёт');
+  const o = await shopSt(sid).get('o:' + d.order.id);
+  assert.deepEqual([o.uid, o.vu, o.agn], [fsUid(rec.id), 1, 'Рустам'], 'заказ записан на покупателя, а не на агента');
+  const so = (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.id === d.order.id);
+  assert.deepEqual([so.agn, so.agk], ['Рустам', undefined], 'продавец видит, кто принял заказ');
+  assert.ok(tgAll('sendMessage', p => /Заказ принял агент: Рустам/.test(String(p.text))).length, 'в сообщении продавцу строка про агента');
+  assert.ok(!tgAll('sendMessage', p => Number(p.chat_id) >= 1e13).length, 'покупателю без Telegram ничего не отправляется');
+  const mine = (await jsonOf(await callS(sid, 'GET', '/api/my-orders', { init: iR() }))).orders;
+  assert.ok(Array.isArray(mine) && !mine.some(x => x.id === d.order.id), 'в «Мои заказы» агента заказ покупателя не попадает');
+});
+
+await t('агент: заказ за покупателя — продавец без роли агента, чужой район и неизвестный покупатель получают отказ', async () => {
+  const { sid, rec, mk, terr } = await fieldWorld();
+  assert.equal((await agOrder(sid, ob(CART, { bid: rec.id }), iD())).status, 403, 'продавец не агент');
+  const far = (await mk({ name: 'Лола', phone: '+998 90 555 44 33', terr: terr('Кармана') }, iS())).item;
+  assert.equal((await agOrder(sid, ob(CART, { bid: far.id }))).status, 403, 'покупатель не в районе агента');
+  assert.equal((await agOrder(sid, ob(CART, { bid: 'bzzzzz9' }))).status, 404, 'такого покупателя нет');
+  assert.equal((await agOrder(sid, { bid: rec.id, cart: CART })).status, 400, 'без формы');
+});
+
+await t('агент: «Был здесь» — нужна геолокация, одна отметка на покупателя в день, заказ помечает визит, отметку можно снять', async () => {
+  const { sid, rec, mk, terr } = await fieldWorld();
+  assert.equal((await agVisit({ bid: rec.id })).status, 400, 'без места не отмечается');
+  assert.equal((await agVisit({ bid: rec.id, loc: { lat: 40.1, lng: 65.37 } }, iD())).status, 403, 'продавец не агент');
+  const far = (await mk({ name: 'Лола', phone: '+998 90 555 44 33', terr: terr('Кармана') }, iS())).item;
+  assert.equal((await agVisit({ bid: far.id, loc: { lat: 40.1, lng: 65.37 } })).status, 403, 'чужой район');
+  let v = await jsonOf(await agVisit({ bid: rec.id, loc: { lat: 40.1, lng: 65.37 } }));
+  assert.deepEqual(v.items.map(x => [x.b, x.o]), [[rec.id, undefined]]);
+  v = await jsonOf(await agVisit({ bid: rec.id, loc: { lat: 40.1, lng: 65.37 } }));
+  assert.equal(v.items.length, 1, 'повторная отметка не дублирует визит');
+  assert.equal((await agOrder(sid, ob(CART, { bid: rec.id }))).status, 200);
+  v = await agVisits();
+  assert.deepEqual(v.items.map(x => [x.b, x.o]), [[rec.id, 1]], 'после заказа визит «с заказом»');
+  v = await jsonOf(await agVisit({ bid: rec.id, undo: true }));
+  assert.deepEqual(v.items, [], 'отметку сняли');
+  assert.equal((await agVisits(iS())).items.length, 0, 'у владельца свои отметки');
 });
 
 await t('продажа на месте: часть в долг — долг на покупателе, записал доставщик, сообщение «не дошло», наличные в кассу', async () => {
