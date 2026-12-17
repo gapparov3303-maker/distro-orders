@@ -3321,6 +3321,16 @@ export class Shop {
       }
       if (path === '/api/admin/debts' && method === 'GET') return json(await this.debtList());
       if (path === '/api/admin/agent-cash' && method === 'GET') return json(await this.agCashList());
+      // новые точки, которые добавили свои агенты: продавец проверяет и принимает
+      if (path === '/api/admin/agent-points' && method === 'GET') return json(await this.agPoints());
+      const apm = path.match(/^\/api\/admin\/agent-points\/(b[a-z0-9]{4,12})\/ok$/);
+      if (apm && method === 'POST') {
+        const ks = [...(await this.agKeys()).keys()];
+        if (!ks.length) return json({ error: 'forbidden' }, 403);
+        const r = await hubCall(this.env, '/__/point-ok', { ks, bid: apm[1] });
+        if (!r || r.error) return json({ error: r && r.error || 'server' }, !r ? 502 : r.error === 'not_found' ? 404 : r.error === 'forbidden' ? 403 : 400);
+        return json({ ok: true });
+      }
       const acm = path.match(/^\/api\/admin\/agent-cash\/(c[a-z0-9]{6})\/take$/);
       if (acm && method === 'POST') {
         const r = await this.readBody(request, 500);
@@ -3619,6 +3629,20 @@ export class Shop {
     return json({ ok: true, bal: res.hdr.bal, cash: c.cash });
   }
   /* «Деньги у агентов» для продавца: у кого сколько на руках и последние записи. Ключ агента наружу не уходит, только номер записи. */
+  /* свои агенты, уже вошедшие в приложение: 'u<аккаунт>' → имя */
+  async agKeys() {
+    const m = new Map();
+    (await this.sgList()).forEach(g => { if (g.uid) m.set('u' + g.uid, g.name || ''); });
+    return m;
+  }
+  async agPoints() {
+    const m = await this.agKeys();
+    if (!m.size) return { items: [], terrs: [] };
+    let r = null;
+    try { r = await hubCall(this.env, '/__/agent-points', { ks: [...m.keys()] }); } catch (e) { console.error('agent points failed', e && e.message || e); }
+    if (!r || !Array.isArray(r.items)) return { items: [], terrs: [], err: true };
+    return { items: r.items.map(x => Object.assign(x, { an: m.get(x.agent) || '' })), terrs: r.terrs || [] };
+  }
   async agCashList() {
     const idx = (await this.st.get('agcx')) || [], items = [];
     for (const k of idx) {
@@ -6068,7 +6092,7 @@ const validTid = t => typeof t === 'string' && /^t[a-z0-9]{2,8}$/.test(t);
 /* Точка магазина: loc — сохранённая (поставил агент или владелец, либо принята от клиента), cloc — то, что прислал клиент в заказе и ждёт подтверждения.
    Дистрибьютор видит только сохранённую точку. */
 const locOut = l => l ? { lat: l.lat, lng: l.lng, by: l.by || '' } : null;
-const baseOwn = b => { const o = { id: b.id, name: b.name, phone: b.phone, addr: b.addr, terr: b.terr, st: b.st, note: b.note, agent: b.agent, app: !!b.uid, chk: !!b.chk, src: b.src }; if (b.ty) o.ty = b.ty; if (b.ph && b.ph.length) o.ph = b.ph.slice(); if (b.loc) o.loc = locOut(b.loc); if (b.cloc) o.cloc = { lat: b.cloc.lat, lng: b.cloc.lng }; return o; };
+const baseOwn = b => { const o = { id: b.id, name: b.name, phone: b.phone, addr: b.addr, terr: b.terr, st: b.st, note: b.note, agent: b.agent, app: !!b.uid, chk: !!b.chk, src: b.src }; if (b.ty) o.ty = b.ty; if (b.ph && b.ph.length) o.ph = b.ph.slice(); if (b.loc) o.loc = locOut(b.loc); if (b.cloc) o.cloc = { lat: b.cloc.lat, lng: b.cloc.lng }; if (b.lm) o.lm = b.lm; if (b.nw) o.nw = true; if (b.pv) o.pv = b.pv; return o; };
 const basePub = b => { const o = { id: b.id, name: b.name, phone: b.phone, addr: b.addr, terr: b.terr, app: !!b.uid }; if (b.ty) o.ty = b.ty; if (b.ph && b.ph.length) o.ph = b.ph.slice(); if (b.loc) o.loc = { lat: b.loc.lat, lng: b.loc.lng }; return o; };
 /* Клиент прислал точку в заказе: запоминаем как предложение. Если она рядом с уже сохранённой (до 50 м), ничего не меняем. Возвращает, изменилась ли запись. */
 function setClientLoc(rec, loc, now) {
@@ -6301,6 +6325,14 @@ export class Hub {
       const list = (await this.st.get('agcd:' + k)) || [];
       if (!list.includes(b.did)) await this.st.put('agcd:' + k, list.concat([b.did]).slice(-50));
       return json({ ok: true });
+    }
+    // новые точки своих агентов продавца: список и «Принять» (ks — номера его агентов 'u<аккаунт>')
+    if (path === '/__/agent-points' || path === '/__/point-ok') {
+      const ks = (Array.isArray(b.ks) ? b.ks : []).filter(k => typeof k === 'string' && /^u\d{1,15}$/.test(k)).slice(0, 200);
+      if (path === '/__/agent-points') return json({ items: ks.length ? await this.pointsWaiting(ks) : [], terrs: (await this.terrs()).map(t => ({ id: t.id, name: t.name })) });
+      if (!validBid(b.bid) || !ks.length) return json({ error: 'bad_request' }, 400);
+      const r = await this.pointOk(b.bid, ks);
+      return json(r.err ? { error: r.err } : { item: baseOwn(r.item) });
     }
     if (path === '/__/agent-log') {
       const k = String(b.k || ''), mon = String(b.mon || '');
@@ -6673,7 +6705,7 @@ export class Hub {
     return null;
   }
   /* Ключи поиска повторов записи: что положить и что убрать при смене телефона, названия или адреса. */
-  idxOf(b) { const o = {}, k = nameKey(b.name, b.addr); for (const p of [b.phone].concat(b.ph || [])) o['bp:' + phoneKey(p)] = b.id; if (k) o['bk:' + k] = b.id; return o; }
+  idxOf(b) { const o = {}, k = nameKey(b.name, b.addr); for (const p of [b.phone].concat(b.ph || [])) o['bp:' + phoneKey(p)] = b.id; if (k) o['bk:' + k] = b.id; if (b.nw) o['bw:' + b.id] = b.id; return o; }
   /* Магазин оформил заказ. Есть в базе — ничего не меняем (данные могла проверить агент); нет — добавляем из заказа, агент потом проверит. */
   async baseTouch(uid, p, src, here) {
     if (!p || typeof p !== 'object' || !Number.isSafeInteger(uid)) return;
@@ -6888,10 +6920,12 @@ export class Hub {
   /* Поля записи из запроса: проверяет только присланные. role решает, какие территории можно выбрать. */
   async baseFields(b, role) {
     const v = {}, has = k => b[k] !== undefined;
-    for (const k of ['name', 'phone', 'addr', 'terr', 'st', 'note', 'agent']) if (has(k) && typeof b[k] !== 'string') return { err: 'bad_request' };
+    for (const k of ['name', 'phone', 'addr', 'lm', 'terr', 'st', 'note', 'agent']) if (has(k) && typeof b[k] !== 'string') return { err: 'bad_request' };
     if (has('name')) { v.name = cleanStr(b.name, 60); if (v.name.length < 2) return { err: 'bad_name' }; }
     if (has('phone')) { v.phone = cleanStr(b.phone, 25); if (!phoneOk(v.phone)) return { err: 'bad_phone' }; }
     if (has('addr')) v.addr = cleanStr(b.addr, 200);
+    // ориентир: как найти точку на месте (рядом с чем, какой вход)
+    if (has('lm')) v.lm = cleanStr(b.lm, 120);
     if (has('note')) v.note = cleanStr(b.note, 500, true);
     if (has('st')) { if (!BASE_STATUS.includes(b.st)) return { err: 'bad_request' }; v.st = b.st; }
     if (has('ph')) {
@@ -6961,6 +6995,9 @@ export class Hub {
     if (dup) return this.dupJson(dup, role);
     const now = new Date().toISOString(), id = await this.newBid();
     const rec = { id, name: v.name, phone: v.phone, ph, addr: v.addr || '', terr: v.terr || '', st: v.st || 'new', ty: v.ty || '', note: v.note || '', agent: role.r === 'agent' ? role.ag.id : (v.agent || ''), uid: 0, chk: true, ver: 1, src: 'agent', created: now, upd: now };
+    if (v.lm) rec.lm = v.lm;
+    // новую точку от агента проверяет владелец площадки (точку своего агента — и продавец): до этого на ней «Ждёт проверки»
+    if (role.r === 'agent') rec.nw = true;
     const lc = this.locChange(role, {}, b, now);
     if (lc.err) return json({ error: lc.err }, 400);
     if (lc.set) rec.loc = lc.set;
@@ -7035,6 +7072,7 @@ export class Hub {
     // у переехавших аккаунтов форма заказа один раз подставит данные магазина, который остаётся
     if (ug.length) next.ver = (Number(keep.ver) || 0) + 1;
     next.chk = true;
+    if (role.r === 'owner') delete next.nw;   // объединил владелец: точку он видел
     next.upd = now;
     return { err: '', next, moved, fill, uk, ug, all, ph };
   }
@@ -7060,7 +7098,11 @@ export class Hub {
     pl = await this.mergePlan(role, keep2, gone2);
     if (pl.err) return json({ error: pl.err, max: pl.max }, pl.status);
     const put = Object.assign({}, this.idxOf(gone2), { ['b:' + id]: pl.next });
-    const del = ['b:' + from];
+    const del = ['b:' + from, 'bw:' + from, 'bph:' + from];
+    delete put['bw:' + from];
+    if (!pl.next.nw) del.push('bw:' + id);
+    // фото точки: у оставшейся нет своего — берём у дубля
+    if (!pl.next.pv && gone2.pv) { const ph = await this.st.get('bph:' + from); if (ph) { put['bph:' + id] = ph; pl.next.pv = gone2.pv; } }
     Object.keys(put).forEach(k => { if (k.startsWith('bp:')) put[k] = id; });
     Object.keys(this.idxOf(gone2)).forEach(k => { if (k.startsWith('bk:')) { delete put[k]; del.push(k); } });
     Object.assign(put, this.idxOf(pl.next));
@@ -7074,6 +7116,63 @@ export class Hub {
     if (pl.next.uid && pl.next.vs && pl.next.vs.length) { try { await this.saleClaim(pl.next, ''); } catch (e) { console.error('sale claim failed', e && e.message || e); } }
     return json({ item: baseOwn(pl.next), moved: pl.moved.length, accounts: pl.all.length });
   }
+  /* Фото точки (одно, как его снял агент): bph:<номер> — JPEG, в записи pv — версия. Смотрят владелец и агент этой зоны,
+     а ещё продавец, у которого точку добавил его собственный агент; меняют владелец и агент. */
+  async basePhoto(role, uid, id, method, request) {
+    const rec = await this.st.get('b:' + id);
+    if (!rec) return json({ error: 'not_found' }, 404);
+    let can = role.r === 'owner' || (role.r === 'agent' && this.inScope(role.ag, rec));
+    if (!can && method === 'GET' && /^u\d{1,15}$/.test(rec.agent || '')) {
+      const ds = (await this.st.get('sag:' + rec.agent.slice(1))) || [], mine = await this.sellsOf(uid);
+      can = ds.some(d => mine.includes(d));
+    }
+    if (!can) return json({ error: 'forbidden' }, 403);
+    if (method === 'GET') {
+      const bytes = rec.pv ? await this.st.get('bph:' + id) : null;
+      if (!bytes) return json({ error: 'not_found' }, 404);
+      return new Response(bytes, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
+    }
+    if (method === 'DELETE') {
+      delete rec.pv;
+      rec.upd = new Date().toISOString();
+      await this.st.put('b:' + id, rec);
+      await this.st.delete('bph:' + id);
+      return json({ item: baseOwn(rec) });
+    }
+    if (method !== 'PUT') return json({ error: 'not_found' }, 404);
+    if (Number(request.headers.get('content-length') || 0) > PROD_PHOTO_MAX) return json({ error: 'too_big' }, 413);
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > PROD_PHOTO_MAX) return json({ error: 'too_big' }, 413);
+    if (!checkJpeg(bytes, PROD_PHOTO_LIM)) return json({ error: 'bad_photo' }, 400);
+    rec.pv = randId(8).toLowerCase();
+    rec.upd = new Date().toISOString();
+    await this.st.put({ ['b:' + id]: rec, ['bph:' + id]: bytes });
+    return json({ item: baseOwn(rec) });
+  }
+  /* Новая точка агента проверена: знак «Ждёт проверки» снимается. ks — каким агентам продавца можно (null — владелец площадки, любую). */
+  async pointOk(id, ks) {
+    const rec = await this.st.get('b:' + id);
+    if (!rec) return { err: 'not_found' };
+    if (ks && !ks.includes(rec.agent)) return { err: 'forbidden' };
+    if (rec.nw) {
+      delete rec.nw;
+      rec.chk = true;
+      rec.upd = new Date().toISOString();
+      await this.st.put('b:' + id, rec);
+      await this.st.delete('bw:' + id);
+    }
+    return { item: rec };
+  }
+  /* Точки, которые ждут проверки (по списку bw:), только тех агентов, что в ks. */
+  async pointsWaiting(ks) {
+    const ids = [...(await this.st.list({ prefix: 'bw:' })).values()], out = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const m = await this.st.get(ids.slice(i, i + 100).map(x => 'b:' + x));
+      m.forEach(r => { if (r && r.nw && ks.includes(r.agent)) out.push(Object.assign(baseOwn(r), { created: r.created || '' })); });
+    }
+    out.sort((a, b) => String(b.created).localeCompare(String(a.created)));
+    return out.slice(0, 100);
+  }
   async baseDelete(role, id) {
     const rec = await this.st.get('b:' + id);
     if (!rec) return json({ error: 'not_found' }, 404);
@@ -7081,7 +7180,7 @@ export class Hub {
     if (role.r === 'agent' && (!this.inScope(role.ag, rec) || rec.uid)) return json({ error: 'forbidden' }, 403);
     // покупателю продавали на месте: за его заказами и долгом стоит эта запись, удалить её нельзя
     if (rec.vs && rec.vs.length) return json({ error: 'has_sales' }, 409);
-    const del = ['b:' + id].concat(Object.keys(this.idxOf(rec)));
+    const del = ['b:' + id, 'bph:' + id].concat(Object.keys(this.idxOf(rec)));
     if (rec.uid) del.push('bu:' + rec.uid);
     await this.st.delete(del);
     await this.st.put('bn', Math.max(0, ((await this.st.get('bn')) || 1) - 1));
@@ -7104,7 +7203,8 @@ export class Hub {
     else if (role.r === 'dist') scope = all.filter(b => b.st !== 'refuse');
     const qd = q.replace(/\D/g, '');
     const full = role.r !== 'dist';
-    const stOk = b => !full || !f || (f === 'chk' ? !b.chk : f === 'app' ? !!b.uid : b.st === f);
+    const stIs = (b, k) => !k || (k === 'chk' ? !b.chk : k === 'app' ? !!b.uid : k === 'nw' ? !!b.nw : b.st === k);
+    const stOk = b => !full || stIs(b, f);
     const agOk = b => !ag || (ag === '-' ? !b.agent : b.agent === ag);
     // тип точки: фильтр доступен всем, кто видит базу; «-» — тип не указан
     const tyq = String(sp.get('ty') || ''), ty = tyq === '-' || BASE_TYPES.includes(tyq) ? tyq : '';
@@ -7142,10 +7242,9 @@ export class Hub {
     if (full) {
       out.unchk = scope.filter(b => !b.chk).length;
       // числа у статусов в окне «Фильтры»: с учётом района, типа, агента и поиска, но без самого статуса
-      const stIs = (b, k) => !k || (k === 'chk' ? !b.chk : k === 'app' ? !!b.uid : b.st === k);
       const pre1 = scope.filter(b => agOk(b) && qOk(b) && (!mine || mine.has(b.id)) && tyOk(b) && (!terr || (terr === '-' ? !b.terr : b.terr === terr)));
       out.fcounts = {};
-      ['', 'new', 'chk', 'talk', 'app', 'refuse'].forEach(k => { out.fcounts[k] = pre1.filter(b => stIs(b, k)).length; });
+      ['', 'new', 'chk', 'nw', 'talk', 'app', 'refuse'].forEach(k => { out.fcounts[k] = pre1.filter(b => stIs(b, k)).length; });
     }
     if (role.r === 'agent') out.mine = role.ag.terr || [];
     if (role.r === 'owner') out.agents = (await this.allAgents()).map(a => ({ id: a.id, name: a.name }));
@@ -7607,6 +7706,8 @@ export class Hub {
       if (out.me.owner) out.me.fbn = Number(await this.st.get('fbn')) || 0;
       // и число заявок «Стать продавцом», которые ждут решения
       if (out.me.owner) out.me.apn = Number(await this.st.get('apn')) || 0;
+      // и число новых точек от агентов, которые ждут проверки
+      if (out.me.owner) out.me.ptn = (await this.st.list({ prefix: 'bw:' })).size;
       // доставщик: у каких дистрибьюторов человек возит заказы (запись сверяется с хранилищем, снятые и удалённые пропадают)
       const dl = (await this.st.get('dls:' + au.user.id)) || [];
       if (dl.length) {
@@ -7799,7 +7900,16 @@ export class Hub {
       if (path === '/api/hub/base' && method === 'GET') return await this.baseList(role, new URL(request.url), uid);
       const mm = path.match(/^\/api\/hub\/base\/(b[a-z0-9]{4,12})\/mine$/);
       if (mm && (method === 'GET' || method === 'PUT')) return await this.baseMine(role, uid, mm[1], method, request);
+      const pm = path.match(/^\/api\/hub\/base\/(b[a-z0-9]{4,12})\/photo$/);
+      if (pm) return await this.basePhoto(role, uid, pm[1], method, request);
       if (role.r === 'dist') return json({ error: 'forbidden' }, 403);
+      // «Принять точку»: новую точку агента проверил владелец площадки
+      const okm = path.match(/^\/api\/hub\/base\/(b[a-z0-9]{4,12})\/ok$/);
+      if (okm && method === 'POST') {
+        if (role.r !== 'owner') return json({ error: 'forbidden' }, 403);
+        const r = await this.pointOk(okm[1], null);
+        return r.err ? json({ error: r.err }, r.err === 'not_found' ? 404 : 403) : json({ item: baseOwn(r.item) });
+      }
       const rd = await this.readBody(request, 3000);
       if (path === '/api/hub/base' && method === 'POST') {
         if (rd.err || !rd.body || typeof rd.body !== 'object') return json({ error: 'bad_request' }, 400);

@@ -8981,7 +8981,7 @@ await t('меню: числа — у строки своё, у «Входящи�
   assert.equal(menuLab(html, { hub: { me } }).menuTotal(), 0);
   // у пяти вкладок «Входящих» числа те же, что в сумме строки
   const tb = m.inboxTabs();
-  assert.deepEqual(tb.map(x => x[0]), ['ap', 'review', 'comm', 'disp', 'fb']);
+  assert.deepEqual(tb.map(x => x[0]), ['ap', 'review', 'pts', 'comm', 'disp', 'fb']);
   assert.equal(tb.reduce((a, x) => a + (Number(x[2]) || 0), 0), by.inbox.b, 'сумма вкладок = число строки');
 });
 
@@ -9066,13 +9066,13 @@ await t('вкладки на экране: «Входящие», группы в
   assert.equal(lab({ view: 'about' }).barHTML(), '');
   // входящие: пять вкладок, две — отдельные экраны, три — разделы владельца
   let b = lab({ view: 'review' }, { mod: 2, cb: 3 }).barSpec();
-  assert.deepEqual(b.tabs.map(x => x.id), ['ap', 'review', 'comm', 'disp', 'fb']);
+  assert.deepEqual(b.tabs.map(x => x.id), ['ap', 'review', 'pts', 'comm', 'disp', 'fb']);
   assert.equal(b.cur, 'review');
-  assert.deepEqual(b.tabs.map(x => [x.a, x.d.v || x.d.t]), [['otab', 'ap'], ['nav', 'review'], ['nav', 'comm'], ['otab', 'disp'], ['otab', 'fb']], 'нажатие: экраны проверки и комиссии через nav, заявки, споры и обращения — разделы владельца');
-  assert.deepEqual(b.tabs.map(x => x.b), [0, 2, 3, 0, 0], 'числа берутся те же, что и у строки меню');
+  assert.deepEqual(b.tabs.map(x => [x.a, x.d.v || x.d.t]), [['otab', 'ap'], ['nav', 'review'], ['ptsgo', undefined], ['nav', 'comm'], ['otab', 'disp'], ['otab', 'fb']], 'нажатие: экраны проверки и комиссии через nav, новые точки — база с фильтром, заявки, споры и обращения — разделы владельца');
+  assert.deepEqual(b.tabs.map(x => x.b), [0, 2, 0, 3, 0, 0], 'числа берутся те же, что и у строки меню');
   assert.equal(lab({ view: 'comm' }).barSpec().cur, 'comm', 'платежи комиссии у владельца — вкладка «Входящих»');
   b = lab({ view: 'owner', own: { sec: 'fb', dn: 1, fbn: 5 } }).barSpec();
-  assert.deepEqual([b.cur, b.tabs.length], ['fb', 5], 'обращения — тоже вкладка «Входящих»');
+  assert.deepEqual([b.cur, b.tabs.length], ['fb', 6], 'обращения — тоже вкладка «Входящих»');
   // группы владельца
   b = lab({ view: 'owner', own: { sec: 'wh', dn: 0, fbn: 0 } }).barSpec();
   assert.deepEqual(b.tabs.map(x => x.id), ['people', 'agents', 'wh'], 'люди: все, агенты, склад');
@@ -13330,7 +13330,7 @@ await t('продажа на месте: наличные — заказ сра�
 await t('агент на экране: «Заказ» в карточке покупателя, своя корзина отложена, заказ уходит на /api/agent/order, «Маршрут на день» в меню', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
-  assert.ok(/h\+=aoChip\(x\)/.test(fn('baseLocHTML')) && /aoChip\(x\)/.test(fn('rtCardHTML')), 'кнопка «Заказ» в карточке покупателя и в маршруте');
+  assert.ok(/h\+=ptChip\(x\)\+aoChip\(x\)/.test(fn('baseLocHTML')) && /aoChip\(x\)/.test(fn('rtCardHTML')), 'кнопка «Заказ» в карточке покупателя и в маршруте');
   assert.ok(/if\(S\.otherCart\|\|S\.ao\)return/.test(fn('saveCart')) && /if\(S\.ao\)return/.test(fn('loadCart')), 'своя корзина агента не трогается, пока идёт заказ за покупателя');
   assert.ok(/S\.ao\?await api\('POST','\/api\/agent\/order'/.test(fn('submitOrder')) && /bid:S\.ao\.bid/.test(fn('submitOrder')), 'заказ за покупателя уходит с номером покупателя');
   assert.ok(/S\.ao\?aoBuyerHTML\(\)/.test(fn('formHTML')) && /terrOn\(\)&&!S\.ao/.test(fn('formHTML')), 'в форме покупатель вместо имени и телефона, района нет');
@@ -13421,7 +13421,7 @@ await t('свой агент продавца: продавец добавляе
 
 await t('свой агент продавца на экране: вкладка «Агенты» у компании, районы кнопками, ссылка; меню и заказ только у своей компании', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
-  assert.ok(/\['agents',L\('Агенты','Agentlar'\)\]/.test(html) && /else if\(S\.sellerTab==='agents'\)b\.innerHTML=sagentsHTML\(\)/.test(html), 'вкладка «Агенты» у продавца');
+  assert.ok(/\['agents',L\('Агенты','Agentlar'\),S\.sg\.pts&&S\.sg\.pts\.length\|\|0,'warn'\]/.test(html) && /else if\(S\.sellerTab==='agents'\)b\.innerHTML=sagentsHTML\(\)/.test(html), 'вкладка «Агенты» у продавца');
   assert.ok(/'\/api\/admin\/agents'/.test(html) && /sgTerrChips\(g\.terr,'sgaddterr'/.test(html) && /'sgterr',c\.id/.test(html), 'районы выбираются кнопками при добавлении и в карточке');
   assert.ok(/const isAgent=\(\)=>!!\(S\.hub\.me&&\(S\.hub\.me\.agent\|\|sagList\(\)\.length\)\)/.test(html), 'свой агент видит «Покупатели» и «Маршрут на день»');
   assert.ok(/if\(me\.owner\|\|me\.agent\)return all;/.test(html) && /all\.filter\(x=>ids\.includes\(x\.id\)\)/.test(html), 'заказ за покупателя только у своих компаний');
@@ -13530,12 +13530,76 @@ await t('агент: видит долг покупателя, принимае�
   assert.equal((await agDebts('bzzzzz9')).status, 404);
 });
 
+await t('новая точка агента: ориентир и фото, «Ждёт проверки» до проверки владельцем или продавцом своего агента; фото видят только свои', async () => {
+  const { sid, terr, rec } = await fieldWorld();
+  // агент площадки добавляет точку с ориентиром: она ждёт проверки
+  let r = await baseSend('POST', '', { name: 'Анор', phone: '+998 90 222 33 44', addr: 'ул. Навои 7', lm: 'рядом с аптекой, вход со двора', terr: terr('Навои') }, iR());
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const p = (await jsonOf(r)).item;
+  assert.deepEqual([p.lm, p.nw, p.pv, rec.nw], ['рядом с аптекой, вход со двора', true, undefined, true]);
+  // владелец площадки добавляет сам: проверять нечего
+  const own = (await jsonOf(await baseSend('POST', '', { name: 'Олма', phone: '+998 90 222 33 55', terr: terr('Навои') }))).item;
+  assert.equal(own.nw, undefined);
+  let d = await baseGet('?f=nw');
+  assert.deepEqual([d.items.map(x => x.id).sort(), d.fcounts.nw], [[rec.id, p.id].sort(), 2], 'фильтр «Ждут проверки»');
+  assert.equal((await meHub(SELLER)).ptn, 2, 'число во «Входящих» владельца');
+  // агент правит свою точку: знак остаётся, ориентир меняется
+  r = await baseSend('PUT', '/' + p.id, { lm: 'напротив школы' }, iR());
+  assert.deepEqual([(await jsonOf(r)).item.lm, (await baseGet('?f=nw')).total], ['напротив школы', 2]);
+  // фото: агент снимает точку, неверный файл не принимается
+  const ph = (body, init) => call('PUT', '/api/hub/base/' + p.id + '/photo', { init, body, headers: { 'content-type': 'image/jpeg' } });
+  assert.equal((await ph(new Uint8Array([1, 2, 3]), iR())).status, 400);
+  const jp = jpegBytes(800, 600, 5000);
+  r = await ph(jp, iR());
+  assert.equal(r.status, 200);
+  assert.match((await jsonOf(r)).item.pv, /^[a-z0-9]{8}$/);
+  const g = await call('GET', '/api/hub/base/' + p.id + '/photo', { init: iS() });
+  assert.deepEqual([g.status, g.headers.get('content-type'), new Uint8Array(await g.arrayBuffer()).length], [200, 'image/jpeg', jp.length], 'владелец видит фото');
+  assert.equal((await call('GET', '/api/hub/base/' + p.id + '/photo', { init: iD() })).status, 403, 'продавец чужого агента фото не видит');
+  // принять может только владелец площадки
+  assert.equal((await baseSend('POST', '/' + p.id + '/ok', {}, iR())).status, 403);
+  r = await baseSend('POST', '/' + p.id + '/ok', {});
+  assert.deepEqual([r.status, (await jsonOf(r)).item.nw], [200, undefined]);
+  assert.equal((await meHub(SELLER)).ptn, 1);
+  // удаление убирает и фото
+  assert.equal((await baseSend('DELETE', '/' + p.id, undefined)).status, 200);
+  assert.equal(W.hubStorage.m.has('bph:' + p.id), false);
+
+  // свой агент продавца: его точку принимает продавец
+  const made = await jsonOf(await sgAdmin(sid, 'POST', '', { name: 'Азиз', phone: PH, terr: [terr('Навои')] }));
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  const q = (await jsonOf(await baseSend('POST', '', { name: 'Бека', phone: '+998 90 333 44 55', lm: 'у рынка', terr: terr('Навои') }, iR2()))).item;
+  assert.equal(q.nw, true);
+  assert.equal((await call('PUT', '/api/hub/base/' + q.id + '/photo', { init: iR2(), body: jp, headers: { 'content-type': 'image/jpeg' } })).status, 200);
+  const pts = await jsonOf(await callS(sid, 'GET', '/api/admin/agent-points', { init: iD() }));
+  assert.deepEqual(pts.items.map(x => [x.id, x.an, x.lm]), [[q.id, 'Азиз', 'у рынка']], 'продавец видит только точки своих агентов');
+  assert.equal((await call('GET', '/api/hub/base/' + q.id + '/photo', { init: iD() })).status, 200, 'фото точки своего агента продавец видит');
+  assert.equal((await callS(sid, 'POST', '/api/admin/agent-points/' + rec.id + '/ok', { init: iD(), body: {} })).status, 403, 'точку агента площадки продавец не принимает');
+  assert.equal((await callS(sid, 'POST', '/api/admin/agent-points/' + q.id + '/ok', { init: iD(), body: {} })).status, 200);
+  assert.deepEqual((await jsonOf(await callS(sid, 'GET', '/api/admin/agent-points', { init: iD() }))).items, []);
+  assert.equal((await baseGet('?f=nw')).total, 1, 'осталась только точка агента площадки');
+});
+
+await t('новая точка на экране: ориентир и фото в форме и карточке, знак «Ждёт проверки», «Принять точку» у владельца, «Новые точки» во «Входящих» и у продавца', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
+  assert.ok(/data-bf="lm"/.test(fn('baseFormHTML')) && /bfPhotoHTML\(\)/.test(fn('baseFormHTML')), 'ориентир и фото в форме');
+  assert.ok(/lmHTML\(x\)/.test(fn('baseCardHTML')) && /lmHTML\(x\)/.test(fn('rtCardHTML')) && /ptChip\(x\)/.test(fn('rtCardHTML')), 'ориентир и фото в карточке и маршруте');
+  assert.ok(/x\.nw&&b\.role==='owner'\?ib\(' ok','ptok'/.test(fn('baseCardHTML')), '«Принять точку» только у владельца');
+  assert.ok(/if\(w&&x\.nw\)o\.push\('nw'\)/.test(html) && /\['nw','Ждут проверки','Tekshiruv kutmoqda'\]/.test(html), 'знак и фильтр');
+  assert.ok(/hubBin\('PUT','\/api\/hub\/base\/'\+encodeURIComponent\(id\)\+'\/photo',blob\)/.test(fn('bfPhotoSave')) && /shrinkPhoto\(f\.pfile\)/.test(fn('bfPhotoSave')), 'фото сжимается и уходит после сохранения');
+  assert.ok(/\['pts',L\('Новые точки','Yangi nuqtalar'\),S\.own\.ptn\|\|0,'bad'\]/.test(html) && /S\.base\.f='nw';loadBase\(true\)/.test(fn('ptsGo')), '«Новые точки» во «Входящих»');
+  assert.ok(/'\/api\/admin\/agent-points\/'\+encodeURIComponent\(id\)\+'\/ok'/.test(fn('sgPtOk')) && /api\('GET','\/api\/admin\/agent-points'\)/.test(fn('loadSagents')), 'продавец принимает точки своих агентов');
+  for (const a of ['ptok', 'ptph', 'ptx', 'ptsgo', 'bfphdel', 'sgptok']) assert.equal((html.match(new RegExp("a==='" + a + "'", 'g')) || []).length, 1, 'обработчик ' + a + ' один');
+});
+
 await t('долг у агента на экране: кнопка «Долг» в карточке покупателя и в маршруте, оплата уходит в компанию, «Деньги у агентов» у продавца', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
-  assert.ok(/h\+=aoChip\(x\)\+adChip\(x\)/.test(fn('baseLocHTML')) && /aoChip\(x\)\+adChip\(x\)/.test(fn('rtCardHTML')), 'кнопка «Долг» рядом с «Заказ»');
+  assert.ok(/h\+=ptChip\(x\)\+aoChip\(x\)\+adChip\(x\)/.test(fn('baseLocHTML')) && /aoChip\(x\)\+adChip\(x\)/.test(fn('rtCardHTML')), 'кнопка «Долг» рядом с «Заказ»');
   assert.ok(/'\/api\/hub\/agent\/debts\?bid='/.test(fn('adOpen')) && /api\('POST','\/api\/agent\/debt-pay',\{bid:A\.bid,amount\},did\)/.test(fn('adPay')), 'долги с площадки, оплата в компанию');
-  assert.ok(/let h=agCashHTML\(\)/.test(fn('sagentsHTML')) && /'\/api\/admin\/agent-cash\/'\+id\+'\/take'/.test(fn('sgTake')), 'продавец: «Деньги у агентов» и «Получил»');
+  assert.ok(/let h=agPtsHTML\(\)\+agCashHTML\(\)/.test(fn('sagentsHTML')) && /'\/api\/admin\/agent-cash\/'\+id\+'\/take'/.test(fn('sgTake')), 'продавец: «Деньги у агентов» и «Получил»');
   for (const a of ['adopen', 'adpx', 'adpay', 'sgtake']) assert.equal((html.match(new RegExp("a==='" + a + "'", 'g')) || []).length, 1, 'обработчик ' + a + ' один');
 });
 
@@ -17217,7 +17281,7 @@ await t('выбранное везде залито зелёным, фильтр
   }
   assert.ok(/\.fb\[aria-current\],\.fb\[aria-expanded="true"\]\{background:var\(--accent\);color:var\(--accent-ink\)\}/.test(css), 'нижняя панель: открытый раздел зелёный');
   // фильтр покупателей
-  assert.ok(/const BSTAT=\(\)=>\[\['','Все','Hammasi'\],\['new','Новые','Yangi'\],\['chk','Не проверены','Tekshirilmagan'\],\['talk','Переговоры','Muzokara'\],\['app','В приложении','Ilovada'\],\['refus/.test(html), 'статусы: Все, Новые, Не проверены, Переговоры, В приложении, Отказались');
+  assert.ok(/const BSTAT=\(\)=>\[\['','Все','Hammasi'\],\['new','Новые','Yangi'\],\['chk','Не проверены','Tekshirilmagan'\],\['nw','Ждут проверки','Tekshiruv kutmoqda'\],\['talk','Переговоры','Muzokara'\],\['app','В приложении','Ilovada'\],\['refus/.test(html), 'статусы: Все, Новые, Не проверены, Ждут проверки, Переговоры, В приложении, Отказались');
   assert.ok(!html.includes("'Любые'"), '«Любые» больше нет');
   assert.ok(html.includes('function bRow(k,v,lab,n,on)') && /\.fs-rows\{display:grid;gap:8px\}/.test(css), 'строки фильтра — bRow в .fs-rows');
   assert.ok(html.includes("L('Ещё районы','Yana rayonlar')") || /Ещё районы/.test(html), 'кнопка «Ещё районы»');
