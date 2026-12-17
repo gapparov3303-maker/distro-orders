@@ -9167,8 +9167,8 @@ await t('вкладки на экране: «Входящие», группы в
   const real = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека')), gr = html.slice(html.indexOf('const SELL_GR='), html.indexOf('const SELL_SHORT='));
   const inGr = [...gr.matchAll(/\['g[a-z]',\['[^\]]*'\],\[([^\]]*)\]\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z]+)'/g)].map(x => x[1]));
   const alias = html.slice(html.indexOf('const SELL_ALIAS='), html.indexOf('\n', html.indexOf('const SELL_ALIAS=')));
-  for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length + (alias.includes(id + ':') ? 1 : 0), 1, 'подраздел ' + id + ' ровно в одной группе или в таблице замен'); }
-  assert.equal(inGr.length, 10, 'в группах десять подразделов (одиннадцатый, «Итоги», — вторая половина «Отчётов»)'); assert.ok(/\{dstat:'reports'\}/.test(alias), 'таблица замен: «Итоги» → «Отчёты»');
+  for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length + (alias.includes(id + ':') ? 1 : 0), 1, 'подраздел ' + id + ' ровно в одной группе или в таблице замен'); }
+  assert.equal(inGr.length, 11, 'в группах одиннадцать подразделов (двенадцатый, «Итоги», — вторая половина «Отчётов»)'); assert.ok(/\{dstat:'reports'\}/.test(alias), 'таблица замен: «Итоги» → «Отчёты»');
   // тексты: README и «О нас» называют новую структуру и новые имена подразделов
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), userPart = rd.split('## Для разработчика')[0];
   for (const x of ['Разделы продавца списком сверху вниз', 'Компания продавца открывается на списке разделов', 'Внутри раздела ряда вкладок больше нет', '«Заказы» (Все, «По звонку»)', '«Товары» (Каталог, Остатки)', '«Доставка» (одна кнопка, подразделов нет', '«Деньги» (Долги, Отчёты', '«Ещё» (Настройки, «Корзина»', 'кроме «По звонку» (это просто список записей доставщиков', 'Названия по-узбекски: Buyurtma, Tovarlar, Yetkazish, Pul, Yana; подразделы «Hammasi», «Qoʻngʻiroq»; «Sotuvlar / Yetkazish»', 'в строке значок, название, число справа, если что-то ждёт, и стрелка «›»', 'Нажатие на подраздел или на переключатель «Продажи / Доставка» экран не двигает', 'сверху экрана переключатель «Продажи / Доставка»', 'Карточка «Что пора закупать» переехала из «Отчётов» в «Остатки»', 'Продавец → Ещё → Настройки']) assert.ok(userPart.includes(x), 'README: ' + x);
@@ -12506,7 +12506,7 @@ await t('вкладки компании: Заказы · Каталог · Ос
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const subs = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'));
   const ids = [...subs.matchAll(/\['(\w+)',L\('/g)].map(m => m[1]);
-  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
+  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
   assert.ok(/\['prod',L\('Каталог','Katalog'\)/.test(subs) && !/Товары/.test(subs), 'вкладка называется «Каталог»');
 });
 
@@ -13372,6 +13372,62 @@ await t('агент: заказ за покупателя — продавец �
   assert.equal((await agOrder(sid, { bid: rec.id, cart: CART })).status, 400, 'без формы');
 });
 
+/* ---------- свои агенты продавца ---------- */
+const sgAdmin = (sid, method, p, body) => callS(sid, method, '/api/admin/agents' + p, { init: iD(), body });
+await t('свой агент продавца: продавец добавляет по ссылке, агент видит только свои районы, заказывает только у своей компании; отключение и удаление закрывают доступ', async () => {
+  const { sid, sid2, rec, mk, terr } = await fieldWorld();
+  const far = (await mk({ name: 'Лола', phone: '+998 90 555 44 33', terr: terr('Кармана') }, iS())).item;
+  assert.equal((await sgAdmin(sid, 'POST', '', { name: 'Азиз', terr: ['bad id'] })).status, 400, 'районы только из списка площадки');
+  assert.equal((await sgAdmin(sid, 'POST', '', { name: 'А' })).status, 400, 'имя от двух букв');
+  const made = await jsonOf(await sgAdmin(sid, 'POST', '', { name: 'Азиз', phone: PH, terr: [terr('Навои')] }));
+  assert.deepEqual([made.agent.name, made.agent.joined, made.agent.terr], ['Азиз', false, [terr('Навои')]]);
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  assert.ok(m && m[1] === sid, 'ссылка-приглашение ведёт к этой компании: ' + made.agent.link);
+  assert.equal((await call('GET', '/api/hub/base', { init: iR2() })).status, 403, 'до входа по ссылке базы нет');
+  tgLog = [];
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  assert.ok(tgAll('sendMessage', p => Number(p.chat_id) === DRV2.id && /вы агент/.test(String(p.text))).length, 'бот подтвердил вход');
+  assert.equal((await jsonOf(await sgAdmin(sid, 'GET', ''))).agents[0].joined, true, 'продавец видит, что агент вошёл');
+  // что видит агент
+  const me = (await jsonOf(await call('GET', '/api/shops', { init: iR2() }))).me;
+  assert.deepEqual(me.sagent.map(x => [x.id, x.terr]), [[sid, [terr('Навои')]]]);
+  assert.equal(me.agent, undefined, 'агентом площадки он не стал');
+  const list = await jsonOf(await call('GET', '/api/hub/base', { init: iR2() }));
+  assert.equal(list.role, 'agent');
+  assert.ok(list.items.some(x => x.id === rec.id) && !list.items.some(x => x.id === far.id), 'только покупатели своих районов');
+  // заказ: только у своей компании и только своим покупателям
+  const r = await agOrder(sid, ob(CART, { bid: rec.id }), iR2());
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal((await jsonOf(r)).order.agn, 'Азиз');
+  assert.equal((await agOrder(sid2, ob(CART, { bid: rec.id }), iR2())).status, 403, 'у чужой компании заказать нельзя');
+  assert.equal((await agOrder(sid, ob(CART, { bid: far.id }), iR2())).status, 403, 'покупатель не в районе агента');
+  assert.equal((await agVisit({ bid: rec.id, loc: { lat: 40.1, lng: 65.37 } }, iR2())).status, 200, 'отметка «Был» работает');
+  assert.equal((await agVisits(iR2())).items.length, 1);
+  // районы меняет продавец: агент сразу видит новые
+  assert.equal((await sgAdmin(sid, 'PUT', '/' + made.agent.id, { terr: [terr('Навои'), terr('Кармана')] })).status, 200);
+  assert.ok((await jsonOf(await call('GET', '/api/hub/base', { init: iR2() }))).items.some(x => x.id === far.id), 'после изменения районов виден и второй район');
+  // отключён: доступа нет; включён снова — есть
+  await sgAdmin(sid, 'PUT', '/' + made.agent.id, { on: false });
+  assert.equal((await call('GET', '/api/hub/base', { init: iR2() })).status, 403, 'отключённый агент базу не видит');
+  assert.equal((await agOrder(sid, ob(CART, { bid: rec.id }), iR2())).status, 403, 'и заказ не примет');
+  await sgAdmin(sid, 'PUT', '/' + made.agent.id, { on: true });
+  assert.equal((await call('GET', '/api/hub/base', { init: iR2() })).status, 200);
+  // удалён: площадка забывает, у кого он агент
+  assert.equal((await sgAdmin(sid, 'DELETE', '/' + made.agent.id)).status, 200);
+  assert.equal((await call('GET', '/api/hub/base', { init: iR2() })).status, 403);
+  assert.equal(await hubStorageGet('sag:' + DRV2.id), undefined, 'запись о роли убрана');
+  assert.deepEqual((await jsonOf(await sgAdmin(sid, 'GET', ''))).agents, []);
+});
+
+await t('свой агент продавца на экране: вкладка «Агенты» у компании, районы кнопками, ссылка; меню и заказ только у своей компании', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(/\['agents',L\('Агенты','Agentlar'\)\]/.test(html) && /else if\(S\.sellerTab==='agents'\)b\.innerHTML=sagentsHTML\(\)/.test(html), 'вкладка «Агенты» у продавца');
+  assert.ok(/'\/api\/admin\/agents'/.test(html) && /sgTerrChips\(g\.terr,'sgaddterr'/.test(html) && /'sgterr',c\.id/.test(html), 'районы выбираются кнопками при добавлении и в карточке');
+  assert.ok(/const isAgent=\(\)=>!!\(S\.hub\.me&&\(S\.hub\.me\.agent\|\|sagList\(\)\.length\)\)/.test(html), 'свой агент видит «Покупатели» и «Маршрут на день»');
+  assert.ok(/if\(me\.owner\|\|me\.agent\)return all;/.test(html) && /all\.filter\(x=>ids\.includes\(x\.id\)\)/.test(html), 'заказ за покупателя только у своих компаний');
+  for (const a of ['sgaddt', 'sgaddterr', 'sgadd', 'sgterr', 'sgon', 'sglink', 'sgdel', 'sgblk']) assert.equal((html.match(new RegExp("a==='" + a + "'", 'g')) || []).length, 1, 'обработчик ' + a + ' один');
+});
+
 await t('агент: «Был здесь» — нужна геолокация, одна отметка на покупателя в день, заказ помечает визит, отметку можно снять', async () => {
   const { sid, rec, mk, terr } = await fieldWorld();
   assert.equal((await agVisit({ bid: rec.id })).status, 400, 'без места не отмечается');
@@ -13643,7 +13699,7 @@ await t('продажа на месте: экран в приложении по
   const sub = fn('onsSubmit');
   assert.ok(/\/api\/courier\/sale/.test(sub) && /expectTotal/.test(sub) && /bid/.test(sub) && /cart/.test(sub), 'продажа уходит на /api/courier/sale с суммой для сверки');
   // кнопка видна только агенту или владельцу, который ещё и доставщик
-  assert.ok(/const onsCan=\(\)=>!!\(S\.courier&&S\.did&&S\.auth&&S\.hub\.me&&\(S\.hub\.me\.agent\|\|S\.hub\.me\.owner\)\)/.test(html), 'карточка только для доставщика-агента (или владельца)');
+  assert.ok(/const onsCan=\(\)=>!!\(S\.courier&&S\.did&&S\.auth&&S\.hub\.me&&\(S\.hub\.me\.agent\|\|S\.hub\.me\.owner\|\|sagList\(\)\.some\(x=>x\.id===S\.did\)\)\)/.test(html), 'карточка только для доставщика-агента (агента площадки или своего агента этой компании) или владельца');
   assert.ok(/let h=onsCan\(\)\?'<button type="button" class="btn crbig" data-act="onsopen">/.test(html), 'кнопка стоит наверху вкладки «Сегодня», а не большой карточкой');
   assert.ok(!/ons-card|ons-new/.test(html), 'прежней большой карточки с пометкой «Новое» нет');
   // отправка покупателю: окно «Поделиться» в Telegram через уже существующую ссылку contact, личная ссылка агента, текст на двух языках

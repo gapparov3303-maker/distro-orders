@@ -1418,6 +1418,9 @@ const whoName = u => cleanStr([u && u.first_name, u && u.last_name].filter(Boole
 
 /* ---------- доставка: доставщики и касса наличных ---------- */
 const MAX_COURIERS = 30, CC_KEEP = 200, CC_SHOW = 60, CINV_MS = 7 * 86400000;
+/* Свои агенты продавца: не больше MAX_SAGENTS, районов у одного агента не больше SAG_TERR_MAX. */
+const MAX_SAGENTS = 30, SAG_TERR_MAX = 40;
+const validGid = id => typeof id === 'string' && /^g[a-z0-9]{3,9}$/.test(id);
 /* «Новые заказы»: заказы по звонку, которые доставщик записал заранее. Не больше CALL_MAX записей у доставщика, дата не дальше CALL_DAYS вперёд;
    CALL_CHARS ограничивает весь список одного доставщика, чтобы он умещался в одно значение хранилища (128 КиБ). */
 const CALL_MAX = 50, CALL_DAYS = 30, CALL_NOTE = 200, CALL_CHARS = 55000, CALL_ID = /^q[a-z0-9]{7}$/;
@@ -2945,6 +2948,35 @@ export class Shop {
       const c = await this.courierOf(uid);
       return json({ courier: c ? { id: c.id, name: c.name } : null });
     }
+    // свой агент продавца: площадка спрашивает, кто он здесь и в каких районах работает
+    if (path === '/__/sagent-of') {
+      const uid = Number(b.uid);
+      if (!Number.isSafeInteger(uid)) return json({ error: 'bad_request' }, 400);
+      const g = await this.sagentOf(uid);
+      if (g) return json({ agent: { id: g.id, name: g.name, terr: g.terr || [] } });
+      // отключён продавцом: сейчас не агент, но запись осталась, и после включения площадка снова его узнает
+      const id = await this.st.get('sgu:' + uid), off = id ? await this.sgGet(id) : null;
+      return json({ agent: null, off: !!(off && off.uid === uid) });
+    }
+    // вход своего агента по ссылке-приглашению: «/start g_<дистрибьютор>_<ключ>» разбирает площадка
+    if (path === '/__/sagent-join') {
+      const uid = Number(b.uid), tok = String(b.token || '');
+      if (!Number.isSafeInteger(uid) || !validTok(tok)) return json({ error: 'bad_request' }, 400);
+      const id = await this.st.get('sgt:' + tok), g = id ? await this.sgGet(id) : null;
+      if (!g) {
+        const me = await this.sagentOf(uid);      // ссылку нажали второй раз: уже вошёл, ничего не меняем
+        return me ? json({ ok: true, agent: { id: me.id, name: me.name }, again: true }) : json({ error: 'bad_token' }, 404);
+      }
+      if (Date.now() - (Number(g.tokAt) || 0) > CINV_MS) return json({ error: 'expired' }, 410);
+      const mine = await this.st.get('sgu:' + uid);
+      if (mine && mine !== g.id) return json({ error: 'already' }, 409);
+      const del = ['sgt:' + tok];
+      if (g.uid && g.uid !== uid) del.push('sgu:' + g.uid);       // новая ссылка передала место другому человеку
+      g.uid = uid; g.tok = ''; g.tokAt = 0; g.on = true;
+      await this.st.put({ ['sg:' + g.id]: g, ['sgu:' + uid]: g.id });
+      await this.st.delete(del);
+      return json({ ok: true, agent: { id: g.id, name: g.name } });
+    }
     // вход доставщика по ссылке-приглашению: «/start c_<дистрибьютор>_<ключ>» разбирает площадка
     if (path === '/__/courier-join') {
       const uid = Number(b.uid), tok = String(b.token || '');
@@ -3227,6 +3259,7 @@ export class Shop {
         }
       }
       if (path === '/api/admin/couriers' || path.startsWith('/api/admin/couriers/')) return await this.adminCouriers(request, path, method, uid, u);
+      if (path === '/api/admin/agents' || path.startsWith('/api/admin/agents/')) return await this.adminAgents(request, path, method);
       if (path === '/api/admin/calls' && method === 'GET') return json(await this.callsAdmin());
       // итоги доставки всех доставщиков
       if (path === '/api/admin/dlv-stats' && method === 'GET') {
@@ -4930,6 +4963,82 @@ export class Shop {
     return json({ error: 'not_found' }, 404);
   }
   /* Управление доставщиками (продавец): список, приглашение ссылкой, правка, сдача денег, удаление. */
+  /* ---------- Свои агенты продавца ----------
+     sg:<id> {id,name,phone,uid,on,terr[],since,tok,tokAt}, sgx — номера, sgt:<ключ> — приглашение, sgu:<аккаунт> — кто есть кто.
+     Агент работает с общей базой покупателей площадки, но только в районах, которые выбрал продавец, и заказывает только у этой компании. */
+  async sgGet(id) { const g = validGid(id) ? await this.st.get('sg:' + id) : null; return g && typeof g === 'object' ? g : null; }
+  async sagentOf(uid) {
+    const id = await this.st.get('sgu:' + uid);
+    const g = id ? await this.sgGet(id) : null;
+    return g && g.uid === uid && g.on !== false ? g : null;
+  }
+  async sgList() {
+    const idx = (await this.st.get('sgx')) || [];
+    if (!idx.length) return [];
+    const map = await this.st.get(idx.map(x => 'sg:' + x));
+    return idx.map(x => map.get('sg:' + x)).filter(Boolean);
+  }
+  async sgOut(g) {
+    const o = { id: g.id, name: g.name, phone: g.phone || '', on: g.on !== false, joined: !!g.uid, terr: g.terr || [], since: g.since || '' };
+    const fresh = g.tok && Date.now() - (Number(g.tokAt) || 0) < CINV_MS;
+    const bn = fresh ? await this.botUser() : '';
+    o.link = fresh && bn ? 'https://t.me/' + bn + '?start=g_' + this.did + '_' + g.tok : '';
+    return o;
+  }
+  /* районы агента: номера районов площадки, без повторов; что за районы, знает площадка */
+  sgTerr(v) {
+    if (!Array.isArray(v) || v.length > SAG_TERR_MAX || !v.every(validTid)) return null;
+    return [...new Set(v)];
+  }
+  async adminAgents(request, path, method) {
+    if (path === '/api/admin/agents') {
+      if (method === 'GET') return json({ agents: await Promise.all((await this.sgList()).map(g => this.sgOut(g))) });
+      if (method !== 'POST') return json({ error: 'not_found' }, 404);
+      const r = await this.readBody(request, 3000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      const name = cleanStr(r.body.name, 40), phone = cleanStr(r.body.phone || '', 25), terr = this.sgTerr(r.body.terr || []);
+      if (name.length < 2) return json({ error: 'bad_name' }, 400);
+      if (phone && !phoneOk(phone)) return json({ error: 'bad_phone' }, 400);
+      if (!terr) return json({ error: 'bad_terr' }, 400);
+      const idx = (await this.st.get('sgx')) || [];
+      if (idx.length >= MAX_SAGENTS) return json({ error: 'too_many' }, 409);
+      let id;
+      do { id = 'g' + randId(5).toLowerCase(); } while (idx.includes(id));
+      const g = { id, name, phone, uid: 0, on: true, terr, since: new Date().toISOString(), tok: randId(8).toLowerCase(), tokAt: Date.now() };
+      await this.st.put({ ['sg:' + id]: g, sgx: idx.concat([id]), ['sgt:' + g.tok]: id });
+      return json({ agent: await this.sgOut(g) });
+    }
+    const m = path.match(/^\/api\/admin\/agents\/(g[a-z0-9]{3,9})(?:\/(link))?$/);
+    if (!m) return json({ error: 'not_found' }, 404);
+    const g = await this.sgGet(m[1]), sub = m[2];
+    if (!g) return json({ error: 'not_found' }, 404);
+    if (!sub && method === 'PUT') {
+      const r = await this.readBody(request, 3000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      const b = r.body;
+      if (b.name !== undefined) { g.name = cleanStr(b.name, 40); if (g.name.length < 2) return json({ error: 'bad_name' }, 400); }
+      if (b.phone !== undefined) { g.phone = cleanStr(b.phone, 25); if (g.phone && !phoneOk(g.phone)) return json({ error: 'bad_phone' }, 400); }
+      if (b.terr !== undefined) { const t = this.sgTerr(b.terr); if (!t) return json({ error: 'bad_terr' }, 400); g.terr = t; }
+      if (b.on !== undefined) g.on = b.on !== false;
+      await this.st.put('sg:' + g.id, g);
+      return json({ agent: await this.sgOut(g) });
+    }
+    if (!sub && method === 'DELETE') {
+      const del = ['sg:' + g.id];
+      if (g.uid) del.push('sgu:' + g.uid);
+      if (g.tok) del.push('sgt:' + g.tok);
+      await this.st.put('sgx', ((await this.st.get('sgx')) || []).filter(x => x !== g.id));
+      await this.st.delete(del);
+      return json({ ok: true });
+    }
+    if (sub === 'link' && method === 'POST') {
+      if (g.tok) await this.st.delete('sgt:' + g.tok);
+      g.tok = randId(8).toLowerCase(); g.tokAt = Date.now();
+      await this.st.put({ ['sg:' + g.id]: g, ['sgt:' + g.tok]: g.id });
+      return json({ agent: await this.sgOut(g) });
+    }
+    return json({ error: 'not_found' }, 404);
+  }
   async adminCouriers(request, path, method, uid, u) {
     if (path === '/api/admin/couriers') {
       if (method === 'GET') return json({ couriers: await Promise.all((await this.crList()).map(c => this.crOut(c))) });
@@ -6200,6 +6309,7 @@ export class Hub {
     for (const did of (await this.st.get('dls:' + uid)) || []) if (recs.has(did)) roles.push({ r: 'courier', n: recs.get(did) });
     const ag = await this.agentOf(uid);
     if (ag) roles.push({ r: 'agent', n: ag.name });
+    for (const x of await this.sagOf(uid)) roles.push({ r: 'agent', n: x.cn });
     const w = await this.whOf(uid);
     if (w) roles.push({ r: 'wh', n: w.name });
     return roles.slice(0, 6);
@@ -6375,8 +6485,31 @@ export class Hub {
     if ((await this.owners()).includes(uid)) return { r: 'owner' };
     const ag = await this.agentOf(uid);
     if (ag) return { r: 'agent', ag };
+    // свой агент продавца: работает в районах, которые дали ему продавцы, и заказывает только у них
+    const sa = await this.sagOf(uid);
+    if (sa.length) return { r: 'agent', ag: { id: 'u' + uid, name: sa[0].n, terr: [...new Set(sa.flatMap(x => x.terr))], dids: sa.map(x => x.d) } };
     if ((await this.sellsOf(uid)).length) return { r: 'dist' };
     return null;
+  }
+  /* У каких продавцов человек свой агент: sag:<аккаунт> = [номера компаний]; каждую компанию спрашиваем (продавец мог отключить или удалить агента).
+     Ответ: [{d компания, cn её название, n имя агента, terr районы}]. Удалённые записи убираются, недоступная сейчас компания пропускается. */
+  async sagOf(uid) {
+    const list = (await this.st.get('sag:' + uid)) || [];
+    if (!list.length) return [];
+    const recs = new Map((await this.allRecs()).map(r => [r.id, r]));
+    const out = [], keep = [];
+    for (const did of list) {
+      const rec = recs.get(did);
+      if (!rec) continue;
+      let r = null;
+      try { r = await shopCall(this.env, did, '/__/sagent-of', { uid }); } catch (e) { console.error('sagent-of failed', e && e.message || e); }
+      if (r && r.ok && r.data && r.data.agent === null && !r.data.off) continue;     // агентом больше не является (отключённого помним)
+      keep.push(did);
+      const g = r && r.ok && r.data && r.data.agent;
+      if (g) out.push({ d: did, cn: rec.name, n: cleanStr(g.name, 40), terr: (Array.isArray(g.terr) ? g.terr : []).filter(validTid) });
+    }
+    if (keep.length !== list.length) { if (keep.length) await this.st.put('sag:' + uid, keep); else await this.st.delete('sag:' + uid); }
+    return out;
   }
   /* Агент видит и правит свои магазины, магазины своих территорий и магазины без территории (их добавили сами по заказу). */
   inScope(ag, b) { return b.agent === ag.id || !b.terr || (ag.terr || []).includes(b.terr); }
@@ -6473,6 +6606,8 @@ export class Hub {
     const rec = await this.st.get('b:' + b.bid);
     if (!rec) return json({ error: 'not_found' }, 404);
     if (role.r === 'agent' && !this.inScope(role.ag, rec)) return json({ error: 'forbidden' }, 403);
+    // свой агент продавца заказывает только у своих компаний
+    if (role.r === 'agent' && role.ag.dids && !role.ag.dids.includes(b.did)) return json({ error: 'forbidden' }, 403);
     let suid = Number(rec.uid) || 0;
     if (suid) {
       const list = await this.userShops(suid, b.did);
@@ -6491,7 +6626,7 @@ export class Hub {
     return json({ ok: true, buyer: { id: rec.id, name: rec.name, phone: rec.phone, addr: rec.addr || '', uid: suid, app: !!rec.uid }, ag: await this.agKey(role, uid) });
   }
   /* ---------- Работа агента: визиты за день и журнал заказов ----------
-     Ключ агента: номер агента, у владельца площадки 'o' + номер аккаунта (владелец тоже может работать как агент).
+     Ключ агента: номер агента площадки, у своего агента продавца 'u' + номер аккаунта, у владельца площадки 'o' + номер аккаунта (владелец тоже может работать как агент).
      Визиты: vz:<ключ>:<день> = [{b, t, km?, o?}] (по одному на покупателя за день; o — в этот день агент оформил ему заказ).
      Журнал заказов: ao:<ключ>:<месяц> = [{t, d, o, b, s}] (компания, номер заказа, покупатель, сумма). */
   async agKey(role, uid) {
@@ -6502,7 +6637,7 @@ export class Hub {
   async agentDay(k, day) { const a = await this.st.get('vz:' + k + ':' + day); return Array.isArray(a) ? a : []; }
   async agentOrdered(b) {
     const k = String(b.k || '');
-    if (!/^(a[a-z0-9]{3,10}|o\d{1,15})$/.test(k) || !validBid(b.bid) || !validDid(b.did) || typeof b.oid !== 'string') return { ok: false };
+    if (!/^(a[a-z0-9]{3,10}|[ou]\d{1,15})$/.test(k) || !validBid(b.bid) || !validDid(b.did) || typeof b.oid !== 'string') return { ok: false };
     const now = new Date().toISOString(), day = dayOf(now), mon = day.slice(0, 7);
     const log = (await this.st.get('ao:' + k + ':' + mon)) || [];
     if (log.length < AG_LOG_MAX) log.push({ t: now, d: b.did, o: cleanStr(b.oid, 20), b: b.bid, s: Math.max(0, Math.round(Number(b.total) || 0)) });
@@ -6580,7 +6715,8 @@ export class Hub {
       }
     }
     if (has('agent') && role.r === 'owner') {
-      if (b.agent && !(await this.st.get('a:' + b.agent))) return { err: 'bad_agent' };
+      // агент площадки из списка или свой агент продавца ('u' + номер аккаунта), который сам добавил покупателя
+      if (b.agent && !/^u\d{1,15}$/.test(String(b.agent)) && !(await this.st.get('a:' + b.agent))) return { err: 'bad_agent' };
       v.agent = b.agent;
     }
     return { v };
@@ -7279,6 +7415,9 @@ export class Hub {
       }
       const ag = await this.agentOf(au.user.id);
       if (ag) out.me.agent = { id: ag.id, name: ag.name, terr: ag.terr || [], link: await this.agentLink(ag.id) };
+      // свой агент продавца: у каких компаний и в каких районах
+      const sa = await this.sagOf(au.user.id);
+      if (sa.length) out.me.sagent = sa.map(x => ({ id: x.d, name: x.cn, terr: x.terr }));
       const wh0 = await this.whOf(au.user.id);
       if (wh0) out.me.wh = { id: wh0.id, name: wh0.name, bz: wh0.bz || '' };
       // данные магазина из общей базы: форма заказа подставляется сама, на любом телефоне и у любого дистрибьютора
@@ -7957,6 +8096,9 @@ export class Hub {
     // «/start c_<дистрибьютор>_<ключ>» — приглашение доставщика, которое выдал продавец
     const cj = payload.match(/^c_([a-z0-9]{2,12})_([a-z0-9]{6,12})$/);
     if (cj) { await this.courierJoin(uid, chat, lang, cj[1], cj[2], msg.from); return; }
+    // «/start g_<дистрибьютор>_<ключ>» — приглашение своего агента, которое выдал продавец
+    const gj = payload.match(/^g_([a-z0-9]{2,12})_([a-z0-9]{6,12})$/);
+    if (gj) { await this.sagentJoin(uid, chat, gj[1], gj[2], msg.from); return; }
     // «/start a_<номер>» — личная ссылка агента: магазин, пришедший по ней, закрепляется за агентом (при первом заказе)
     const am0 = payload.match(/^a_(a[a-z0-9]{3,10})$/);
     if (am0 && !(await this.st.get('ref:' + uid))) { const ag = await this.st.get('a:' + am0[1]); if (ag && ag.on) await this.st.put('ref:' + uid, ag.id); }
@@ -8075,6 +8217,23 @@ export class Hub {
     await say('Готово, вы доставщик «' + rec.name + '». Когда продавец отметит заказ готовым к доставке, он придёт сюда с кнопкой «Взял». Заказы, должников и кассу смотрите в приложении.',
       'Tayyor, siz «' + rec.name + '» yetkazib beruvchisisiz. Sotuvchi buyurtmani yetkazishga tayyor deb belgilasa, u shu yerga «Oldim» tugmasi bilan keladi. Buyurtmalar, qarzdorlar va kassa ilovada.',
       openBtn(this.origin, btn2('Yetkazib berishni ochish', 'Открыть доставку'), courierUrl(this.origin, did)));
+  }
+  /* Свой агент продавца нажал ссылку-приглашение: хранилище продавца проверяет ключ, площадка запоминает, у кого он агент. */
+  async sagentJoin(uid, chat, did, tok, from) {
+    const say = (ru, uz, markup) => this.tg('sendMessage', { chat_id: chat, text: biU(ru, uz), reply_markup: markup });
+    const rec = await this.getRec(did);
+    const r = rec ? await shopCall(this.env, did, '/__/sagent-join', { uid, token: tok }) : null;
+    if (!r || !r.ok || !r.data || !r.data.ok) {
+      if (r && r.status === 409) await say('Вы уже агент этого продавца. Один человек — одна запись.', 'Siz allaqachon bu sotuvchining agentisiz. Bir kishi — bitta yozuv.');
+      else await say('Ссылка не подошла: она устарела или уже использована. Попросите продавца прислать новую.', 'Havola yaroqsiz: eskirgan yoki allaqachon ishlatilgan. Sotuvchidan yangisini soʻrang.');
+      return;
+    }
+    const list = (await this.st.get('sag:' + uid)) || [];
+    if (!list.includes(did)) await this.st.put('sag:' + uid, list.concat([did]));
+    await this.notifyOwners(biL(() => L('🔑 Вход по приглашению: ' + whoFull(from || { id: uid }) + ' стал агентом «' + rec.name + '».', '🔑 Taklif bilan kirish: ' + whoFull(from || { id: uid }) + ' «' + rec.name + '» agenti boʻldi.')), uid);
+    await say('Готово, вы агент «' + rec.name + '». В приложении откройте ☰ → «Покупатели» или «Маршрут на день»: там покупатели ваших районов, у них можно принять заказ.',
+      'Tayyor, siz «' + rec.name + '» agentisiz. Ilovada ☰ → «Xaridorlar» yoki «Kunlik marshrut»ni oching: u yerda tumanlaringiz xaridorlari, ulardan buyurtma qabul qilish mumkin.',
+      openBtn(this.origin, btn2('Ilovani ochish', 'Открыть приложение'), this.origin + '/?v=base'));
   }
   /* Приветствие: если дистрибьютор один (или клиент пришёл по ссылке на него), говорим от его имени, иначе от имени площадки. */
   async welcome(lang, shopName) {

@@ -1303,7 +1303,7 @@ div.lgd{cursor:default}
 const $=(s,r)=>(r||document).querySelector(s);
 const MAX_QTY=10000,MAX_LINES=30,MAX_CATS=40,MAX_ITEMS=300;
 const S={
-  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'hub',filter:'all',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sca:newSca(),cs:newCs(),tr:newTr(),
+  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'hub',filter:'all',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
   cfg:clone(DEFAULT),
   form:{name:'',phone:'',mode:'pickup',address:'',date:'',time:'',comment:'',region:'',terr:'',loc:null,fp:'in'},
   region:'',showFar:false,regSent:false,regOnly:null,
@@ -1375,7 +1375,9 @@ const okey=(id,d)=>d+'|'+id;
 const plTovar=n=>{const a=n%100,b=n%10;return a>=11&&a<=14?'товаров':b===1?'товар':b>=2&&b<=4?'товара':'товаров'};
 const hubTitle=()=>S.hub.title||'Sarbon';
 const isOwner=()=>!!(S.hub.me&&S.hub.me.owner);
-const isAgent=()=>!!(S.hub.me&&S.hub.me.agent);
+const isAgent=()=>!!(S.hub.me&&(S.hub.me.agent||sagList().length));
+/* свой агент продавца: у каких компаний (me.sagent: [{id,name,terr}]) */
+const sagList=()=>S.hub&&S.hub.me&&Array.isArray(S.hub.me.sagent)?S.hub.me.sagent:[];
 /* общая база магазинов: смотрят владелец, агенты и дистрибьюторы */
 const canBase=()=>!!(S.auth&&S.hub.me&&(isOwner()||isAgent()||S.hub.me.sells.length));
 const canList=()=>S.hub.shops.length>1||!!(S.hub.me&&(S.hub.me.owner||S.hub.me.sells.length>1));
@@ -1607,7 +1609,7 @@ function resetShopState(){
     cfg:clone(DEFAULT),prod:{cats:[],items:[]},cart:{},otherCart:null,shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
     admin:false,off:false,profile:null,blocked:false,fav:[],allOrders:[],stats:{doneSum:0,doneCount:0},
     sellerTab:'hub',pcat:'',medit:{},pxo:{},psv:null,vid:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
-    stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sca:newSca(),cs:newCs(),tr:newTr(),
+    stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
     pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,imp:null,impBusy:false,regOnly:null,
     rep:{days:30,data:null,busy:false,err:false,sel:-1,hov:-1,allP:false,tab:false,seq:0,drag:false,skip:0}
   });
@@ -1868,7 +1870,7 @@ function hsAdd(){hsHide();try{S.tg.addToHomeScreen()}catch(e){}}
 /* разделы компании продавца: полоска вверху экрана; «Комиссия» только когда у компании есть комиссия и это не обзор владельца */
 const sellerSubs=()=>{
   const w=stockWarn(),rn=modRetN();
-  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length],['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]]
+  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['agents',L('Агенты','Agentlar')],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length],['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]]
     .concat(commOn()&&!commOwn()?[['comm',L('Комиссия','Komissiya'),commBadge(),'bad']]:[])
     .concat(isOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[])
     .concat([['settings',L('Настройки','Sozlamalar')]]);
@@ -1879,7 +1881,7 @@ function myRoles(){
   if(!me)return [];
   const r=[];
   if(me.owner)r.push({k:'owner',n:L('Владелец площадки','Platforma egasi'),d:[]});
-  if(me.agent)r.push({k:'agent',n:L('Агент','Agent'),d:me.agent.name?[me.agent.name]:[]});
+  if(me.agent||sagList().length)r.push({k:'agent',n:L('Агент','Agent'),d:(me.agent&&me.agent.name?[me.agent.name]:[]).concat(sagList().map(x=>x.name))});
   if(me.wh)r.push({k:'wh',n:L('Склад','Ombor'),d:me.wh.name?[me.wh.name]:[]});
   if((me.sells||[]).length)r.push({k:'seller',n:L('Продавец','Sotuvchi'),d:me.sells.map(x=>x.name)});
   if((me.delivers||[]).length)r.push({k:'courier',n:L('Доставщик','Yetkazuvchi'),d:me.delivers.map(x=>x.name)});
@@ -1892,7 +1894,7 @@ function roleLine(){
   const here=S.did,sells=me.sells||[],dels=me.delivers||[],parts=[];
   const sl=here?sells.find(x=>x.id===here):sells[0],dl=here?dels.find(x=>x.id===here):dels[0];
   if(me.owner)parts.push(L('Владелец','Egasi'));
-  if(me.agent)parts.push(L('Агент','Agent'));
+  if(me.agent||sagList().length)parts.push(L('Агент','Agent'));
   if(me.wh)parts.push(L('Склад','Ombor'));
   if(sl)parts.push(L('Продавец','Sotuvchi'));
   if(dl)parts.push(L('Доставщик','Yetkazuvchi'));
@@ -2018,7 +2020,7 @@ const inboxTab=x=>{const ext=x[0]==='review'||x[0]==='comm';return {id:x[0],n:x[
    sellerSubs остаётся плоским списком: по нему считаются числа и берётся заголовок экрана. Число на группе — сумма её подразделов; цвет: красный, если есть красное, иначе жёлтый, иначе обычный.
    «По звонку» в число группы не входит (как и в числе на ☰): это просто список записей доставщиков, а не то, что ждёт решения; своё число у самой кнопки «По звонку» остаётся.
    Нажатие на строку группы открывает её первый подраздел сверху; «Назад» из раздела ведёт обратно к списку. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
-const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls']],['gg',['Товары','Tovarlar'],['prod','stock']],['gd',['Доставка','Yetkazish'],['dlv']],['gm',['Деньги','Pul'],['debts','reports','comm']],['gx',['Ещё','Yana'],['settings','trash']]];
+const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','agents']],['gg',['Товары','Tovarlar'],['prod','stock']],['gd',['Доставка','Yetkazish'],['dlv']],['gm',['Деньги','Pul'],['debts','reports','comm']],['gx',['Ещё','Yana'],['settings','trash']]];
 const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq']};
 const SELL_IC={go:'clip',gg:'box',gd:'truck',gm:'coin',gx:'more'};   // значки групп (набор MIC): у кнопок вверху экрана слева значок, потом слово, справа число
 const SELL_ALIAS={dstat:'reports'};   // «Итоги доставки» — вторая половина «Отчётов» (переключатель «Продажи / Доставка» внутри экрана), своей кнопки в столбике у неё нет
@@ -2965,6 +2967,7 @@ function sellerOpen(tab,still){
   if(tab==='reports')loadReport();
   if(tab==='debts')loadDebts();
   if(tab==='dlv'){S.dv.open=null;S.dv.det=null;S.dv.blk={};S.dv.add=false;loadCouriers()}
+  if(tab==='agents'){S.sg.blk={};S.sg.add=false;loadSagents()}
   if(tab==='trash'){S.tr.open='';loadTrash()}
   if(tab==='calls')loadSellerCalls();
   if(tab==='dstat')loadCrStats();
@@ -2977,6 +2980,7 @@ function paintSeller(){
   else if(S.sellerTab==='stock')b.innerHTML=stockHTML();
   else if(S.sellerTab==='debts')b.innerHTML=debtsHTML();
   else if(S.sellerTab==='dlv')b.innerHTML=couriersHTML();
+  else if(S.sellerTab==='agents')b.innerHTML=sagentsHTML();
   else if(S.sellerTab==='calls')b.innerHTML=sellerCallsHTML();
   else if(S.sellerTab==='dstat')b.innerHTML=crStatsHTML();
   else if(S.sellerTab==='reports')b.innerHTML=repHTML();
@@ -3898,7 +3902,7 @@ async function crDone(id,pay){
 /* тип точки в накладной покупателю, сразу на двух языках (стоит вне мастера продажи) */
 const INV_TY={shop:['Магазин','Doʻkon'],super:['Супермаркет','Supermarket'],whole:['Оптом','Ulgurji'],horeca:['HoReCa','HoReCa']};
 function newOns(){return {open:false,step:'buyer',q:'',found:[],more:false,loading:false,loaded:false,seq:0,qt:null,terrs:[],mine:[],sel:null,form:{name:'',phone:'',addr:'',terr:''},ferr:'',saving:false,cat:'',cart:{},pr:{},pe:'',pay:{m:'cash',got:'',days:'7',pm:'cash'},busy:false,done:null}}
-const onsCan=()=>!!(S.courier&&S.did&&S.auth&&S.hub.me&&(S.hub.me.agent||S.hub.me.owner));
+const onsCan=()=>!!(S.courier&&S.did&&S.auth&&S.hub.me&&(S.hub.me.agent||S.hub.me.owner||sagList().some(x=>x.id===S.did)));
 const onsTerrName=id=>{const t=S.ons.terrs.find(x=>x.id===id);return t?t.name:''};
 const onsLines=()=>S.prod.items.filter(p=>S.ons.cart[p.id]>0).map(p=>({p,qty:S.ons.cart[p.id]}));
 /* Скидка доставщика: своя цена за единицу. onsDm: предел в % (0 — нельзя, включает продавец), onsFloor: самая низкая цена.
@@ -4956,6 +4960,121 @@ function dvDel(id){
     if(!r.ok)toast(dvErr(r.data&&r.data.error));
     if(S.dv.open===id){S.dv.open=null;S.dv.det=null}
     await loadCouriers();paintSeller();
+  });
+}
+
+/* ---------- продавец: свои агенты ----------
+   Агент компании ходит по покупателям общей базы площадки, но только в районах, которые выбрал продавец, и принимает заказы только для этой компании.
+   S.sg: list — агенты, add — открыта форма «Добавить агента», name/phone/terr — что в ней вписано, blk — какие блоки карточек раскрыты. */
+function newSg(){return {ok:false,list:[],name:'',phone:'',terr:[],busy:false,add:false,blk:{}}}
+async function loadSagents(){
+  if(!S.admin||!S.did)return;
+  const r=await api('GET','/api/admin/agents');
+  if(!r.ok||!r.data||!Array.isArray(r.data.agents))return;
+  const g=S.sg,same=g.ok&&JSON.stringify(r.data.agents)===JSON.stringify(g.list);
+  g.ok=true;g.list=r.data.agents;
+  if(same||S.view!=='seller'||S.sellerTab!=='agents')return;
+  const ae=document.activeElement;
+  if(!(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)))paintSeller();
+}
+const sgErr=er=>({bad_name:L('Введите имя (от 2 букв)','Ismni kiriting (kamida 2 harf)'),bad_phone:L('Проверьте номер телефона','Telefon raqamini tekshiring'),bad_terr:L('Выберите районы из списка','Tumanlarni roʻyxatdan tanlang'),too_many:L('Слишком много агентов','Agentlar juda koʻp')}[er]||L('Не получилось. Проверьте соединение.','Muvaffaqiyatsiz. Ulanishni tekshiring.'));
+const sgTerrName=id=>{const t=S.hub.terrs.find(x=>x.id===id);return t?t.name:''};
+const sgTerrSum=list=>{const n=(list||[]).map(sgTerrName).filter(Boolean);return n.length?n.join(', '):L('районы не выбраны','tumanlar tanlanmagan')};
+/* кнопки районов площадки: нажатый район — в работе у агента */
+function sgTerrChips(cur,act,id,dis){
+  if(!S.hub.terrs.length)return '<div class="pmute">'+L('На площадке пока нет районов. Агент увидит покупателей без района и тех, кого добавит сам.','Platformada hozircha tumanlar yoʻq. Agent tumansiz xaridorlarni va oʻzi qoʻshganlarini koʻradi.')+'</div>';
+  return '<div class="pyrow">'+S.hub.terrs.map(t=>'<button type="button" class="chip" data-act="'+act+'"'+(id?' data-id="'+esc(id)+'"':'')+' data-v="'+esc(t.id)+'" aria-pressed="'+cur.includes(t.id)+'"'+(dis||'')+'>'+esc(t.name)+'</button>').join('')+'</div>';
+}
+function sgAddHTML(forced){
+  const g=S.sg,open=forced||g.add,dis=g.busy?' disabled':'';
+  return '<div class="card sblk" style="margin-top:8px"><button type="button" class="dvaddh" data-act="sgaddt" aria-expanded="'+open+'" aria-controls="sg-addb"><span><span class="dvplus" aria-hidden="true">＋</span>'+L('Добавить агента','Agent qoʻshish')+'</span><span class="sbc" aria-hidden="true"></span></button>'
+    +'<div class="sbb" id="sg-addb"'+(open?'':' hidden')+'>'
+    +'<div class="pyrow"><input type="text" id="sg-name" maxlength="40" value="'+esc(g.name)+'" placeholder="'+esc(L('Имя','Ism'))+'"><input type="tel" id="sg-phone" maxlength="25" value="'+esc(g.phone)+'" placeholder="'+esc(L('Телефон (необязательно)','Telefon (ixtiyoriy)'))+'"></div>'+hintD('Имя нужно, чтобы отличать агентов в списке. Пример: Рустам, +998 90 123 45 67.','Ism agentlarni roʻyxatda ajratish uchun kerak. Masalan: Rustam, +998 90 123 45 67.')
+    +'<div class="pt" style="margin-top:8px">'+L('Районы агента','Agent tumanlari')+'</div>'+sgTerrChips(g.terr,'sgaddterr','',dis)
+    +'<div class="pyrow"><button type="button" class="btn sm" data-act="sgadd"'+dis+'>'+L('Получить ссылку','Havolani olish')+'</button></div>'
+    +'</div></div>';
+}
+function sgBlkHTML(c,k,title,sum,inner){
+  const open=!!S.sg.blk[c.id+':'+k],bid='sgb-'+c.id+'-'+k;
+  return '<div class="dvblk"><button type="button" class="dvbh" data-act="sgblk" data-id="'+esc(c.id)+'" data-k="'+k+'" aria-expanded="'+open+'" aria-controls="'+esc(bid)+'"><span class="dvbt"><b>'+esc(title)+'</b><small>'+esc(sum)+'</small></span><span class="sbc" aria-hidden="true"></span></button>'
+    +'<div class="dvbb" id="'+esc(bid)+'"'+(open?'':' hidden')+'>'+inner+'</div></div>';
+}
+function sgCardHTML(c){
+  const g=S.sg,st=dvState(c),dis=g.busy?' disabled':'';
+  const btn=(act,label)=>'<button type="button" class="btn ghost sm" data-act="'+act+'" data-id="'+esc(c.id)+'"'+dis+'>'+label+'</button>';
+  let h='<div class="dvc"><div class="dvh"><div class="dn"><b>'+esc(c.name)+'</b><small>'+esc(c.phone||L('телефон не указан','telefon koʻrsatilmagan'))+'</small></div><span class="dvs '+st[0]+'">'+st[1]+'</span></div>';
+  if(c.link){
+    const msg=L('Ссылка для входа агентом. Нажмите её и откройте бота.','Agent sifatida kirish havolasi. Uni bosing va botni oching.');
+    h+='<div class="note" style="word-break:break-all">'+L('Ссылка для входа (действует 7 дней, нажать можно один раз): ','Kirish havolasi (7 kun amal qiladi, bir marta bosiladi): ')+'<b>'+esc(c.link)+'</b></div>'
+      +'<div class="pyrow"><button type="button" class="btn sm" data-act="copy" data-v="'+esc(c.link)+'">'+L('Копировать ссылку','Havolani nusxalash')+'</button>'
+      +'<a class="btn ghost sm" data-act="contact" href="https://t.me/share/url?url='+encodeURIComponent(c.link)+'&amp;text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener">'+L('Отправить в Telegram','Telegramga yuborish')+'</a></div>';
+  }
+  const acc=(c.joined?dvRow(L('Доступ в приложение','Ilovaga kirish'),c.on?L('сейчас работает','hozir ishlayapti'):L('сейчас отключён','hozir oʻchirilgan'),btn('sgon',c.on?L('Отключить','Oʻchirib qoʻyish'):L('Включить','Yoqish'))):'')
+    +dvRow(L('Ссылка для входа','Kirish havolasi'),L('прежняя перестанет работать','eskisi ishlamay qoladi'),btn('sglink',c.joined?L('Новая ссылка','Yangi havola'):L('Обновить ссылку','Havolani yangilash')))
+    +dvRow(L('Удалить агента','Agentni oʻchirish'),L('покупатели и заказы останутся','xaridorlar va buyurtmalar qoladi'),trashBtn('sgdel',c.id,L('Удалить агента','Agentni oʻchirish'),dis));
+  h+='<div class="dvblks">'+sgBlkHTML(c,'terr',L('Районы','Tumanlar'),sgTerrSum(c.terr),sgTerrChips(c.terr||[],'sgterr',c.id,dis))
+    +sgBlkHTML(c,'access',L('Доступ','Kirish'),st[1].toLowerCase(),acc)+'</div>';
+  return h+'</div>';
+}
+function sagentsHTML(){
+  const g=S.sg;
+  let h='';
+  if(!g.ok)h+=loadingHTML();
+  else if(!g.list.length)h+='<div class="empty"><b>'+L('Своих агентов пока нет','Oʻz agentlaringiz hozircha yoʻq')+'</b>'+L('Агент ходит к покупателям ваших районов и принимает у них заказы для вашей компании.','Agent tumanlaringizdagi xaridorlarga borib, kompaniyangiz uchun buyurtma qabul qiladi.')+'</div>';
+  else h+='<div class="dlist">'+g.list.map(sgCardHTML).join('')+'</div>';
+  h+=sgAddHTML(g.ok&&!g.list.length);
+  return h+'<p class="lead dvlead">'+L('Свой агент работает только на вашу компанию. В приложении он видит покупателей выбранных вами районов, ведёт «Маршрут на день» и принимает заказы, которые сразу приходят вам с пометкой «Заказ принял агент». Добавьте человека, выберите районы и отправьте ему ссылку.','Oʻz agentingiz faqat kompaniyangiz uchun ishlaydi. Ilovada u siz tanlagan tumanlar xaridorlarini koʻradi, «Kunlik marshrut» yuritadi va buyurtma qabul qiladi, ular sizga darhol «Buyurtmani agent qabul qildi» belgisi bilan keladi. Odamni qoʻshing, tumanlarni tanlang va unga havola yuboring.')+'</p>';
+}
+function sgAddToggle(){
+  const g=S.sg;g.add=!g.add;paintSeller();
+  const n=g.add&&$('#sg-name');if(n)n.focus();
+}
+/* что вписано в форму добавления, запоминаем перед перерисовкой */
+function sgKeep(){const g=S.sg,n=$('#sg-name'),p=$('#sg-phone');if(n)g.name=n.value;if(p)g.phone=p.value}
+function sgAddTerr(v){
+  const g=S.sg;sgKeep();
+  g.terr=g.terr.includes(v)?g.terr.filter(x=>x!==v):g.terr.concat([v]);
+  paintSeller();
+}
+async function sgAdd(){
+  const g=S.sg;if(g.busy)return;
+  sgKeep();
+  if(g.name.trim().length<2){toast(sgErr('bad_name'));const n=$('#sg-name');if(n)n.focus();return}
+  g.busy=true;paintSeller();
+  const r=await api('POST','/api/admin/agents',{name:g.name.trim(),phone:g.phone.trim(),terr:g.terr});
+  g.busy=false;
+  if(!r.ok||!r.data||!r.data.agent){toast(sgErr(r.data&&r.data.error));paintSeller();return}
+  g.name='';g.phone='';g.terr=[];g.add=false;
+  toast(L('Готово. Отправьте агенту ссылку.','Tayyor. Agentga havolani yuboring.'));
+  await loadSagents();paintSeller();
+}
+async function sgPut(id,body){
+  const g=S.sg;if(g.busy)return;
+  g.busy=true;paintSeller();
+  const r=await api('PUT','/api/admin/agents/'+id,body);
+  g.busy=false;
+  if(!r.ok)toast(sgErr(r.data&&r.data.error));
+  await loadSagents();paintSeller();
+}
+function sgTerr(id,v){
+  const c=S.sg.list.find(x=>x.id===id);if(!c)return;
+  const cur=c.terr||[];
+  sgPut(id,{terr:cur.includes(v)?cur.filter(x=>x!==v):cur.concat([v])});
+}
+function sgOn(id){const c=S.sg.list.find(x=>x.id===id);if(c)sgPut(id,{on:!c.on})}
+function sgLink(id){
+  askConfirm(L('Выдать новую ссылку? Прежняя перестанет работать. Тот, кто войдёт по новой, станет этим агентом, а прежний аккаунт потеряет доступ.','Yangi havola berilsinmi? Eskisi ishlamay qoladi. Yangisi orqali kirgan odam shu agent boʻladi, oldingi akkaunt kirishni yoʻqotadi.'),async()=>{
+    const r=await api('POST','/api/admin/agents/'+id+'/link',{});
+    if(!r.ok)toast(sgErr(r.data&&r.data.error));
+    await loadSagents();paintSeller();
+  });
+}
+function sgDel(id){
+  const c=S.sg.list.find(x=>x.id===id);if(!c)return;
+  askConfirm(L('Удалить агента «'+c.name+'»? Он больше не сможет принимать заказы для вашей компании. Покупатели и заказы останутся.','«'+c.name+'» agenti oʻchirilsinmi? U endi kompaniyangiz uchun buyurtma qabul qila olmaydi. Xaridorlar va buyurtmalar qoladi.'),async()=>{
+    const r=await api('DELETE','/api/admin/agents/'+id);
+    if(!r.ok)toast(sgErr(r.data&&r.data.error));
+    await loadSagents();paintSeller();
   });
 }
 
@@ -7272,7 +7391,7 @@ const aboutUrl=(img)=>'/about/'+img+'-'+(LANG==='uz'?'uz':'ru')+'.webp?v='+ABOUT
 function aboutMine(){
   const me=S.auth&&S.hub&&S.hub.me,r=[],as=viewAs();
   if(as)return as==='shop'?['shop']:[as,'shop'];   // «Смотреть как»: подсказки по выбранной роли
-  if(me){if(me.owner)r.push('owner');if((me.sells||[]).length)r.push('seller');if((me.delivers||[]).length)r.push('courier');if(me.agent)r.push('agent');if(me.wh)r.push('wh')}
+  if(me){if(me.owner)r.push('owner');if((me.sells||[]).length)r.push('seller');if((me.delivers||[]).length)r.push('courier');if(me.agent||sagList().length)r.push('agent');if(me.wh)r.push('wh')}
   r.push('shop');
   return r;
 }
@@ -7971,7 +8090,12 @@ const bAgName=id=>id==='-'?L('Без агента','Agentsiz'):((S.base.agents.f
    Пока идёт такой заказ, своя корзина и форма агента отложены (корзина лежит в памяти телефона) и возвращаются, когда заказ отправлен или отменён.
    Имя и телефон покупателя сервер берёт из базы, поэтому в форме их нет. */
 const aoCan=()=>!!(S.auth&&(isOwner()||isAgent()));
-const aoShops=()=>(S.hub.shops||[]).filter(x=>x&&validDid(x.id));
+const aoShops=()=>{
+  const all=(S.hub.shops||[]).filter(x=>x&&validDid(x.id)),me=S.hub.me||{};
+  if(me.owner||me.agent)return all;
+  const ids=sagList().map(x=>x.id);   // свой агент продавца заказывает только у своих компаний
+  return all.filter(x=>ids.includes(x.id));
+};
 const aoBuyer=id=>S.base.items.concat(S.rt.items).find(x=>x.id===id)||null;
 const aoChip=x=>aoCan()&&aoShops().length?'<button type="button" class="lchip" data-act="aopick" data-id="'+esc(x.id)+'">'+ICO.cart+L('Заказ','Buyurtma')+'</button>':'';
 function aoPick(id){
@@ -8139,7 +8263,7 @@ function baseFormHTML(){
     +'<div class="full"><label class="lab" for="bf-addr">'+L('Адрес','Manzil')+'</label><input type="text" id="bf-addr" data-bf="addr" maxlength="200" value="'+esc(f.addr)+'" autocomplete="off">'+hintD('Улица, дом, ориентир. Пример: ул. Галаба 12, рядом с аптекой.','Koʻcha, uy, moʻljal. Masalan: Gʻalaba koʻchasi 12, dorixona yonida.')+'</div>'
     +'<div><label class="lab" for="bf-st">'+L('Статус','Holat')+'</label><select id="bf-st" data-bf="st">'+['new','talk','refuse'].map(k=>opt(k,BST()[k],f.st)).join('')+'</select>'+hintD('На каком этапе разговор с покупателем.','Xaridor bilan suhbat qaysi bosqichda.')+'</div>'
     +'<div><label class="lab" for="bf-ty">'+L('Тип','Turi')+'</label><select id="bf-ty" data-bf="ty">'+opt('',L('Не указан','Koʻrsatilmagan'),f.ty||'')+BTYPE().map(x=>opt(x[0],x[1],f.ty||'')).join('')+'</select>'+hintD('Кто покупает: магазин, супермаркет, оптовик или HoReCa (кафе, рестораны). Тип видят все продавцы.','Kim sotib oladi: doʻkon, supermarket, ulgurji xaridor yoki HoReCa (kafe, restoranlar). Turini barcha sotuvchilar koʻradi.')+'</div>'
-    +(b.role==='owner'?'<div><label class="lab" for="bf-agent">'+L('Агент','Agent')+'</label><select id="bf-agent" data-bf="agent">'+opt('','—',f.agent)+b.agents.map(a=>opt(a.id,a.name,f.agent)).join('')+'</select>'+hintD('Агент, за которым закреплён покупатель.','Xaridor biriktirilgan agent.')+'</div>':'')
+    +(b.role==='owner'?'<div><label class="lab" for="bf-agent">'+L('Агент','Agent')+'</label><select id="bf-agent" data-bf="agent">'+opt('','—',f.agent)+b.agents.map(a=>opt(a.id,a.name,f.agent)).join('')+(f.agent&&!b.agents.some(a=>a.id===f.agent)?opt(f.agent,L('Агент продавца','Sotuvchi agenti'),f.agent):'')+'</select>'+hintD('Агент, за которым закреплён покупатель.','Xaridor biriktirilgan agent.')+'</div>':'')
     +baseLocFormHTML()
     +'<div class="full"><label class="lab" for="bf-note">'+L('Заметка о визите (покупатель и продавцы её не видят)','Tashrif haqida eslatma (xaridor va sotuvchilar koʻrmaydi)')+'</label><textarea id="bf-note" data-bf="note" rows="3" maxlength="500">'+esc(f.note)+'</textarea>'+hintD('Что удалось выяснить за визит. Пример: придёт во вторник, интересует масло.','Tashrif vaqtida nima aniqlandi. Masalan: seshanba kuni keladi, yogʻ qiziqtiradi.')+'</div>'
     +(b.edit!=='new'?'<div class="full mgbox"><button type="button" class="btn ghost" data-act="mgopen" data-id="'+esc(b.edit)+'">'+L('Объединить с дублем…','Dublikat bilan birlashtirish…')+'</button>'+hintD('Если этот покупатель записан в базе дважды: дубль вольётся сюда, его номера и аккаунты перейдут к этому покупателю.','Xaridor bazada ikki marta yozilgan boʻlsa: dublikat shu yerga qoʻshiladi, uning raqamlari va akkauntlari shu xaridorga oʻtadi.')+'</div>':'')
@@ -10009,6 +10133,14 @@ document.addEventListener('click',e=>{
   else if(a==='crrelease')crRelease(t.dataset.id)
   else if(a==='crpayopen'){S.cr.pay={id:t.dataset.id,step:'m',days:'7',paid:'',pm:'cash'};paintCourier()}
   else if(a==='dvadd')dvAdd()
+  else if(a==='sgaddt')sgAddToggle()
+  else if(a==='sgaddterr')sgAddTerr(t.dataset.v)
+  else if(a==='sgadd')sgAdd()
+  else if(a==='sgterr')sgTerr(t.dataset.id,t.dataset.v)
+  else if(a==='sgon')sgOn(t.dataset.id)
+  else if(a==='sglink')sgLink(t.dataset.id)
+  else if(a==='sgdel')sgDel(t.dataset.id)
+  else if(a==='sgblk'){const k=t.dataset.id+':'+t.dataset.k;S.sg.blk[k]=!S.sg.blk[k];paintSeller()}
   else if(a==='dvlink')dvLink(t.dataset.id)
   else if(a==='dvdel')dvDel(t.dataset.id)
   else if(a==='dvflag')dvFlag(t.dataset.id,t.dataset.k)
