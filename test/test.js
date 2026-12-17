@@ -8334,6 +8334,10 @@ await t('«Смотреть как»: роли в списке, только в�
     const S3 = hub({ owner: true, sells: [{ id: 'a', name: 'Альфа' }, { id: 'b', name: 'Бета' }], delivers: [], agent: null }); S3.as = 'sagent';
     assert.equal(mk(S3).viewAs(), 'sagent');
     assert.equal(mk(S3).asName('sagent'), 'Агент продавца');
+    assert.equal(mk(hub({ owner: true, sells: [], delivers: [], agent: { id: 'x' } })).asName('agent'), 'Агент Sarbon', 'агент площадки называется «Агент Sarbon»');
+    const rn = new Function('S', 'L', html.match(/^const agRoleName=.*$/m)[0] + '\n' + html.match(/^const sagList=.*$/m)[0] + '\nreturn agRoleName;');
+    const nm = me => rn({ hub: { me } }, r => r)(me);
+    assert.deepEqual([nm({ agent: { id: 'x' } }), nm({ sagent: [{ id: 'a' }] }), nm({ agent: { id: 'x' }, sagent: [{ id: 'a' }] })], ['Агент Sarbon', 'Агент продавца', 'Агент'], 'строка «Вы: …»');
     const blk = html.slice(i0, i1);
     assert.ok(/const asAgView=\(\)=>\{const v=viewAs\(\);return v==='agent'\|\|v==='sagent'\}/.test(blk), 'агент площадки и агент продавца — одно меню агента');
     const g = new Function('S', 'L', 'esc', 'micon', blk + '; return {sagViewShop};')(Object.assign(S3, { did: 'b' }), r => r, x => x, () => '');
@@ -9092,8 +9096,8 @@ await t('вкладки на экране: «Входящие», группы в
   // группы владельца
   b = lab({ view: 'owner', own: { sec: 'wh', dn: 0, fbn: 0 } }).barSpec();
   assert.deepEqual(b.tabs.map(x => x.id), ['people', 'agents', 'wh'], 'люди: все, агенты, склад');
-  assert.deepEqual(b.tabs.map(x => x.n), ['Все', 'Агенты', 'Склад'], 'названия вкладок; кладовщик остаётся «Склад»');
-  assert.equal(lab({ view: 'owner', own: { sec: 'wh' } }, { uz: 1 }).barSpec().tabs.map(x => x.n).join('|'), 'Hammasi|Agentlar|Ombor');
+  assert.deepEqual(b.tabs.map(x => x.n), ['Все', 'Агенты Sarbon', 'Склад'], 'названия вкладок; кладовщик остаётся «Склад»');
+  assert.equal(lab({ view: 'owner', own: { sec: 'wh' } }, { uz: 1 }).barSpec().tabs.map(x => x.n).join('|'), 'Hammasi|Sarbon agentlari|Ombor');
   assert.equal(b.cur, 'wh');
   assert.ok(b.tabs.every(x => x.a === 'otab' && x.d.t === x.id), 'каждая вкладка открывает свой раздел');
   b = lab({ view: 'owner', own: { sec: 'bz' } }).barSpec();
@@ -11023,7 +11027,7 @@ await t('владелец: «Агенты» с кнопкой «＋ Добави
   assert.ok(src.length > 500, 'функция найдена');
   const fn2 = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nasync function ', i + 10), k = html.indexOf('\nfunction ', i + 10); return html.slice(i, Math.min(...[j, k].filter(x => x > 0))); };
   // меню: «Все», «Агенты», «Склад»; отдельной вкладки «Добавить агента» больше нет
-  assert.ok(/\['people',L\('Все','Hammasi'\),L\('Все люди','Barcha odamlar'\)\],\['agents',L\('Агенты','Agentlar'\),L\('Агенты','Agentlar'\)\],\['wh',/.test(html), 'вкладки «Все», «Агенты», «Склад» в группе «Люди»');
+  assert.ok(/\['people',L\('Все','Hammasi'\),L\('Все люди','Barcha odamlar'\)\],\['agents',L\('Агенты Sarbon','Sarbon agentlari'\),L\('Агенты Sarbon','Sarbon agentlari'\)\],\['wh',/.test(html), 'вкладки «Все», «Агенты», «Склад» в группе «Люди»');
   assert.ok(!/\['agadd'/.test(html), 'вкладки «Добавить агента» нет');
   const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const names = ['Navoiy shahri', 'Karmana', 'Nurota', 'Navbahor', 'Konimex', 'Xatirchi', 'Qiziltepa', 'Ziyovuddin', 'Mirbozor', 'Oqtosh', 'Zarafshon', 'Uchquduq', 'Tomdi', 'Zafarobod'];
@@ -12488,8 +12492,8 @@ await t('владелец: «Люди» (Все · Агенты · Склад) �
   assert.deepEqual(ru.ownSecs().map(g => g[1]), ['Продавцы', 'Люди', 'Входящие', 'Настройки'], 'четыре группы владельца в меню');
   assert.deepEqual(uzl.ownSecs().map(g => g[1]), ['Sotuvchilar', 'Odamlar', 'Kelganlar', 'Sozlamalar']);
   assert.deepEqual(ru.ownSecs().find(g => g[0] === 'dists')[2].map(x => x[1]), ['Список', 'Базары']);
-  assert.deepEqual(ru.ownSecs().find(g => g[0] === 'team')[2].map(x => x[1]), ['Все', 'Агенты', 'Склад']);
-  assert.deepEqual(uzl.ownSecs().find(g => g[0] === 'team')[2].map(x => x[1]), ['Hammasi', 'Agentlar', 'Ombor']);
+  assert.deepEqual(ru.ownSecs().find(g => g[0] === 'team')[2].map(x => x[1]), ['Все', 'Агенты Sarbon', 'Склад']);
+  assert.deepEqual(uzl.ownSecs().find(g => g[0] === 'team')[2].map(x => x[1]), ['Hammasi', 'Sarbon agentlari', 'Ombor']);
   assert.deepEqual(ru.ownSecs().find(g => g[0] === 'site')[2].map(x => x[1]), ['Название', 'О нас', 'Видео', 'Районы и города', 'Служебное']);
   assert.deepEqual(uzl.ownSecs().find(g => g[0] === 'site')[2].map(x => x[1]), ['Nomi', 'Biz haqimizda', 'Video', 'Tuman va shaharlar', 'Xizmat']);
   // территории и перенос покупателей больше не в «Людях»
