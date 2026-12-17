@@ -508,8 +508,8 @@ const pubCfg = (cfg, admin) => {
   c.shop.far.req = '';
   return c;
 };
-const publicOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.tg; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.vd; delete x.cr; delete x.crAt; delete x.whu; delete x.shu; delete x.sntu; return x; };
-const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.whu; delete x.shu; delete x.sntu; return x; };
+const publicOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.agk; delete x.tg; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.vd; delete x.cr; delete x.crAt; delete x.whu; delete x.shu; delete x.sntu; return x; };
+const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.agk; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.whu; delete x.shu; delete x.sntu; return x; };
 /* Заказ для кладовщика: состав и данные покупателя, чтобы сверить привезённое; без внутренних полей. */
 const whOrder = o => ({ id: o.id, createdAt: o.createdAt, status: o.status, mode: o.mode, name: o.name, org: o.org || '', phone: o.phone, items: o.items || [], total: o.total, comment: o.comment || '', wh: o.wh || null, ship: !!o.ship, sent: !!o.sent, sat: o.sent ? o.sent.at : '' });
 /* Отправка разрешена и записана в долг: заказ уже нельзя отменить (долг в журнале расчётов закрывается оплатой, а не отменой заказа). */
@@ -675,6 +675,7 @@ function adminCard(o, shop, origin, confirm, cl, did, debt, hasCr) {
     const dLine = o.status === 'cancelled' ? '' : debtLine(debt, day);
     const st = stOf(o.status, o.mode, o);
     const tail = '\n\n' + (cLines ? cLines + '\n' : '') + (dLine ? dLine + '\n' : '') + 'Telegram: ' + who + (o.tg && o.tg.name ? ' (' + o.tg.name + ')' : '')
+      + (o.agn ? '\n' + L('🧑‍💼 Заказ принял агент: ', '🧑‍💼 Buyurtmani agent oldi: ') + o.agn : '')
       + '\n' + L('Статус: ', 'Holat: ') + L(st.name, st.uz) + (o.crn ? '\n' + L('🚚 Доставщик: ', '🚚 Yetkazuvchi: ') + o.crn : o.mode === 'delivery' && o.status === 'ready' && hasCr ? '\n' + L('🚚 Ждёт доставщика', '🚚 Yetkazuvchi kutilmoqda') : '') + (o.pay ? '\n' + payLine(o.pay) : '');
     const fnote = o.far && o.status !== 'cancelled' && o.status !== 'done' ? farAdminNote(o) : '';
     const ask = confirm === 'pay' ? '\n\n' + L('Как покупатель оплатил заказ? К оплате: ', 'Xaridor buyurtma uchun qanday toʻladi? Toʻlanadi: ') + money(o.total)
@@ -3038,6 +3039,12 @@ export class Shop {
       if (r.err) return json({ error: 'bad_request' }, r.err);
       return await this.placeOrder(u, r.body);
     }
+    // заказ агента: агент (или владелец площадки) оформляет обычный заказ за покупателя из своей базы, продавец получает его как любой заказ
+    if (path === '/api/agent/order' && method === 'POST') {
+      const r = await this.readBody(request, 20000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, r.err || 400);
+      return await this.agentOrder(u, r.body);
+    }
     if (path === '/api/cancel' && method === 'POST') {
       const r = await this.readBody(request, 2000);
       if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
@@ -3485,10 +3492,32 @@ export class Shop {
   }
 
   /* --- заказы --- */
-  async placeOrder(u, body) {
+  /* Заказ агента: площадка проверяет, что покупатель из зоны агента, и называет его номер аккаунта (у покупателя без Telegram — «заготовку»).
+     Дальше всё как у обычного заказа: те же проверки, остатки, уведомления продавцу; имя и телефон берутся из базы. */
+  async agentOrder(u, body) {
+    if (await this.isOff()) return json({ error: 'shop_off' }, 403);
+    if (!this.env.HUB) return json({ error: 'no_hub' }, 403);
+    if (!validBid(body.bid) || !body.form || typeof body.form !== 'object') return json({ error: 'bad_request' }, 400);
+    let hb = null;
+    try { hb = await hubCall(this.env, '/__/sale-buyer', { uid: u.id, did: this.did, bid: body.bid }); } catch (e) { console.error('agent buyer failed', e && e.message || e); }
+    if (!hb || !hb.ok || !hb.buyer) return json({ error: hb && hb.error === 'forbidden' ? 'not_agent' : hb && hb.error === 'not_found' ? 'no_buyer' : 'hub_down' }, hb && hb.error === 'forbidden' ? 403 : hb && hb.error === 'not_found' ? 404 : 502);
+    const buyer = hb.buyer, suid = Number(buyer.uid);
+    if (!Number.isSafeInteger(suid) || suid <= 0 || !hb.ag || typeof hb.ag.k !== 'string') return json({ error: 'hub_down' }, 502);
+    const f = body.form;
+    const form = { name: buyer.name, phone: buyer.phone, mode: f.mode, address: f.address, region: f.region, date: f.date, time: f.time, comment: f.comment, fp: f.fp };
+    const res = await this.placeOrder(u, Object.assign({}, body, { form }), { uid: suid, bid: buyer.id, k: hb.ag.k, n: cleanStr(hb.ag.n || '', 40) });
+    if (res.status === 200) {
+      try {
+        const d = await res.clone().json();
+        if (d && d.order) await hubCall(this.env, '/__/agent-ordered', { k: hb.ag.k, bid: buyer.id, did: this.did, oid: d.order.id, total: d.order.total });
+      } catch (e) { console.error('agent ordered failed', e && e.message || e); }
+    }
+    return res;
+  }
+  async placeOrder(u, body, ao) {
     if (await this.isOff()) return json({ error: 'shop_off' }, 403);
     await this.ensureClients();
-    const cl0 = await this.getClient(u.id);
+    const cl0 = await this.getClient(ao ? ao.uid : u.id);
     if (cl0 && cl0.blocked) return json({ error: 'blocked' }, 403);
     const cfg = await this.getCfg();
     const prod = await this.getProd();
@@ -3501,7 +3530,7 @@ export class Shop {
     if (body.expectTotal !== undefined && Number(body.expectTotal) !== v.total) {
       return json({ error: 'price_changed', cfg, prod: publicProd(prod, stk) }, 409);
     }
-    const uid = u.id;
+    const uid = ao ? ao.uid : u.id;
     const ids = (await this.st.get('m:' + uid)) || [];
     const mine = await this.getOrders(ids);
     if (mine.filter(o => o.status === 'new').length >= MAX_NEW_PER_USER) return json({ error: 'too_many' }, 429);
@@ -3514,9 +3543,10 @@ export class Shop {
       id, createdAt: new Date().toISOString(), status: 'new', lang: body.lang === 'uz' ? 'uz' : 'ru',
       name: v.name, phone: v.phone, mode: v.mode, address: v.address, pickupAt: v.pickupAt, comment: v.comment,
       items: v.items, total: v.total,
-      uid, tg: { username: cleanStr(u.username || '', 40), name: cleanStr([u.first_name, u.last_name].filter(Boolean).join(' '), 80) },
+      uid, tg: ao ? { username: '', name: '' } : { username: cleanStr(u.username || '', 40), name: cleanStr([u.first_name, u.last_name].filter(Boolean).join(' '), 80) },
       msgs: []
     };
+    if (ao) { order.agk = ao.k; order.agn = ao.n; if (isVu(uid)) order.vu = 1; }   // кто из агентов принял заказ (agk — ключ агента на площадке, наружу не уходит)
     if (cl0 && cl0.org) order.org = cl0.org;
     if (v.mode === 'delivery' && v.region) order.region = v.region;
     if (v.loc) order.loc = v.loc;   // только в заказе: в базу покупателей точка попадает после подтверждения агентом
@@ -3549,12 +3579,13 @@ export class Shop {
       if (order.mode === 'delivery' && order.address && cl.addrs.length < MAX_ADDRS && !cl.addrs.some(a => sameAddr(a, order.address))) cl.addrs.push(order.address);
       cl.n += 1;
       cl.last = order.createdAt;
-      cl.tg = order.tg;
-      cl.lang = order.lang;
+      if (!ao) { cl.tg = order.tg; cl.lang = order.lang; }
+      else if (!cl.lang) cl.lang = order.lang;
       upd['c:' + uid] = cl;
     }
     await this.st.put(upd);
-    await this.hubOrdered(uid, { name: order.name, phone: order.phone, org: order.org || '', addr: order.mode === 'delivery' ? order.address : '', terr: cleanStr(body.form.terr, 12), loc: order.loc });
+    // покупатель из заказа агента уже есть в базе: его данные там правит агент, заказ их не трогает
+    if (!ao) await this.hubOrdered(uid, { name: order.name, phone: order.phone, org: order.org || '', addr: order.mode === 'delivery' ? order.address : '', terr: cleanStr(body.form.terr, 12), loc: order.loc });
 
     // уведомления: ошибки Telegram не должны ломать приём заказа
     const sent = [];
@@ -3570,7 +3601,7 @@ export class Shop {
         await this.st.put('o:' + id, cur);
       }
     }
-    await this.tg('sendMessage', { chat_id: uid, text: customerText(order, 'placed', cfg.shop), reply_markup: openBtn(this.origin, order.lang === 'uz' ? 'Buyurtmalarim' : 'Мои заказы', this.origin + '/?v=mine') });
+    if (!isVu(uid)) await this.tg('sendMessage', { chat_id: uid, text: customerText(order, 'placed', cfg.shop), reply_markup: openBtn(this.origin, order.lang === 'uz' ? 'Buyurtmalarim' : 'Мои заказы', this.origin + '/?v=mine') });
     await this.stockAlert(low);
     return json({ order: publicOrder(order) });
   }
@@ -5733,6 +5764,7 @@ const newCode = () => randId(4) + '-' + randId(4) + '-' + randId(4);
 
 /* ---------- База магазинов: территории, агенты, записи ---------- */
 const MAX_BASE = 5000, MAX_TERR = 100, MAX_AGENTS = 100, BASE_PAGE = 50, MAX_BAZAARS = 30;
+const AG_DAY_MAX = 200, AG_LOG_MAX = 3000;   // визитов агента за день; записей в журнале заказов агента за месяц
 /* Склад Sarbon: кладовщики, ставка перевозки (сум за 1 кг, платится водителю), предельный вес одного заказа. */
 const MAX_WH = 30, WH_RATE_DEF = 500, WH_RATE_MAX = 100000, WH_KG_MAX = 20000;
 /* «Как это работает» у базара: первая строка заголовок, дальше шаги. До 9 строк, до 400 знаков в строке и до 1500 всего. */
@@ -6021,6 +6053,7 @@ export class Hub {
       return json({ ok: false });
     }
     if (path === '/__/sale-buyer') return await this.saleBuyer(b);
+    if (path === '/__/agent-ordered') return json(await this.agentOrdered(b));
     if (path === '/__/ordered') {
       const uid = Number(b.uid);
       if (!validDid(b.did) || !Number.isSafeInteger(uid)) return json({ ok: false });
@@ -6455,7 +6488,63 @@ export class Hub {
       if ((await this.st.get('bu:' + suid)) !== rec.id) upd['bu:' + suid] = rec.id;
       if (Object.keys(upd).length) await this.st.put(upd);
     }
-    return json({ ok: true, buyer: { id: rec.id, name: rec.name, phone: rec.phone, addr: rec.addr || '', uid: suid, app: !!rec.uid } });
+    return json({ ok: true, buyer: { id: rec.id, name: rec.name, phone: rec.phone, addr: rec.addr || '', uid: suid, app: !!rec.uid }, ag: await this.agKey(role, uid) });
+  }
+  /* ---------- Работа агента: визиты за день и журнал заказов ----------
+     Ключ агента: номер агента, у владельца площадки 'o' + номер аккаунта (владелец тоже может работать как агент).
+     Визиты: vz:<ключ>:<день> = [{b, t, km?, o?}] (по одному на покупателя за день; o — в этот день агент оформил ему заказ).
+     Журнал заказов: ao:<ключ>:<месяц> = [{t, d, o, b, s}] (компания, номер заказа, покупатель, сумма). */
+  async agKey(role, uid) {
+    if (role.r === 'agent') return { k: role.ag.id, n: role.ag.name };
+    const p = await this.st.get('pp:' + uid);
+    return { k: 'o' + uid, n: cleanStr((p && p.nm) || 'Владелец', 40) };
+  }
+  async agentDay(k, day) { const a = await this.st.get('vz:' + k + ':' + day); return Array.isArray(a) ? a : []; }
+  async agentOrdered(b) {
+    const k = String(b.k || '');
+    if (!/^(a[a-z0-9]{3,10}|o\d{1,15})$/.test(k) || !validBid(b.bid) || !validDid(b.did) || typeof b.oid !== 'string') return { ok: false };
+    const now = new Date().toISOString(), day = dayOf(now), mon = day.slice(0, 7);
+    const log = (await this.st.get('ao:' + k + ':' + mon)) || [];
+    if (log.length < AG_LOG_MAX) log.push({ t: now, d: b.did, o: cleanStr(b.oid, 20), b: b.bid, s: Math.max(0, Math.round(Number(b.total) || 0)) });
+    const upd = { ['ao:' + k + ':' + mon]: log };
+    // визит за сегодня (если агент уже отметил «Был») помечается как визит с заказом
+    const vz = await this.agentDay(k, day), v = vz.find(x => x.b === b.bid);
+    if (v && !v.o) { v.o = 1; upd['vz:' + k + ':' + day] = vz; }
+    await this.st.put(upd);
+    return { ok: true };
+  }
+  /* «Был»: агент отмечает визит к покупателю; точка телефона нужна, расстояние до сохранённой точки покупателя пишется в визит. */
+  async agentApi(request, path, method, uid) {
+    const role = await this.baseRole(uid);
+    if (!role || role.r === 'dist') return json({ error: 'forbidden' }, 403);
+    const { k } = await this.agKey(role, uid), today = dayOf(new Date().toISOString());
+    if (path === '/api/hub/agent/visits' && method === 'GET') {
+      const q = new URL(request.url).searchParams.get('day');
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(q || '') && q <= today ? q : today;
+      return json({ day, today, items: await this.agentDay(k, day) });
+    }
+    if (path === '/api/hub/agent/visit' && method === 'POST') {
+      const r = await this.readBody(request, 1000);
+      if (r.err || !r.body || typeof r.body !== 'object' || !validBid(r.body.bid)) return json({ error: 'bad_request' }, 400);
+      const rec = await this.st.get('b:' + r.body.bid);
+      if (!rec) return json({ error: 'not_found' }, 404);
+      if (role.r === 'agent' && !this.inScope(role.ag, rec)) return json({ error: 'forbidden' }, 403);
+      let vz = await this.agentDay(k, today);
+      if (r.body.undo) vz = vz.filter(x => x.b !== rec.id);
+      else {
+        const here = cleanLoc(r.body.loc);
+        if (!here) return json({ error: 'no_loc' }, 400);
+        const v = { b: rec.id, t: new Date().toISOString() }, old = vz.find(x => x.b === rec.id);
+        if (rec.loc) v.km = Math.round(distKm(here, rec.loc) * 100) / 100;
+        const log = (await this.st.get('ao:' + k + ':' + today.slice(0, 7))) || [];
+        if ((old && old.o) || log.some(x => x.b === rec.id && dayOf(x.t) === today)) v.o = 1;
+        if (!old && vz.length >= AG_DAY_MAX) return json({ error: 'too_many' }, 409);
+        vz = old ? vz.map(x => x.b === rec.id ? v : x) : vz.concat([v]);
+      }
+      await this.st.put('vz:' + k + ':' + today, vz);
+      return json({ day: today, today, items: vz });
+    }
+    return json({ error: 'not_found' }, 404);
   }
   /* Поля записи из запроса: проверяет только присланные. role решает, какие территории можно выбрать. */
   async baseFields(b, role) {
@@ -7351,6 +7440,9 @@ export class Hub {
       if (reg) await this.st.put('reg:' + uid, reg); else await this.st.delete('reg:' + uid);
       return json({ region: reg });
     }
+
+    // работа агента: визиты «Был» (агент и владелец)
+    if (path.startsWith('/api/hub/agent/')) return await this.agentApi(request, path, method, uid);
 
     // база магазинов: смотрят владелец, агенты и дистрибьюторы; правят владелец и агенты
     if (path === '/api/hub/base' || path.startsWith('/api/hub/base/')) {
