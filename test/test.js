@@ -16055,7 +16055,7 @@ await t('Кольцо из дуг («Продажи и заказы»): прос
   assert.ok(uz.includes('<h3>Sotuvlar va buyurtmalar</h3>') && uz.includes('<b>1,2 mln</b><small>soʻm</small>') && /<span>Sotuvlar <small>83%<\/small><small class="cssub">подпись<\/small><\/span><b>1 000 000 soʻm<\/b>/.test(uz), 'узбекские подписи');
   assert.ok(crHtml.includes('Кольцо «Продажи и заказы» показывает, сколько вы продали за период и на какую сумму записаны заказы во вкладке «Заказы»') && crHtml.includes('«Sotuvlar va buyurtmalar» halqasi davr ichida nima sotganingizni va «Buyurtmalar» sahifasida yozilgan buyurtmalar qancha summaga ekanini koʻrsatadi') && crHtml.includes('У продавца полный разбор (оборот по дням, откуда продажи, по доставщикам) в «Деньги → Отчёты → Доставка»') && crHtml.includes('Sotuvchida toʻliq tahlil (kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha)') && !crHtml.includes('как заплатили') && !crHtml.includes('(qanday toʻlangan,'), '«О нас»: кольцо и разбор у продавца описаны на двух языках, «как заплатили» в разборе не упоминается');
   // вёрстка: кольцо не больше карточки, цифра в центре не переносится, процент в списке переносится на следующую строку вместе с пробелом
-  assert.ok(/\.csdn\{position:relative;width:176px;height:176px\}/.test(crHtml) && /\.csdn svg\{[^}]*transform:rotate\(-90deg\)/.test(crHtml) && /\.csdn b\{font:700 17px\/1\.1 var\(--f-display\);display:block;white-space:nowrap\}/.test(crHtml) && /\.csdn>div\{position:absolute;inset:0;display:grid;place-content:center/.test(crHtml) && /\.csl span small\{display:inline;/.test(crHtml), 'вёрстка кольца и процента');
+  assert.ok(/\.csdn\{position:relative;width:176px;height:176px\}/.test(crHtml) && /\.csdn svg\{[^}]*transform:rotate\(-90deg\)/.test(crHtml) && /\.csdn b\{font:700 17px\/1\.1 var\(--f-body\);display:block;white-space:nowrap\}/.test(crHtml) && /\.csdn>div\{position:absolute;inset:0;display:grid;place-content:center/.test(crHtml) && /\.csl span small\{display:inline;/.test(crHtml), 'вёрстка кольца и процента');
 });
 
 await t('доставка: вкладки в один ряд — Продажа, Заказы (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
@@ -16236,7 +16236,7 @@ await t('доставка «Деньги»: «Сейчас» (на руках, �
   // события и загрузка
   assert.ok(/function crMt\(v\)\{[^}]*if\(v==='debts'\)loadCrDebts\(\);else if\(v==='turn'\)loadCrStats\(\);else loadCrCash\(\)/.test(crHtml.replace(/\n\s*/g, '')), 'кнопки подгружают своё');
   // вёрстка «Сейчас»: две ячейки в сетке, число не переносится и сжимается по ширине экрана, красное число для просрочки
-  assert.ok(/\.crnow\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(crHtml) && /\.crn b\{[^}]*font:800 clamp\(17px,6vw,22px\)[^}]*white-space:nowrap/.test(crHtml) && /\.crn b\.bad\{color:var\(--bad\)\}/.test(crHtml), 'сетка из двух ячеек, число не переносится');
+  assert.ok(/\.crnow\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(crHtml) && /\.crn b\{[^}]*font:700 clamp\(17px,6vw,22px\)[^}]*white-space:nowrap/.test(crHtml) && /\.crn b\.bad\{color:var\(--bad\)\}/.test(crHtml), 'сетка из двух ячеек, число не переносится');
   assert.ok(/\.crn\+\.crn\{border-left:1px solid var\(--line\);padding-left:12px\}/.test(crHtml) && /\.crsec\{[^}]*text-transform:uppercase/.test(crHtml), 'разделитель между ячейками, подпись раздела');
   assert.ok(!/\.crtop/.test(crHtml), 'стилей прежней верхней карточки нет');
 });
@@ -17168,6 +17168,18 @@ await t('кнопки групп продавца: рисует та же пол
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser, rdDev] = rd.split('## Для разработчика');
   assert.ok(rdDev.includes('Кнопки групп: `barHTML()` рисует их рядом `.crrows` (тот же стиль, что у вкладок доставщика: сетка в один столбец, кнопка 40 px, слева значок `micon(ic)`, слово в `<span>`, число `badgeHTML` справа через `.crrows .badge{margin-left:auto}`) внутри `#tbar`, между плитками компаний и рядом подразделов.') && rdDev.includes('id `sbar` принадлежит строке фильтров «Остатков»'), 'README (разработчик): .crrows и id sbar');
   assert.ok(!rdUser.includes('нижняя панель разделов') && !rdUser.includes('Пока вы печатаете') && !rdUser.includes('кнопки панели'), 'README для пользователя: про нижнюю панель и клавиатуру больше нет');
+});
+
+await t('шрифты: Unbounded только в заголовках экранов и окон, остальное Onest; загружены все используемые начертания, 800 нет', async () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const css = html.slice(0, html.indexOf('</style>'));
+  assert.ok(html.includes('family=Onest:wght@400;500;600;700&family=Unbounded:wght@700&display=swap'), 'грузятся Onest 400–700 и Unbounded 700');
+  const disp = css.split('\n').filter(l => l.includes('var(--f-display)') && !l.trim().startsWith('--f-display:')).map(l => l.trim().split('{')[0]);
+  assert.deepStrictEqual(disp, ['.brand', '.page h1', '.shop h1', '.csh2', '.ctitle', '.lgb', '.fs-head h2', '.abtitle', '.cobn', '.pophd h2'], 'Unbounded только у названия и заголовков: ' + disp.join(', '));
+  assert.ok(!/font-weight:800|font:800 /.test(html), 'начертания 800 нет (оно не загружено)');
+  assert.ok(/\.oid\{[^}]*font:700 12px var\(--f-body\)/.test(css) && /\.tot b\{[^}]*font:700 15px var\(--f-body\)/.test(css) && /\.pprice\{[^}]*font:700 15px var\(--f-body\)/.test(css) && /\.card h3\{[^}]*font:700 13px var\(--f-body\)/.test(css), 'номер заказа, сумма, цена и заголовок карточки основным шрифтом');
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser, rdDev] = rd.split('## Для разработчика');
+  assert.ok(rdUser.includes('Широкий заголовочный шрифт Unbounded стоит только в названии в шапке и в заголовках экранов и окон') && rdDev.includes('**Шрифты (устройство).** Из Google Fonts грузятся Onest 400, 500, 600 и 700 и Unbounded только 700.'), 'README: для пользователя и для разработчика');
 });
 
 /* ---------- итог ---------- */
