@@ -4493,6 +4493,42 @@ await t('база: агент входит по коду, правит и про
   assert.equal((await baseGet('', iG())).role, 'agent');
 });
 
+await t('«Смотреть как»: база покупателей отвечает владельцу как выбранной роли (только сужает, запись не трогает)', async () => {
+  await shopWorld();
+  const d2 = await addShop('Бета Трейд');
+  await send(adminMsg(SELLER, d2.code, 71));   // владелец площадки ещё и продавец своей компании
+  const t1 = await jsonOf(await adm('POST', '/terr', { names: ['Навои', 'Кармана'] }));
+  const nav = t1.terr[0].id, kar = t1.terr[1].id;
+  const made = await jsonOf(await adm('POST', '/agents', { name: 'Азиз', terr: [nav] }));
+  const a = (await jsonOf(await baseSend('POST', '', { name: 'Навоийский', phone: '+998 93 111 22 33', terr: nav }))).item;
+  const b = (await jsonOf(await baseSend('POST', '', { name: 'Карманский', phone: '+998 97 555 66 77', terr: kar }))).item;
+  assert.equal((await baseSend('PUT', '/' + b.id, { st: 'refuse' })).status, 200);
+  // обычный вид: владелец
+  let d = await baseGet('');
+  assert.equal(d.role, 'owner');
+  assert.ok(Array.isArray(d.agents) && d.items.length === 2, 'владелец видит всех и список агентов');
+  // «Смотреть как продавец»: как дистрибьютору — без отказавшихся, без полей владельца и списка агентов
+  d = await baseGet('?as=dist&sh=' + d2.shop.id);
+  assert.equal(d.role, 'dist');
+  assert.ok(!d.items.some(x => x.id === b.id) && d.agents === undefined && d.unchk === undefined, 'продавец не видит отказавшихся, агентов и проверку');
+  // «Смотреть как агент продавца»: свой агент этой компании, все районы
+  d = await baseGet('?as=sagent&sh=' + d2.shop.id);
+  assert.equal(d.role, 'agent');
+  assert.ok(d.items.length === 2 && d.agents === undefined && d.mine.includes(nav) && d.mine.includes(kar), 'агент компании: свои районы, без списка агентов');
+  // «Смотреть как агент Sarbon»: владелец не агент — роль не меняется; станет агентом — видит только свою территорию
+  assert.equal((await baseGet('?as=agent')).role, 'owner', 'владелец не агент: режим ничего не сужает');
+  await send(agentMsg(SELLER, made.code, 72));
+  d = await baseGet('?as=agent');
+  assert.equal(d.role, 'agent');
+  assert.ok(d.items.some(x => x.id === a.id) && !d.items.some(x => x.id === b.id), 'агент площадки видит только свою территорию');
+  // чужой параметр не расширяет: агент и продавец остаются собой
+  await send(agentMsg(AGT, (await jsonOf(await adm('POST', '/agents', { name: 'Ботир', terr: [kar] }))).code, 73));
+  assert.equal((await baseGet('?as=dist', iG())).role, 'agent', 'агенту «как продавец» не даётся');
+  assert.equal((await baseGet('?as=agent', iD())).role, 'dist', 'продавцу «как агент» не даётся');
+  // запись в режиме просмотра по-прежнему от владельца
+  assert.equal((await baseSend('PUT', '/' + b.id, { note: 'x' })).status, 200);
+});
+
 await t('агенты: владелец удаляет агента: доступ закрыт, покупатели остаются в базе без агента, код больше не работает', async () => {
   const { sid } = await shopWorld();
   const t1 = await jsonOf(await adm('POST', '/terr', { names: ['Навои'] }));
@@ -8346,7 +8382,7 @@ await t('«Смотреть как»: роли в списке, только в�
     const ao = html.slice(html.indexOf('const aoShops=()=>{'), html.indexOf('const aoBuyer='));
     assert.ok(/if\(viewAs\(\)==='sagent'\)\{const t=sagViewShop\(\);return t\?all\.filter\(x=>x\.id===t\.id\):\[\]\}/.test(ao), 'заказ агента продавца — только у этой компании');
     assert.ok(/as==='sagent'&&sagViewShop\(\)\?' «'\+sagViewShop\(\)\.name\+'»'/.test(html), 'полоска «Смотрю как» называет компанию');
-    assert.ok(/v==='agent'\|\|v==='sagent'\)\{\s*const ag=!!S\.base\.ag;S\.base\.ag='';[^\n]*\s*if\(S\.view!=='base'\)go\('base'\)/.test(html) && /\[as==='sagent'\?'agent':as,'shop'\]/.test(html), 'переход в «Покупатели» и подсказки агента');
+    assert.ok(/v==='agent'\|\|v==='sagent'\)\{\s*if\(S\.view!=='base'\)go\('base'\)/.test(html) && /if\(v!==was\)\{S\.base\.ag='';S\.base\.f='';if\(S\.base\.loaded\)loadBase\(true\);if\(S\.rt\.loaded\)loadRoute\(true\)\}/.test(html) && /\[as==='sagent'\?'agent':as,'shop'\]/.test(html), 'переход в «Покупатели» и подсказки агента');
   }
   // режим на роль, которой нет (или которую отобрали), не действует
   const S2 = hub({ owner: true, sells: [], delivers: [], agent: null }); S2.as = 'courier';
@@ -8358,9 +8394,9 @@ await t('«Смотреть как»: роли в списке, только в�
   const mg = fn('menuGroups');
   assert.ok(/const g=\[\],as=viewAs\(\)/.test(mg), 'меню учитывает режим');
   assert.ok(/g\.push\(\['',top\]\)/.test(mg) && !/if\(!as\|\|as==='shop'\)g\.push\(\['',top\]\)/.test(mg), 'каталог и заказы покупателя есть в любом режиме: у настоящего человека с любой ролью они тоже есть');
-  assert.ok(/\(!as\|\|as==='seller'\)&&\(open\|\|mine\.length\)/.test(mg) && /S\.courier&&S\.did&&\(!as\|\|as==='courier'\)/.test(mg), 'продавец и доставка только в своих режимах');
+  assert.ok(/\(!as\|\|as==='seller'\)&&\(open\|\|mine\.length\)/.test(mg) && /if\(uiCourier\(\)&&S\.did\)work\.push/.test(mg) && /open=!!\(uiSeller\(\)&&S\.did\)/.test(mg), 'продавец и доставка только в своих режимах');
   assert.ok(/canBase\(\)&&\(!as\|\|as==='seller'\|\|asAgView\(\)\)/.test(mg), 'Покупатели (база): продавцу и агенту');
-  assert.ok(/commOn\(\)&&!commOwn\(\)/.test(html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'))) && /isOwner\(\)&&!as/.test(mg), 'комиссия: вкладка у компании продавца (и у владельца в режиме продавца), строки площадки только в обычном режиме');
+  assert.ok(/commOn\(\)&&!commOwn\(\)/.test(html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'))) && /if\(uiOwner\(\)\)\{/.test(mg) && /^const uiOwner=\(\)=>isOwner\(\)&&!viewAs\(\);$/m.test(html), 'комиссия: вкладка у компании продавца (и у владельца в режиме продавца), строки площадки только в обычном режиме');
   assert.ok(/const commOwn=\(\)=>isOwner\(\)&&viewAs\(\)!=='seller'/.test(html), 'владелец в режиме продавца смотрит комиссию как продавец');
   const cmSrc = html.slice(html.indexOf('const commOwn='), html.indexOf('const CM_ST='));
   assert.ok(/const commOn=\(\)=>commOwn\(\)\|\|/.test(cmSrc) && /const commBadge=\(\)=>commOwn\(\)\?/.test(cmSrc), 'пункт и значок комиссии идут по commOwn');
@@ -8915,6 +8951,10 @@ await t('«Покупатель» вместо «магазин» и «клие�
   assert.ok(/baseTypeName = k => \(\{ shop: L\('Магазин', 'Doʻkon'\)/.test(fs.readFileSync(path.join(root, 'src/worker-src.js'), 'utf8')), 'тип точки «Магазин» остался');
 });
 
+/* настоящие uiOwner, uiSeller, uiCourier, uiAgent из app.html: что показывать на экране (без «Смотреть как» и в каждой его роли) */
+const UI_NAMES = ['uiOwner', 'uiSeller', 'uiCourier', 'uiAgent'];
+const uiLab = (html, S, viewAs, asAgView, isOwner, isAgent) => new Function('S', 'viewAs', 'asAgView', 'isOwner', 'isAgent',
+  UI_NAMES.map(n => html.match(new RegExp('^const ' + n + '=.*$', 'm'))[0]).join('\n') + '\nreturn {' + UI_NAMES.join(',') + '};')(S, viewAs, asAgView, isOwner, isAgent);
 /* ---------- плоское меню: песочница, в которой работает настоящий код меню из app.html ---------- */
 const menuLab = (html, st = {}, o = {}) => {
   const S = Object.assign({ view: 'shops', auth: true, did: '', admin: false, courier: null, cr: { tab: 'today' }, mdebt: { ok: false, total: 0, ask: 0 }, hub: { me: { sells: [], delivers: [], owner: false } }, own: { sec: 'dist', dn: 0, fbn: 0, apn: 0 }, sellerTab: 'orders', as: '', vam: false }, st);
@@ -8928,6 +8968,7 @@ const menuLab = (html, st = {}, o = {}) => {
     isOwner: () => !!(S.hub.me && S.hub.me.owner), isAgent: () => !!(S.hub.me && S.hub.me.agent), modN: () => o.mod || 0, commBadge: () => o.cb || 0, commOwn: () => !!(S.hub.me && S.hub.me.owner) && S.as !== 'seller',
     go: v => calls.push(['go', v]), ownOpen: s => calls.push(['own', s]), enterSeller: (d, t) => calls.push(['seller', d, t]),
   };
+  Object.assign(env, uiLab(html, S, env.viewAs, env.asAgView, env.isOwner, env.isAgent));   // настоящие решения «что показывать» (uiOwner, uiSeller, uiCourier, uiAgent)
   env.becomeOn = new Function('S', 'viewAs', 'isOwner', 'asAgView', html.match(/^const becomeOn=.*$/m)[0] + '\nreturn becomeOn;')(S, env.viewAs, env.isOwner, env.asAgView);   // настоящая проверка «показывать ли «Стать продавцом»»
   env.logoBox = new Function('esc', html.match(/^const logoUrl=.*$/m)[0] + '\n' + html.match(/^const logoBox=.*$/m)[0] + '\nreturn logoBox;')(env.esc);
   env.coLogo = new Function(html.match(/^const coLogo=.*$/m)[0] + '\nreturn coLogo;')();   // настоящий выбор фото для ленты компаний
@@ -11962,6 +12003,35 @@ await t('заказы продавца: фильтр по умолчанию «�
   assert.ok(/\['all',L\('Все','Hammasi'\)\]/.test(html), 'пункт «Все» в списке');
 });
 
+await t('«Смотреть как»: одно правило «что показывать» (uiOwner, uiSeller, uiCourier, uiAgent) для всех экранов', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const me = ownerMe({ sells: [{ id: 'a', name: 'Альфа' }], delivers: [{ id: 'a', name: 'Альфа' }], agent: { id: 'x' } });
+  const ui = (as, did, o = {}) => { const S = { as, did: did || 'a', admin: true, courier: { id: 'a' }, hub: { me: Object.assign({}, me, o) } }; return uiLab(html, S, () => S.as, () => S.as === 'agent' || S.as === 'sagent', () => !!S.hub.me.owner, () => !!S.hub.me.agent); };
+  const row = (as, did, o) => { const u = ui(as, did, o); return [u.uiOwner(), u.uiSeller(), u.uiCourier(), u.uiAgent()].map(Number).join(''); };
+  assert.equal(row(''), '1111', 'без режима: всё, что можно владельцу');
+  assert.equal(row('shop'), '0000', 'покупатель: ни владельца, ни продавца, ни доставки, ни агента');
+  assert.equal(row('seller'), '0100', 'продавец: только своя компания');
+  assert.equal(row('seller', 'z'), '0000', 'продавец в чужой компании не управляет ею (владелец бы мог)');
+  assert.equal(row('courier'), '0010', 'доставщик: только доставка');
+  assert.equal(row('courier', 'z'), '0000', 'доставщик там, где не возит, — просто покупатель');
+  assert.equal(row('agent'), '0001', 'агент Sarbon: только работа агента');
+  assert.equal(row('sagent'), '0001', 'агент продавца: только работа агента');
+  assert.equal(row('', 'a', { owner: false }), '0111', 'не владелец без режима: свои роли');
+  // экраны берут решение отсюда, а не из isOwner, S.admin и S.courier
+  const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
+  assert.ok(/if\(uiOwner\(\)\)\{/.test(fn('menuGroups')) && /open=!!\(uiSeller\(\)&&S\.did\)/.test(fn('menuGroups')) && /if\(uiCourier\(\)&&S\.did\)/.test(fn('menuGroups')) && /if\(uiAgent\(\)\)work\.push\(mk\('route'/.test(fn('menuGroups')), 'меню');
+  assert.ok(/^const canList=.*uiOwner\(\)/m.test(html) && /^const svCanErase=\(\)=>uiOwner\(\)&&S\.admin;/m.test(html) && /^const aoCan=\(\)=>!!\(S\.auth&&\(viewAs\(\)\?asAgView\(\):/m.test(html), 'список продавцов, «В корзину», «Заказ» и «Долг» в карточке');
+  assert.ok(/uiSeller\(\)&&S\.did\)h\+='<div class="crsw">'/.test(html) && /uiSeller\(\)&&S\.did\)h\+='<div class="xtools">'\+xbtn\('dlv'\)/.test(html), 'итоги доставки: «Все доставщики» и выгрузка только у продавца');
+  assert.ok(/!viewAs\(\)&&\(S\.hub\.me\.agent/.test(html.match(/^const onsCan=.*$/m)[0]), '«Смотреть как доставщик»: без продажи на месте, как у обычного доставщика');
+  assert.ok(/as=!!viewAs\(\)&&viewAs\(\)!=='seller'&&B\.seller/.test(fn('renderBecome')), '«Стать продавцом» в режиме просмотра: форма, как у покупателя');
+  // строка «Вы:» и «Ваши роли» — только выбранная роль
+  assert.ok(/if\(as\)\{const c=asCos\(as\);return as==='shop'\?L\('Покупатель','Xaridor'\)/.test(fn('roleLine')) && /if\(as\)return as==='shop'\?\[\]:\[\{k:as,n:asName\(as\),d:asCos\(as\)\}\]/.test(fn('myRoles')), '«Вы:» и роли в профиле');
+  // база и маршрут: сервер отвечает как роли, при смене роли грузим заново
+  assert.ok(/^const baseAsQ=\(\)=>\{const v=viewAs\(\);return v==='seller'\?'&as=dist':v==='agent'\?'&as=agent':v==='sagent'\?'&as=sagent':''\};$/m.test(html));
+  assert.equal((html.match(/baseAsQ\(\)\+'&off='/g) || []).length, 2, 'база и маршрут передают роль');
+  assert.ok(/^const baseOwn=\(\)=>S\.base\.role==='owner'&&!viewAs\(\);$/m.test(html), 'поля и кнопки владельца в базе — только без режима');
+});
+
 await t('«Смотреть как»: меню в каждой роли совпадает с меню настоящего человека с этой ролью (строки покупателя тоже, «Стать продавцом» по роли)', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const sells = [{ id: 'a', name: 'Альфа' }];
@@ -13647,7 +13717,7 @@ await t('новая точка на экране: ориентир и фото �
   assert.ok(/lmHTML\(x\)/.test(fn('baseCardHTML')) && /lmHTML\(x\)/.test(fn('rtCardHTML')) && /ptChip\(x\)/.test(fn('rtCardHTML')), 'ориентир и фото в карточке и маршруте');
   assert.ok(/x\.nw&&baseOwn\(\)\?ib\(' ok','ptok'/.test(fn('baseCardHTML')), '«Принять точку» только у владельца');
   // «Смотреть как агент»: поля и кнопки владельца скрыты, как у настоящего агента
-  assert.ok(/const baseOwn=\(\)=>S\.base\.role==='owner'&&!asAgView\(\)/.test(html), 'владелец в виде агента — не владелец на экране');
+  assert.ok(/const baseOwn=\(\)=>S\.base\.role==='owner'&&!viewAs\(\)/.test(html), 'владелец в любой роли «Смотреть как» — не владелец на экране');
   assert.ok(/\+\(baseOwn\(\)\?'<div><label class="lab" for="bf-agent">/.test(html) && /if\(baseOwn\(\)\)body\.agent=f\.agent\|\|''/.test(html), 'поле «Агент Sarbon» в форме и его сохранение — только владельцу');
   assert.ok(!/b\.role==='owner'/.test(fn('baseCardHTML') + fn('baseFormHTML') + fn('paintBase') + fn('baseSave')), 'нигде на экране покупателей нет прямой проверки владельца');
   assert.ok(/if\(w&&x\.nw\)o\.push\('nw'\)/.test(html) && /\['nw','Ждут проверки','Tekshiruv kutmoqda'\]/.test(html), 'знак и фильтр');
@@ -13669,7 +13739,7 @@ await t('долг у агента на экране: кнопка «Долг» �
 await t('план и итоги на экране: строка в меню агента, поля плана у владельца и у продавца, обработчики по одному', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
-  assert.ok(/isAgent\(\)&&!isOwner\(\)&&\(!as\|\|as==='agent'\)\)\|\|\(isOwner\(\)&&asAgView\(\)\)\)work\.push\(mk\('agplan',L\('План и итоги','Reja va natijalar'\),'chart'\)\)/.test(html) && /else if\(S\.view==='agplan'\)renderAgPlan\(\)/.test(fn('render')), 'экран «План и итоги» в меню агента');
+  assert.ok(/if\(uiAgent\(\)&&!uiOwner\(\)\)work\.push\(mk\('agplan',L\('План и итоги','Reja va natijalar'\),'chart'\)\)/.test(html) && /else if\(S\.view==='agplan'\)renderAgPlan\(\)/.test(fn('render')), 'экран «План и итоги» в меню агента');
   assert.ok(/'\/api\/hub\/agent\/stats'/.test(fn('loadAgPlan')), 'агент берёт итоги у площадки');
   assert.ok(/agOwnPlanHTML\(a,dis\)/.test(html) && /'\/api\/hub\/admin\/agents\/'\+encodeURIComponent\(id\)\+'\/stats'/.test(fn('agOwnStats')), 'владелец: план и итоги на карточке агента');
   assert.ok(/sgBlkHTML\(c,'plan'/.test(fn('sgCardHTML')) && /'\/api\/admin\/agents\/'\+id\+'\/stats'/.test(fn('sgStats')), 'продавец: блок «План и итоги» у своего агента');
@@ -13947,7 +14017,7 @@ await t('продажа на месте: экран в приложении по
   const sub = fn('onsSubmit');
   assert.ok(/\/api\/courier\/sale/.test(sub) && /expectTotal/.test(sub) && /bid/.test(sub) && /cart/.test(sub), 'продажа уходит на /api/courier/sale с суммой для сверки');
   // кнопка видна только агенту или владельцу, который ещё и доставщик
-  assert.ok(/const onsCan=\(\)=>!!\(S\.courier&&S\.did&&S\.auth&&S\.hub\.me&&\(S\.hub\.me\.agent\|\|S\.hub\.me\.owner\|\|sagList\(\)\.some\(x=>x\.id===S\.did\)\)\)/.test(html), 'карточка только для доставщика-агента (агента площадки или своего агента этой компании) или владельца');
+  assert.ok(/const onsCan=\(\)=>!!\(S\.courier&&S\.did&&S\.auth&&S\.hub\.me&&!viewAs\(\)&&\(S\.hub\.me\.agent\|\|S\.hub\.me\.owner\|\|sagList\(\)\.some\(x=>x\.id===S\.did\)\)\)/.test(html), 'карточка только для доставщика-агента (агента площадки или своего агента этой компании) или владельца');
   assert.ok(/let h=onsCan\(\)\?'<button type="button" class="btn crbig" data-act="onsopen">/.test(html), 'кнопка стоит наверху вкладки «Сегодня», а не большой карточкой');
   assert.ok(!/ons-card|ons-new/.test(html), 'прежней большой карточки с пометкой «Новое» нет');
   // отправка покупателю: окно «Поделиться» в Telegram через уже существующую ссылку contact, личная ссылка агента, текст на двух языках
@@ -14878,10 +14948,10 @@ await t('корзина: записи кассы доставщика — тол
 
 await t('корзина: экран — вкладка только у владельца, список, подробности продажи и кассы, удаление и очистка с вопросом, предел, оба языка', async () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
-  assert.ok(html.includes("isOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[]"), 'вкладка «Корзина» только у владельца');
+  assert.ok(html.includes("uiOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[]"), 'вкладка «Корзина» только у владельца');
   assert.ok(/sellerTab==='trash'\)b\.innerHTML=trashHTML\(\)/.test(html) && /if\(tab==='trash'\)\{S\.tr\.open='';loadTrash\(\)\}/.test(html));
   for (const a of ['tropen', 'trdel', 'trall', 'dvtrash']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'обработчик ' + a);
-  assert.ok(/d\.det&&d\.det\.rows\.length&&isOwner\(\)\)fHist\+=dvRow\([^;]*trashBtn\('dvtrash'/.test(html), 'иконка-корзина в истории доставщика только владельцу и только если есть записи');
+  assert.ok(/d\.det&&d\.det\.rows\.length&&uiOwner\(\)\)fHist\+=dvRow\([^;]*trashBtn\('dvtrash'/.test(html), 'иконка-корзина в истории доставщика только владельцу и только если есть записи');
   assert.equal((html.match(/tr:newTr\(\)/g) || []).length, 2, 'состояние корзины создаётся и сбрасывается вместе с компанией');
   const i0 = html.indexOf('function newTr('), i1 = html.indexOf('/* ---------- сборочный лист и выгрузки', i0);
   assert.ok(i0 > 0 && i1 > i0);
@@ -14963,7 +15033,7 @@ await t('отмена продажи: экран в приложении под�
     const doc = { getElementById: () => el, createElement: () => el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } };
     const L = (ru, uz) => (lang === 'uz' ? uz : ru);
     const f = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller',
-      TRASH_ICO + TRASH_FN + src + '; return { svBtn, svOpen, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, () => {}, async () => ({ ok: false, data: {} }), () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+      'const uiOwner=()=>isOwner()&&!S.as;' + TRASH_ICO + TRASH_FN + src + '; return { svBtn, svOpen, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, () => {}, async () => ({ ok: false, data: {} }), () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
     return Object.assign(f, { S, el });
   };
   const fsDone = { id: 'Z-1', fs: 1, status: 'done', mine: true, total: 650000, org: 'Рынок' };
@@ -15009,7 +15079,7 @@ await t('отмена продажи: экран в приложении под�
   const run = async (via, mode, why, replies, warn) => {
     const g = mk('ru', true, true); g.S.allOrders = [{ id: 'Z-1' }]; g.S.view = 'x'; g.S.sv = { id: 'Z-1', via, name: '', total: 1, mode, only: false, why, warn: warn || null, busy: false, err: '' };
     const g2 = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller',
-      src + '; return { svGo };')(g.S, (ru) => ru, v => String(v), n => n, () => true, { getElementById: () => g.el, createElement: () => g.el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } }, () => {}, () => {},
+      'const uiOwner=()=>isOwner()&&!S.as;' + src + '; return { svGo };')(g.S, (ru) => ru, v => String(v), n => n, () => true, { getElementById: () => g.el, createElement: () => g.el, body: { appendChild() {} }, documentElement: { classList: { add() {}, remove() {}, toggle() {} } } }, () => {}, () => {},
       async (m, u, b) => { calls.push([m, u, JSON.parse(JSON.stringify(b))]); return replies.shift(); }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
     await g2.svGo(); return g.S.sv;
   };
@@ -15993,7 +16063,7 @@ function crEnv(lang, over) {
   const rec = { cards: [], calls: [] };
   const mkRec = n => (...a) => { rec.calls.push([n, ...a]); };
   const f = new Function('S', 'orderCard', 'loadingHTML', 'debtsHTML', 'crCashHTML', 'onsCan', 'xbtn', 'newOns', 'go', 'paintCrTabs', 'paintCourier', 'loadCrDebts', 'loadCrCash', 'loadCfg', 'loadCrCalls', 'loadCrStats', 'clearTimeout', 'window', 'navTg', 'renderNav',
-    crShared + ';setLang(' + JSON.stringify(lang) + ');' + CR_NAMES.map(crTop).join('\n') + '\nreturn {crTabs,crTodayHTML,crMoneyHTML,crTopHTML,crStatsHTML,crTurnHTML,csRingHTML,csRowHTML,crDoneRow,courierOpen,crcStats,crCallsApply};')(
+    crShared + ';setLang(' + JSON.stringify(lang) + ');const uiSeller=()=>!!S.admin&&!S.as;' + CR_NAMES.map(crTop).join('\n') + '\nreturn {crTabs,crTodayHTML,crMoneyHTML,crTopHTML,crStatsHTML,crTurnHTML,csRingHTML,csRowHTML,crDoneRow,courierOpen,crcStats,crCallsApply};')(
     S0, o => { rec.cards.push(o.id); return '<div class="oc" data-id="' + o.id + '"></div>'; }, () => '<div class="empty">load</div>', () => '<div id="debts"></div>', () => '<div id="cashhist"></div>', () => S0.view === 'courier' && S0.hub.me.agent === true, k => '<button data-act="xport" data-v="' + k + '"></button>',
     () => ({ open: false }), mkRec('go'), mkRec('paintCrTabs'), mkRec('paintCourier'), mkRec('loadCrDebts'), mkRec('loadCrCash'), mkRec('loadCfg'), mkRec('loadCrCalls'), mkRec('loadCrStats'), () => {}, { scrollTo: () => {} }, () => !!S0.navTg, mkRec('renderNav'));
   return Object.assign(f, { S: S0, rec });
@@ -16501,7 +16571,7 @@ await t('«Итоги доставки» у продавца: период, ци
   assert.ok(u.includes('Topshirilgan: 3 ta buyurtma') && u.includes('Xaridorlarga chegirmalar: ') && u.includes('oʻrtacha') && !u.includes('Qanday toʻlandi') && u.includes('Sotuvlar qayerdan') && u.includes('Buyurtmalar · 4') && u.includes('Yana koʻrsatish') && u.includes('Bekor qilingan') && u.includes('Kunlar boʻyicha aylanma') && u.includes('Hali aylanmada emas') && u.includes('7 kun') && u.includes('Yil'));
   // события и запросы
   assert.ok(/a==='csdays'\)\{const n=Number\(t\.dataset\.v\);if\(CS_DAYS\.includes\(n\)&&S\.cs\.days!==n\)\{S\.cs\.days=n;csReset\(\);loadCrStats\(\)\}\}/.test(crHtml), 'период только из списка');
-  assert.ok(/a==='cssc'\)\{if\(S\.admin&&S\.cs\.scope!==t\.dataset\.v\)/.test(crHtml), 'переключатель только у владельца');
+  assert.ok(/a==='cssc'\)\{if\(uiSeller\(\)&&S\.cs\.scope!==t\.dataset\.v\)/.test(crHtml), 'переключатель только у владельца');
   assert.ok(/api\('GET',\(all\?'\/api\/admin\/dlv-stats':'\/api\/courier\/stats'\)\+'\?days='\+s\.days\+'&lim='\+s\.lim\)/.test(crHtml) && /if\(seq!==s\.seq\)return;/.test(crHtml), 'нужный адрес, а ответ на устаревший запрос отбрасывается');
   assert.ok(/a==='csmore'\)\{S\.cs\.lim=Math\.min\(300,S\.cs\.lim\+20\);loadCrStats\(\)\}/.test(crHtml));
   assert.ok(/\['dstat',L\('Итоги доставки','Yetkazish natijalari'\)\]/.test(crHtml) && /\{days:S\.cs\.days,scope:csScope\(\)\}/.test(crHtml), 'вкладка продавца и параметры выгрузки');
@@ -16516,7 +16586,7 @@ await t('«Доставщики»: сверху предупреждения, п
   const money = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' сум';
   const mk = (uz, over = {}, owner = true) => {
     const S0 = { dv: Object.assign({ ok: true, list: [], name: '', phone: '', busy: false, open: null, mode: '', det: null, amount: '', blk: {}, add: false }, over) };
-    const env = { S: S0, L: (ru, u) => (uz ? u : ru), esc, money: n => money(n).replace('сум', uz ? 'soʻm' : 'сум'), jrDate: x => 'D' + x, loadingHTML: () => '<div class="loading"></div>', crRowHTML: r => '<crrow ' + r.n + '>', nvRowHTML: x => '<nv>', isOwner: () => owner, ICO: { del: '<svg/>' }, hintD: (a, b) => '<div class="hint">' + (uz ? b : a) + '</div>' };
+    const env = { S: S0, L: (ru, u) => (uz ? u : ru), esc, money: n => money(n).replace('сум', uz ? 'soʻm' : 'сум'), jrDate: x => 'D' + x, loadingHTML: () => '<div class="loading"></div>', crRowHTML: r => '<crrow ' + r.n + '>', nvRowHTML: x => '<nv>', isOwner: () => owner, uiOwner: () => owner, ICO: { del: '<svg/>' }, hintD: (a, b) => '<div class="hint">' + (uz ? b : a) + '</div>' };
     const f = new Function(...Object.keys(env), cst('dlName') + fn('dvState') + fn('dvAddHTML') + fn('couriersHTML').split('\n/* Один сворачиваемый')[0] + fn('dvBlkHTML') + card + '\nreturn { couriersHTML, dvCardHTML, dvAddHTML };')(...Object.values(env));
     return Object.assign(f, { S: S0 });
   };
@@ -16903,7 +16973,7 @@ await t('«В корзину» у обычного заказа на экран�
     const calls = [];
     const api = async (m, u, b) => { calls.push([m, u, b]); return { ok: true, data: { ok: true, erased: true } }; };
     const f = new Function('S', 'L', 'esc', 'money', 'isOwner', 'document', 'setScrollLock', 'toast', 'api', 'loadCourier', 'loadAdmin', 'loadStock', 'loadDebts', 'applyOrder', 'renderNav', 'paintSeller', 'noWhen', 'NEXT_LIVE',
-      TRASH_ICO + TRASH_FN + src + '; return { svBtn, svOpen, svPlainOk, svPlainNote, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, m => calls.push(['toast', m]), api, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, o => !o.pickupAt, ['new', 'accepted', 'ready']);
+      'const uiOwner=()=>isOwner()&&!S.as;' + TRASH_ICO + TRASH_FN + src + '; return { svBtn, svOpen, svPlainOk, svPlainNote, svWarnHTML, paintSv, svGo, SV_ERR };')(S, L, v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), n => n + ' сум', () => !!S.hub.me.owner, doc, () => {}, m => calls.push(['toast', m]), api, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, o => !o.pickupAt, ['new', 'accepted', 'ready']);
     return Object.assign(f, { S, el, calls });
   };
   const od = (over) => ({ id: 'N-5', status: 'done', mode: 'delivery', pickupAt: '2026-12-13T10:00:00Z', total: 1394000, name: 'Шахло', ...over });
@@ -17368,7 +17438,7 @@ await t('выбранное везде залито зелёным, фильтр
 await t('меню ☰: «Профиль» и «Доставка» — при открытой компании', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const mg = html.slice(html.indexOf('function menuGroups(){'), html.indexOf('\n}\n', html.indexOf('function menuGroups(){')));
-  assert.ok(mg.includes("if(S.auth&&S.did)top.push(mk('profile'") && mg.includes("if(S.courier&&S.did&&(!as||as==='courier'))work.push({k:'courier'"), '«Профиль» и «Доставка» показываются при открытой компании');
+  assert.ok(mg.includes("if(S.auth&&S.did)top.push(mk('profile'") && mg.includes("if(uiCourier()&&S.did)work.push({k:'courier'"), '«Профиль» и «Доставка» показываются при открытой компании');
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser] = rd.split('## Для разработчика');
   assert.ok(rdUser.includes('- В меню ☰ «Профиль» и «Доставка» видны, когда открыта компания'), 'README');
 });

@@ -6678,6 +6678,21 @@ export class Hub {
     if ((await this.sellsOf(uid)).length) return { r: 'dist' };
     return null;
   }
+  /* «Смотреть как» владельца: список базы отвечает так, как ответил бы человеку выбранной роли. Только сужает: владелец становится
+     дистрибьютором (as=dist, если он продавец), агентом площадки (as=agent, если он агент) или своим агентом своей компании
+     (as=sagent: все районы, заказы только у компании sh). Иначе роль не меняется. Права на запись этот параметр не трогает. */
+  async baseAs(role, uid, as, sh) {
+    if (!role || role.r !== 'owner' || !as) return role;
+    const sells = await this.sellsOf(uid);
+    if (as === 'dist') return sells.length ? { r: 'dist' } : role;
+    if (as === 'agent') { const ag = await this.agentOf(uid); return ag ? { r: 'agent', ag } : role; }
+    if (as === 'sagent') {
+      const did = validDid(sh) && sells.includes(sh) ? sh : sells[0];
+      if (!did) return role;
+      return { r: 'agent', ag: { id: 'u' + uid, name: '', terr: (await this.terrs()).map(t => t.id), dids: [did] } };
+    }
+    return role;
+  }
   /* У каких продавцов человек свой агент: sag:<аккаунт> = [номера компаний]; каждую компанию спрашиваем (продавец мог отключить или удалить агента).
      Ответ: [{d компания, cn её название, n имя агента, terr районы}]. Удалённые записи убираются, недоступная сейчас компания пропускается. */
   async sagOf(uid) {
@@ -7929,7 +7944,7 @@ export class Hub {
     if (path === '/api/hub/base' || path.startsWith('/api/hub/base/')) {
       const role = await this.baseRole(uid);
       if (!role) return json({ error: 'forbidden' }, 403);
-      if (path === '/api/hub/base' && method === 'GET') return await this.baseList(role, new URL(request.url), uid);
+      if (path === '/api/hub/base' && method === 'GET') { const u = new URL(request.url); return await this.baseList(await this.baseAs(role, uid, u.searchParams.get('as'), u.searchParams.get('sh')), u, uid); }
       const mm = path.match(/^\/api\/hub\/base\/(b[a-z0-9]{4,12})\/mine$/);
       if (mm && (method === 'GET' || method === 'PUT')) return await this.baseMine(role, uid, mm[1], method, request);
       const pm = path.match(/^\/api\/hub\/base\/(b[a-z0-9]{4,12})\/photo$/);
