@@ -4975,6 +4975,7 @@ export class Shop {
       return json({ error: 'close_failed', order: this.cview(await this.bs1(res.order || order), cour) }, 500);
     }
     if (res.changed) { await this.afterChange(res.order, 'admin'); if (res.ask) await this.askConfirm(res.ask.uid, res.ask.n); }
+    try { await hubCall(this.env, '/__/bought', { bid: buyer.id, did: this.did }); } catch (e) { console.error('sale bought failed', e && e.message || e); }
     const c = await this.crGet(cour.id);
     return json({ order: this.cview(await this.bs1(res.order), cour), cash: c ? Number(c.cash) || 0 : 0, buyer: { id: buyer.id, name: buyer.name, app: !!buyer.app } });
   }
@@ -6039,6 +6040,9 @@ function cleanHow(v) {
 }
 /* У магазина один основной телефон и до пяти дополнительных номеров (ph): так одна точка заказывает с нескольких номеров. */
 const MAX_PH = 5;
+/* «Спят»: покупатель заказывал раньше, но не делал заказов SLEEP_DAYS дней и больше. Дата последнего заказа хранится в записи по компаниям: lo = { did: ISO } */
+const SLEEP_DAYS = 14, LO_MAX = 40;
+const loOf = (b, dids) => { let m = ''; if (b.lo && typeof b.lo === 'object') for (const d in b.lo) if ((!dids || dids.includes(d)) && String(b.lo[d]) > m) m = String(b.lo[d]); return m; };
 const PEOPLE_GAP = 600000, PEOPLE_MAX = 1000;
 /* «Написать нам»: обращения пользователей к владельцу площадки (ошибка, новая функция, другое). Не больше FB_DAY в день с человека, FB_MAX хранится, текст до FB_LEN знаков. */
 const FB_KINDS = ['bug', 'idea', 'other'], FB_DAY = 5, FB_MAX = 300, FB_LEN = 1000, FB_MIN = 5;
@@ -6347,7 +6351,14 @@ export class Hub {
       // магазин оформил заказ: если его ещё нет в общей базе, он добавляется с данными из заказа
       let rk = [];
       try { rk = (await this.baseTouch(uid, b.prof, undefined, b.did)) || []; } catch (e) { console.error('base touch failed', e && e.message || e); }
+      try { const bid = await this.st.get('bu:' + uid); if (bid) await this.markLo(bid, b.did); } catch (e) { console.error('last order failed', e && e.message || e); }
       return json({ ok: true, rk });
+    }
+    if (path === '/__/bought') {
+      // продажа на месте: у покупателя из базы обновляется дата последнего заказа у этой компании
+      if (!validBid(b.bid) || !validDid(b.did)) return json({ ok: false });
+      await this.markLo(b.bid, b.did);
+      return json({ ok: true });
     }
     if (path === '/__/types') {
       // типы точек для выгрузки клиентов дистрибьютора: номер аккаунта -> тип (пусто, если не указан или магазина нет в базе)
@@ -6812,6 +6823,17 @@ export class Hub {
     return { k: 'o' + uid, n: cleanStr((p && p.nm) || 'Владелец', 40) };
   }
   async agentDay(k, day) { const a = await this.st.get('vz:' + k + ':' + day); return Array.isArray(a) ? a : []; }
+  /* дата последнего заказа покупателя у компании (для «Спят 14+ дней»); дата правки записи не меняется: это не правка данных */
+  async markLo(id, did) {
+    const rec = await this.st.get('b:' + id);
+    if (!rec || !validDid(did)) return;
+    const lo = rec.lo && typeof rec.lo === 'object' ? Object.assign({}, rec.lo) : {};
+    lo[did] = new Date().toISOString();
+    const ks = Object.keys(lo).sort((x, y) => String(lo[y]).localeCompare(String(lo[x])));
+    ks.slice(LO_MAX).forEach(k => { delete lo[k]; });
+    rec.lo = lo;
+    await this.st.put('b:' + id, rec);
+  }
   async agentOrdered(b) {
     const k = String(b.k || '');
     if (!/^(a[a-z0-9]{3,10}|[ou]\d{1,15})$/.test(k) || !validBid(b.bid) || !validDid(b.did) || typeof b.oid !== 'string') return { ok: false };
@@ -6823,6 +6845,7 @@ export class Hub {
     const vz = await this.agentDay(k, day), v = vz.find(x => x.b === b.bid);
     if (v && !v.o) { v.o = 1; upd['vz:' + k + ':' + day] = vz; }
     await this.st.put(upd);
+    await this.markLo(b.bid, b.did);
     return { ok: true };
   }
   /* «Был»: агент отмечает визит к покупателю; точка телефона нужна, расстояние до сохранённой точки покупателя пишется в визит. */
@@ -7062,6 +7085,12 @@ export class Hub {
     if (!next.agent && gone.agent && mine) { next.agent = gone.agent; fill.push('agent'); }
     if (!next.loc && gone.loc) { next.loc = gone.loc; fill.push('loc'); }
     if (!next.cloc && gone.cloc) next.cloc = gone.cloc;
+    if (gone.lo && typeof gone.lo === 'object') {
+      // даты последних заказов: у каждой компании берётся более поздняя
+      const lo = Object.assign({}, keep.lo && typeof keep.lo === 'object' ? keep.lo : {});
+      for (const d in gone.lo) if (String(gone.lo[d]) > String(lo[d] || '')) lo[d] = gone.lo[d];
+      next.lo = lo;
+    }
     if (gone.note && !next.note) { next.note = gone.note; fill.push('note'); }
     else if (gone.note && gone.note !== next.note && !next.note.includes(gone.note)) { next.note = (next.note + '\n' + gone.note).slice(0, 500); fill.push('note'); }
     if (!next.uid && ug.length) next.uid = ug[0];
@@ -7203,7 +7232,10 @@ export class Hub {
     else if (role.r === 'dist') scope = all.filter(b => b.st !== 'refuse');
     const qd = q.replace(/\D/g, '');
     const full = role.r !== 'dist';
-    const stIs = (b, k) => !k || (k === 'chk' ? !b.chk : k === 'app' ? !!b.uid : k === 'nw' ? !!b.nw : b.st === k);
+    // «Спят»: последний заказ у компаний, которые видит этот человек (свой агент продавца — только его компании), был SLEEP_DAYS дней назад и раньше
+    const loDids = role.r === 'agent' && role.ag.dids ? role.ag.dids : null;
+    const sleepAt = new Date(Date.now() - SLEEP_DAYS * 86400000).toISOString();
+    const stIs = (b, k) => !k || (k === 'chk' ? !b.chk : k === 'app' ? !!b.uid : k === 'nw' ? !!b.nw : k === 'sleep' ? (m => !!m && m < sleepAt)(loOf(b, loDids)) : b.st === k);
     const stOk = b => !full || stIs(b, f);
     const agOk = b => !ag || (ag === '-' ? !b.agent : b.agent === ag);
     // тип точки: фильтр доступен всем, кто видит базу; «-» — тип не указан
@@ -7230,7 +7262,7 @@ export class Hub {
     else rows.sort(byNew ? (x, y) => String(y.created || '').localeCompare(String(x.created || '')) || lowName(x, y) : lowName);
     const out = {
       role: role.r, total: rows.length, all: scope.length, counts, tcounts, more: off + BASE_PAGE < rows.length,
-      items: rows.slice(off, off + BASE_PAGE).map(b => { const o = (full ? baseOwn : basePub)(b); if (dist.has(b.id)) o.d = Math.round(dist.get(b.id) * 10) / 10; return o; }),
+      items: rows.slice(off, off + BASE_PAGE).map(b => { const o = (full ? baseOwn : basePub)(b); if (dist.has(b.id)) o.d = Math.round(dist.get(b.id) * 10) / 10; if (full) { const lo = loOf(b, loDids); if (lo) o.lo = lo; } return o; }),
       terrs: (await this.terrs()).map(t => ({ id: t.id, name: t.name }))
     };
     if (role.r !== 'agent') {
@@ -7244,7 +7276,7 @@ export class Hub {
       // числа у статусов в окне «Фильтры»: с учётом района, типа, агента и поиска, но без самого статуса
       const pre1 = scope.filter(b => agOk(b) && qOk(b) && (!mine || mine.has(b.id)) && tyOk(b) && (!terr || (terr === '-' ? !b.terr : b.terr === terr)));
       out.fcounts = {};
-      ['', 'new', 'chk', 'nw', 'talk', 'app', 'refuse'].forEach(k => { out.fcounts[k] = pre1.filter(b => stIs(b, k)).length; });
+      ['', 'new', 'chk', 'nw', 'sleep', 'talk', 'app', 'refuse'].forEach(k => { out.fcounts[k] = pre1.filter(b => stIs(b, k)).length; });
     }
     if (role.r === 'agent') out.mine = role.ag.terr || [];
     if (role.r === 'owner') out.agents = (await this.allAgents()).map(a => ({ id: a.id, name: a.name }));

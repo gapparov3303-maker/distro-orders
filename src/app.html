@@ -1025,6 +1025,7 @@ button.sgn{cursor:pointer}
 .sgn.app{background:var(--info-soft);color:var(--info)}
 .sgn.refuse{background:var(--mute-soft);color:var(--mute)}
 .sgn.nw{background:var(--warn-soft);color:var(--warn)}
+.sgn.sleep{background:var(--mute-soft);color:var(--ink-2)}
 .ptimg{display:block;width:100%;max-height:70vh;object-fit:contain;border-radius:12px}
 .bact{display:flex;flex-wrap:wrap;gap:5px;align-items:stretch;margin-top:2px}
 .bic{display:flex;gap:4px;flex:none;margin-left:auto}
@@ -1919,9 +1920,14 @@ function asRoles(){
   if((me.sells||[]).length)r.push(['seller',L('Продавец','Sotuvchi')]);
   if((me.delivers||[]).length)r.push(['courier',L('Доставщик','Yetkazuvchi')]);
   if(me.agent)r.push(['agent',L('Агент','Agent')]);
+  if((me.sells||[]).length)r.push(['sagent',L('Агент продавца','Sotuvchi agenti')]);   // свой агент компании: заказы только у этой компании
   return r;
 }
 const viewAs=()=>S.as&&asRoles().some(x=>x[0]===S.as)?S.as:'';
+/* «Смотреть как агент» площадки или агент продавца: одинаковое меню агента, разница только в списке компаний для заказа (aoShops) */
+const asAgView=()=>{const v=viewAs();return v==='agent'||v==='sagent'};
+/* компания, за которую владелец смотрит как агент продавца: открытая сейчас, иначе первая своя */
+const sagViewShop=()=>{const sl=S.hub.me&&S.hub.me.sells||[];return sl.find(x=>x.id===S.did)||sl[0]||null};
 const asName=k=>(asRoles().find(x=>x[0]===k)||['',''])[1];
 /* «Смотреть как» (только владелец): кнопка-глаз в нижнем ряду меню; по нажатию над рядом выезжает список «Все мои роли» и своих ролей */
 function viewAsBtnHTML(){
@@ -1986,10 +1992,10 @@ function menuGroups(){
     work.push({k:'seller',n:many?L('Мои компании','Kompaniyalarim'):open&&!own?L('Эта компания','Bu kompaniya'):L('Моя компания','Kompaniyam'),i:'store',a:'coopen',d:{},b:open?subSum(sellerSubs().filter(x=>x[0]!=='calls')):0,c:'',cnt:many?mine.length:0,on:cur==='seller'||(cur==='comm'&&!commOwn())});
   }
   if(S.courier&&S.did&&(!as||as==='courier'))work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:'hub'},b:subSum(crTabs().filter(x=>x[0]!=='calls')),c:'',on:cur==='courier'});
-  if(canBase()&&(!as||as==='seller'||as==='agent'))work.push(mk('base',L('Покупатели','Xaridorlar'),'users'));
-  if((isAgent()&&(!as||as==='agent'))||(isOwner()&&as==='agent'))work.push(mk('route',L('Маршрут на день','Kunlik marshrut'),'route'));
+  if(canBase()&&(!as||as==='seller'||asAgView()))work.push(mk('base',L('Покупатели','Xaridorlar'),'users'));
+  if((isAgent()&&(!as||as==='agent'))||(isOwner()&&asAgView()))work.push(mk('route',L('Маршрут на день','Kunlik marshrut'),'route'));
   /* у владельца в обычном виде строки нет: итоги своих агентов он видит в «Люди → Агенты», а меню не длиннее 13 строк */
-  if((isAgent()&&!isOwner()&&(!as||as==='agent'))||(isOwner()&&as==='agent'))work.push(mk('agplan',L('План и итоги','Reja va natijalar'),'chart'));
+  if((isAgent()&&!isOwner()&&(!as||as==='agent'))||(isOwner()&&asAgView()))work.push(mk('agplan',L('План и итоги','Reja va natijalar'),'chart'));
   if(S.auth&&S.hub.me&&S.hub.me.wh&&!as)work.push(mk('wh',L('Склад','Ombor'),'ware',{b:whWaiting(),c:'bad'}));
   if(work.length)g.push([L('Моя работа','Mening ishim'),work]);
   if(isOwner()&&!as){
@@ -2144,7 +2150,7 @@ function renderNav(){
   const as=viewAs(),ab=$('#asbar');
   if(ab){
     ab.hidden=!as;
-    ab.innerHTML=as?'<span>'+esc(L('Смотрю как: ','Koʻrish rejimi: '))+'<b>'+esc(asName(as))+'</b></span><button type="button" class="btn ghost sm" data-act="viewas" data-v="">'+esc(L('Вернуться','Qaytish'))+'</button>':'';
+    ab.innerHTML=as?'<span>'+esc(L('Смотрю как: ','Koʻrish rejimi: '))+'<b>'+esc(asName(as)+(as==='sagent'&&sagViewShop()?' «'+sagViewShop().name+'»':''))+'</b></span><button type="button" class="btn ghost sm" data-act="viewas" data-v="">'+esc(L('Вернуться','Qaytish'))+'</button>':'';
   }
   document.documentElement.classList.toggle('as-on',!!as);
   const mbt=$('#menubtn');
@@ -7469,7 +7475,7 @@ const aboutUrl=(img)=>'/about/'+img+'-'+(LANG==='uz'?'uz':'ru')+'.webp?v='+ABOUT
 /* роли человека в порядке важности; магазином он является всегда */
 function aboutMine(){
   const me=S.auth&&S.hub&&S.hub.me,r=[],as=viewAs();
-  if(as)return as==='shop'?['shop']:[as,'shop'];   // «Смотреть как»: подсказки по выбранной роли
+  if(as)return as==='shop'?['shop']:[as==='sagent'?'agent':as,'shop'];   // «Смотреть как»: подсказки по выбранной роли
   if(me){if(me.owner)r.push('owner');if((me.sells||[]).length)r.push('seller');if((me.delivers||[]).length)r.push('courier');if(me.agent||sagList().length)r.push('agent');if(me.wh)r.push('wh')}
   r.push('shop');
   return r;
@@ -8090,7 +8096,7 @@ async function setViewAs(v){
     if(S.view===v)render();
     else if(t)await enterShop(t.id,v);
     else render();
-  }else if(v==='agent'){
+  }else if(v==='agent'||v==='sagent'){
     if(S.view==='base')render();else go('base');
   }else render();
   // комиссия смотрится по-разному: у продавца свой экран и свои данные, у владельца общий обзор
@@ -8152,6 +8158,7 @@ const ICO={
   cart:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 4.5h2.2l2.1 10.5h9.7l2-7.5H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/></svg>',
   filt:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
   nw:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></svg>',
+  sleep:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></svg>',
   cam:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3l1.5-2.5h7L17 8.5h3v10H4z"/><circle cx="12" cy="13" r="3.2"/></svg>',
   fold1:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7l6 5 6-5M6 13l6 5 6-5"/></svg>',
   fold0:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17l6-5 6 5M6 11l6-5 6 5"/></svg>'
@@ -8159,13 +8166,17 @@ const ICO={
 /* знаки на карточке: что значит каждый — в окне «?»; нажатие на знак оставляет в списке только такие магазины */
 const SIGNS=()=>({
   nw:{f:'nw',name:L('Ждёт проверки','Tekshiruv kutmoqda'),txt:L('Новую точку добавил агент: её ещё не проверил владелец площадки или продавец','Yangi nuqtani agent qoʻshgan: uni hali platforma egasi yoki sotuvchi tekshirmagan')},
+  sleep:{f:'sleep',name:L('Спит 14+ дней','14+ kun buyurtmasiz'),txt:L('Покупатель заказывал раньше, но уже 14 дней и больше без заказов','Xaridor avval buyurtma bergan, lekin 14 kun va undan koʻp buyurtma yoʻq')},
   talk:{f:'talk',name:L('Переговоры','Muzokara'),txt:L('Идут переговоры','Muzokaralar bormoqda')},
   warn:{f:'chk',name:L('Не проверен','Tekshirilmagan'),txt:L('Данные ввёл сам покупатель (профиль или заказ), агент ещё не проверил','Maʼlumotlarni xaridorning oʻzi kiritgan (profil yoki buyurtma), agent hali tekshirmagan')},
   app:{f:'app',name:L('В приложении','Ilovada'),txt:L('Покупатель уже пользуется приложением: заполнил профиль или заказывал','Xaridor ilovadan foydalanmoqda: profilni toʻldirgan yoki buyurtma bergan')},
   refuse:{f:'refuse',name:L('Отказался','Rad etdi'),txt:L('Покупатель отказался, карточка затемнена','Xaridor rad etdi, kartochka xiralashtirilgan')}
 });
-const signOf=x=>{const o=[],w=baseW();if(w&&x.nw)o.push('nw');if(w&&x.st==='talk')o.push('talk');if(w&&!x.chk)o.push('warn');if(x.app)o.push('app');if(w&&x.st==='refuse')o.push('refuse');return o};
-const BSTAT=()=>[['','Все','Hammasi'],['new','Новые','Yangi'],['chk','Не проверены','Tekshirilmagan'],['nw','Ждут проверки','Tekshiruv kutmoqda'],['talk','Переговоры','Muzokara'],['app','В приложении','Ilovada'],['refuse','Отказались','Rad etganlar']];
+/* сколько дней покупатель без заказов (по дате последнего заказа, которую прислал сервер); 0 — заказов не было или прошло меньше 14 дней */
+const sleepDays=x=>{if(!x.lo)return 0;const n=Math.floor((Date.now()-Date.parse(x.lo))/86400000);return n>=14?n:0};
+const sleepHTML=x=>{const n=sleepDays(x);return n?'<div class="dmeta">'+L('Без заказов '+n+' дн.',n+' kun buyurtmasiz')+'</div>':''};
+const signOf=x=>{const o=[],w=baseW();if(w&&x.nw)o.push('nw');if(w&&sleepDays(x))o.push('sleep');if(w&&x.st==='talk')o.push('talk');if(w&&!x.chk)o.push('warn');if(x.app)o.push('app');if(w&&x.st==='refuse')o.push('refuse');return o};
+const BSTAT=()=>[['','Все','Hammasi'],['new','Новые','Yangi'],['chk','Не проверены','Tekshirilmagan'],['nw','Ждут проверки','Tekshiruv kutmoqda'],['sleep','Спят 14+ дней','14+ kun buyurtmasiz'],['talk','Переговоры','Muzokara'],['app','В приложении','Ilovada'],['refuse','Отказались','Rad etganlar']];
 const bFilterN=()=>{const b=S.base;return (b.f?1:0)+(b.ag?1:0)+(b.ty?1:0)+(b.sort?1:0)};
 /* тип точки: один на всех дистрибьюторов, ставит агент или владелец */
 const BTYPE=()=>[['shop',L('Магазин','Doʻkon')],['super',L('Супермаркет','Supermarket')],['whole',L('Оптом','Ulgurji')],['horeca','HoReCa']];
@@ -8178,6 +8189,7 @@ const bAgName=id=>id==='-'?L('Без агента','Agentsiz'):((S.base.agents.f
 const aoCan=()=>!!(S.auth&&(isOwner()||isAgent()));
 const aoShops=()=>{
   const all=(S.hub.shops||[]).filter(x=>x&&validDid(x.id)),me=S.hub.me||{};
+  if(viewAs()==='sagent'){const t=sagViewShop();return t?all.filter(x=>x.id===t.id):[]}   // «Смотреть как агент продавца»: одна своя компания
   if(me.owner||me.agent)return all;
   const ids=sagList().map(x=>x.id);   // свой агент продавца заказывает только у своих компаний
   return all.filter(x=>ids.includes(x.id));
@@ -8398,7 +8410,7 @@ function rtCardHTML(x){
   const btn=v?'<button type="button" class="btn ghost sm" data-act="rtundo" data-id="'+id+'"'+(S.rt.busy?' disabled':'')+'>'+L('Отменить отметку','Belgini bekor qilish')+'</button>'
     :'<button type="button" class="btn sm" data-act="rtvisit" data-id="'+id+'"'+(S.rt.busy?' disabled':'')+'>'+(busy?L('Отмечаем…','Belgilanmoqda…'):L('Был здесь','Shu yerda boʻldim'))+'</button>';
   return '<article class="bcard"><div class="bh"><h3>'+esc(x.name)+'</h3>'+mark+'<span class="dtag">'+esc(rtTerrName(x.terr))+'</span></div>'
-    +(x.addr?'<div class="dmeta">'+esc(x.addr)+'</div>':'')+lmHTML(x)
+    +(x.addr?'<div class="dmeta">'+esc(x.addr)+'</div>':'')+lmHTML(x)+sleepHTML(x)
     +'<div class="bloc"><span class="lchips">'+loc+'</span>'+ptChip(x)+aoChip(x)+adChip(x)+'</div>'
     +'<div class="bact"><a class="bphone" href="'+esc(telHref(x.phone))+'">'+ICO.tel+'<span>'+esc(x.phone)+'</span></a><div class="bic">'+btn+'</div></div></article>';
 }
@@ -8452,7 +8464,7 @@ function baseCardHTML(x){
   const canDel=b.role==='owner'||(b.role==='agent'&&!x.app);
   const ib=(cls,act,ico,lab,extra)=>'<button type="button" class="ibtn'+cls+'" data-act="'+act+'" data-id="'+esc(x.id)+'" aria-label="'+esc(lab)+'"'+(extra||'')+'>'+ICO[ico]+'</button>';
   return '<article class="bcard bst'+(w&&x.st==='refuse'?' dim':'')+'"><div class="bh"><h3>'+esc(x.name)+'</h3>'+(signs?'<span class="bsigns">'+signs+'</span>':'')+'<span class="dtag">'+esc(tn||(w?L('без района','rayonsiz'):''))+'</span></div>'
-    +(x.addr?'<div class="dmeta">'+esc(x.addr)+'</div>':'')+lmHTML(x)
+    +(x.addr?'<div class="dmeta">'+esc(x.addr)+'</div>':'')+lmHTML(x)+sleepHTML(x)
     +(x.ty&&bTyName(x.ty)?'<div class="bty"><button type="button" class="mtag" data-act="btype" data-v="'+esc(x.ty)+'" aria-label="'+esc(bTyName(x.ty)+'. '+L('Показать только такие','Faqat shundaylarini koʻrsatish'))+'">'+esc(bTyName(x.ty))+'</button></div>':'')
     +(w&&x.note?'<div class="bnote">'+esc(x.note)+'</div>':'')
     +baseLocHTML(x)
@@ -8510,7 +8522,7 @@ function paintBase(){
   let bar='<div class="bbar">';
   if(w)bar+='<button type="button" class="chip fbtn'+(bFilterN()?' on':'')+'" data-act="bsheet" aria-haspopup="dialog">'+ICO.filt+L('Фильтры','Filtrlar')+(bFilterN()?'<span class="cnt2">'+bFilterN()+'</span>':'')+'</button>';
   // «Смотреть как агент»: кнопок, которых у агента нет («С заказами», «Покупатели в Excel»), не показываем
-  const asAg=b.role==='agent'||viewAs()==='agent';
+  const asAg=b.role==='agent'||asAgView();
   if(!asAg)bar+='<button type="button" class="chip'+(b.mc?' on':'')+'" data-act="bmine" aria-pressed="'+b.mc+'">'+(owner?L('С заказами','Buyurtmalilar'):L('Мои покупатели','Mening xaridorlarim'))+'</button>';
   bar+='<div class="chip selc'+(b.terr?' on':'')+'"><span>'+esc(cur?cur.name:L('Все районы','Barcha rayonlar'))+'</span>'+ICO.chev
     +'<select data-bterr="1" aria-label="'+esc(L('Район','Rayon'))+'"><option value=""'+(b.terr?'':' selected')+'>'+esc(L('Все районы','Barcha rayonlar'))+' · '+tsum+'</option>'
@@ -8541,7 +8553,7 @@ function paintSheet(){
   if(b.mg){el.innerHTML=mergeSheetHTML();return}
   if(b.cd){el.innerHTML=clientSheetHTML();return}
   if(b.legend){
-    const SG=SIGNS(),ks=w?['nw','talk','warn','app','refuse']:['app'];
+    const SG=SIGNS(),ks=w?['nw','sleep','talk','warn','app','refuse']:['app'];
     el.innerHTML='<div class="fs-bg" data-act="bsheetx"></div><div class="fs" role="dialog" aria-modal="true" aria-label="'+esc(L('Что значат знаки','Belgilar nimani anglatadi'))+'"><div class="fs-grab"></div>'
       +'<div class="fs-head"><h2>'+L('Что значат знаки','Belgilar nimani anglatadi')+'</h2><button type="button" class="lnk" data-act="bsheetx">'+L('Закрыть','Yopish')+'</button></div><div class="fs-body">'
       +ks.map(k=>(w?'<button type="button" class="lgd" data-act="bsign" data-v="'+SG[k].f+'">':'<div class="lgd">')+'<span class="sgn '+k+'">'+ICO[k]+'</span><span><b>'+esc(SG[k].name)+'</b><small>'+esc(SG[k].txt)+'</small></span>'+(w?'</button>':'</div>')).join('')
@@ -9413,7 +9425,7 @@ function whoListHTML(){
 /* ---------- «Стать продавцом»: заявка владельцу площадки и вход по коду, который он выдал ---------- */
 const AP_TEXT=500;
 /* Кому показывать «Стать продавцом»: вошедшему человеку, который ещё ничего не продаёт. Владельцу (он сам продавец) и продавцу: только в режиме «Смотреть как покупатель» */
-const becomeOn=()=>{const me=S.hub.me;if(!S.auth||!S.hub.loaded||!me)return false;const as=viewAs();return as==='shop'||as==='courier'||as==='agent'||(!as&&!isOwner()&&!(me.sells||[]).length)};
+const becomeOn=()=>{const me=S.hub.me;if(!S.auth||!S.hub.loaded||!me)return false;const as=viewAs();return as==='shop'||as==='courier'||asAgView()||(!as&&!isOwner()&&!(me.sells||[]).length)};
 const becomeCardHTML=()=>'<div class="card bcta"><h3>'+esc(L('Хотите продавать на '+hubTitle()+'?',hubTitle()+'da sotmoqchimisiz?'))+'</h3><div class="unit">'+L('Свой каталог, заказы в Telegram, остатки и долги покупателей в одном приложении.','Oʻz katalogingiz, Telegramga keladigan buyurtmalar, qoldiq va xaridorlar qarzi bitta ilovada.')+'</div>'
   +'<div class="row-btns"><button type="button" class="btn ghost sm" data-act="nav" data-v="become">'+L('Стать продавцом','Sotuvchi boʻlish')+'</button></div></div>';
 const apErr=e=>({
