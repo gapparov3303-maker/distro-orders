@@ -13484,6 +13484,61 @@ await t('свой агент продавца: план и процент у к�
   assert.equal((await callS(sid, 'GET', '/api/admin/agents/' + id + '/stats', { init: iR2() })).status, 403, 'агент не видит раздел продавца');
 });
 
+/* ---------- агент: долг покупателя и деньги на руках ---------- */
+const agDebts = (bid, init) => call('GET', '/api/hub/agent/debts?bid=' + bid, { init: init || iR() });
+const agPay = (sid, body, init) => callS(sid, 'POST', '/api/agent/debt-pay', { init: init || iR(), body });
+await t('агент: видит долг покупателя, принимает наличные (не больше долга), долг уменьшается сразу, деньги на агенте, пока продавец не запишет «Получил»', async () => {
+  const { sid, rec, mk, terr } = await fieldWorld();
+  // без долга: компания не в списке или долг 0
+  assert.equal((await agPay(sid, { bid: rec.id, amount: 1000 })).status, 409, 'долга ещё нет');
+  const sale = await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7 }, expectTotal: 1394000, lang: 'ru' }));
+  assert.equal(sale.order.status, 'done');
+  let d = await jsonOf(await agDebts(rec.id));
+  assert.deepEqual(d.items.map(x => [x.d, x.bal, x.cash]), [[sid, 1394000, 0]]);
+  assert.equal((await agPay(sid, { bid: rec.id, amount: 1394001 })).status, 409, 'больше долга нельзя');
+  assert.equal((await agPay(sid, { bid: rec.id, amount: 0 })).status, 400);
+  assert.equal((await agPay(sid, { bid: rec.id, amount: 1.5 })).status, 400);
+  assert.equal((await agPay(sid, { bid: rec.id, amount: 1000 }, iD())).status, 403, 'продавец не агент');
+  tgLog = [];
+  const r = await agPay(sid, { bid: rec.id, amount: 400000 });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.deepEqual(await jsonOf(r), { ok: true, bal: 994000, cash: 400000 });
+  assert.ok(tgAll('sendMessage', p => /Агент Рустам принял оплату долга наличными/.test(String(p.text))).length, 'продавцу пришло сообщение');
+  const lg = await shopSt(sid).get('lg:' + fsUid(rec.id));
+  const row = lg.rows[lg.rows.length - 1];
+  assert.deepEqual([row.k, row.a, row.m, row.agn, row.bn], ['pay', 400000, 'cash', 'Рустам', 'Рустам']);
+  d = await jsonOf(await agDebts(rec.id));
+  assert.deepEqual(d.items.map(x => [x.bal, x.cash]), [[994000, 400000]]);
+  // продавец видит деньги у агента; ключ агента наружу не уходит
+  let c = await jsonOf(await callS(sid, 'GET', '/api/admin/agent-cash', { init: iD() }));
+  assert.deepEqual([c.total, c.items.length, c.items[0].name, c.items[0].cash, c.items[0].rows[0].k, c.items[0].rows[0].a], [400000, 1, 'Рустам', 400000, 'in', 400000]);
+  assert.ok(/^c[a-z0-9]{6}$/.test(c.items[0].id) && !JSON.stringify(c).includes('agk'), 'только номер записи');
+  assert.equal((await callS(sid, 'GET', '/api/admin/agent-cash', { init: iR() })).status, 403, 'агент раздел продавца не видит');
+  const take = (amount, init) => callS(sid, 'POST', '/api/admin/agent-cash/' + c.items[0].id + '/take', { init: init || iD(), body: { amount } });
+  assert.equal((await take(500000)).status, 409, 'больше, чем на руках');
+  c = await jsonOf(await take(300000));
+  assert.deepEqual([c.total, c.items[0].cash, c.items[0].rows[0].k], [100000, 100000, 'out']);
+  assert.equal((await callS(sid, 'POST', '/api/admin/agent-cash/czzzzzz/take', { init: iD(), body: { amount: 1 } })).status, 404);
+  // в «План и итоги» агент видит, сколько у него на руках
+  const st = await agStats();
+  assert.equal(st.tot.cash, 100000);
+  assert.equal(st.rows.find(x => x.d === sid).cash, 100000);
+  // чужой район: долги не показываются
+  const far = (await mk({ name: 'Лола', phone: '+998 90 555 44 33', terr: terr('Кармана') }, iS())).item;
+  assert.equal((await agDebts(far.id)).status, 403);
+  assert.equal((await agPay(sid, { bid: far.id, amount: 1 })).status, 403);
+  assert.equal((await agDebts('bzzzzz9')).status, 404);
+});
+
+await t('долг у агента на экране: кнопка «Долг» в карточке покупателя и в маршруте, оплата уходит в компанию, «Деньги у агентов» у продавца', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
+  assert.ok(/h\+=aoChip\(x\)\+adChip\(x\)/.test(fn('baseLocHTML')) && /aoChip\(x\)\+adChip\(x\)/.test(fn('rtCardHTML')), 'кнопка «Долг» рядом с «Заказ»');
+  assert.ok(/'\/api\/hub\/agent\/debts\?bid='/.test(fn('adOpen')) && /api\('POST','\/api\/agent\/debt-pay',\{bid:A\.bid,amount\},did\)/.test(fn('adPay')), 'долги с площадки, оплата в компанию');
+  assert.ok(/let h=agCashHTML\(\)/.test(fn('sagentsHTML')) && /'\/api\/admin\/agent-cash\/'\+id\+'\/take'/.test(fn('sgTake')), 'продавец: «Деньги у агентов» и «Получил»');
+  for (const a of ['adopen', 'adpx', 'adpay', 'sgtake']) assert.equal((html.match(new RegExp("a==='" + a + "'", 'g')) || []).length, 1, 'обработчик ' + a + ' один');
+});
+
 await t('план и итоги на экране: строка в меню агента, поля плана у владельца и у продавца, обработчики по одному', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
