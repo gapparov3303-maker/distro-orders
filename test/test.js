@@ -7207,7 +7207,7 @@ await t('«Каталог»: «Прайс из Excel» — свёрнутый б
   assert.ok(/display:grid/.test(css('.crlist')) && /gap:8px/.test(css('.crlist')), 'список — сетка с зазором 8px');
   assert.ok(/border:1\.5px solid var\(--edge\)/.test(css('.crdn')) && /border-radius:14px/.test(css('.crdn')) && /background:var\(--surface\)/.test(css('.crdn')), 'каждый заказ — карточка с рамкой');
   assert.ok(!/\.crdn\+\.crdn/.test(html), 'линии между строками (.crdn+.crdn) больше нет');
-  assert.ok(/font-size:16px/.test(css('.crdn .crrow .l b')) && /font-weight:700/.test(css('.crdn .crrow .l b')), 'у доставщика имя 16px жирно');
+  assert.ok(/font-size:15px/.test(css('.crdn .crrow .l b')) && /font-weight:700/.test(css('.crdn .crrow .l b')), 'у доставщика имя 15px жирно');
   assert.ok(/font-weight:400/.test(css('.crdn .crrow .l small')), 'у доставщика номер тонко');
   assert.ok(/font-size:16px/.test(css('.odh .odn b')) && /font-weight:400/.test(css('.odh .odn small')), 'у продавца то же');
   // подпись под именем: части склеены без пустых « · »
@@ -11815,7 +11815,7 @@ await t('переключатель компаний: сверху ряд мал
   // стили: маленькое фото 46×46, у выбранного рамка; крупная карточка с фото 88×88 и названием в три строки; анимация только при разрешённом движении
   const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
   assert.ok(/\.coi \.lgb\{width:46px;height:46px;/.test(css) && /\.coi\[aria-pressed="true"\] \.lgb\{border:3px solid var\(--accent\)\}/.test(css) && /\*\{[^}]*box-sizing:border-box/.test(css), 'фото 46×46, у выбранного зелёная рамка');
-  assert.ok(/\.cobig \.lgb\{width:88px;height:88px;/.test(css) && /-webkit-line-clamp:3/.test(css.slice(css.indexOf('.cobn{'))) && /\.cobn\{[^}]*font:700 21px/.test(css), 'крупная карточка: фото 88×88, название крупно в три строки');
+  assert.ok(/\.cobig \.lgb\{width:88px;height:88px;/.test(css) && /-webkit-line-clamp:3/.test(css.slice(css.indexOf('.cobn{'))) && /\.cobn\{[^}]*font:700 20px/.test(css), 'крупная карточка: фото 88×88, название крупно в три строки');
   assert.ok(/@media \(prefers-reduced-motion:no-preference\)\{\.cobig\.coin\{animation:coin \.3s ease\}/.test(css) && /@keyframes coin\{from\{opacity:0;/.test(css), 'плавное появление выключается у тех, кто просит без движения');
   assert.ok(!/\.tbar\.co \.chip/.test(css), 'старых стилей плашек нет');
   // прокрутка ряда фото не сбрасывается перерисовкой, открытая компания встаёт по центру только при первом показе и смене
