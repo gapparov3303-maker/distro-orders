@@ -164,14 +164,13 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crseg{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:4px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:14px;padding:4px;margin:0 0 12px}
 .crseg button{appearance:none;border:0;background:none;height:42px;border-radius:10px;font:600 13px var(--f-body);color:var(--ink-2);cursor:pointer;padding:0 2px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
 .crseg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);box-shadow:none}
-.crrows{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding:4px;margin:0 0 10px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:14px}
-.crrows button{appearance:none;position:relative;min-width:0;border:0;background:none;border-radius:10px;height:54px;padding:0 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:600 12px/1.1 var(--f-body);color:var(--ink-2);cursor:pointer;white-space:nowrap}
-.crrows button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);box-shadow:none}
-.crrows span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.crrows .mic{width:20px;height:20px;flex:none}
-.crrows i,.crrows .badge{position:absolute;top:3px;left:calc(50% + 6px);margin:0;height:16px;min-width:16px;padding:0 4px}
-.crseg i,.crrows i,.crsw i,.crn1 i{min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 11px/16px var(--f-body);text-align:center;font-style:normal;padding:0 4px}
-.crseg i.w,.crrows i.w,.crsw i.w,.crn1 i.w{background:var(--bad);color:#fff}
+.hubl{display:grid;gap:8px;margin:0 0 10px}
+.hubr{appearance:none;display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 14px;border:1.5px solid var(--edge);border-radius:14px;background:var(--surface);color:var(--ink);font-size:15px;font-weight:600;text-align:left;cursor:pointer}
+.hubr .mic{flex:none;width:22px;height:22px;color:var(--ink-2)}
+.hubr>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hubr .chev{flex:none;color:var(--ink-2)}
+.crseg i,.crsw i,.crn1 i{min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 11px/16px var(--f-body);text-align:center;font-style:normal;padding:0 4px}
+.crseg i.w,.crsw i.w,.crn1 i.w{background:var(--bad);color:#fff}
 /* выбранное везде одинаково: залито зелёным, текст белый; обычное число на выбранной кнопке белым кружком */
 [aria-pressed="true"]>i:not(.w){background:var(--accent-ink);color:var(--accent)}
 .btn.crbig{display:flex;width:100%;height:52px;font-size:16px;margin:0 0 10px;justify-content:center}
@@ -1300,7 +1299,7 @@ div.lgd{cursor:default}
 const $=(s,r)=>(r||document).querySelector(s);
 const MAX_QTY=10000,MAX_LINES=30,MAX_CATS=40,MAX_ITEMS=300;
 const S={
-  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'orders',filter:'all',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sca:newSca(),cs:newCs(),tr:newTr(),
+  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'hub',filter:'all',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sca:newSca(),cs:newCs(),tr:newTr(),
   cfg:clone(DEFAULT),
   form:{name:'',phone:'',mode:'pickup',address:'',date:'',time:'',comment:'',region:'',terr:'',loc:null,fp:'in'},
   region:'',showFar:false,regSent:false,regOnly:null,
@@ -1465,20 +1464,21 @@ function navScroll(y){
 const navQuiet=f=>{S.navNo=true;try{return f()}finally{S.navNo=false}};   // открыть экран без записи в путь
 /* главный экран: «Каталог» из меню. Продавцов несколько — первый экран со списком, одна компания — её каталог */
 const navHome=()=>canList()||!S.did?{v:'shops'}:{v:'shop',did:S.did,step:'list'};
-/* Куда ведёт «Назад» в панели продавца по структуре разделов: подраздел → первый подраздел своей группы, первый подраздел группы → «Заказы»,
-   «Заказы» → null (выход из панели). Состав берётся из SELL_GR и sellerSubs (нет «Комиссии» или «Корзины» — их и в цепочке нет); «Итоги» это «Отчёты». */
+/* Куда ведёт «Назад» в панели продавца по структуре разделов: подраздел → первый подраздел своей группы, первый подраздел группы → экран компании
+   со списком разделов ('hub'), 'hub' → null (выход из панели). Состав берётся из SELL_GR и sellerSubs (нет «Комиссии» или «Корзины» — их и в цепочке нет); «Итоги» это «Отчёты». */
 function sellerUp(cur0){
   const cur=SELL_ALIAS[cur0]||cur0,by={};
   sellerSubs().forEach(x=>{by[x[0]]=x});
+  if(cur==='hub')return null;
   const gs=SELL_GR.map(g=>g[2].filter(k=>by[k])).filter(g=>g.length),i=gs.findIndex(g=>g.includes(cur));
-  if(i<0)return null;
+  if(i<0)return 'hub';
   const j=gs[i].indexOf(cur);
-  return j>0?gs[i][0]:i>0?gs[0][0]:null;
+  return j>0?gs[i][0]:'hub';
 }
 /* «Назад» идёт по структуре приложения, а не по тому, где человек побывал: окно внутри раздела → раздел → первый раздел → главный экран («Каталог»).
    Возвращает экран, на который ведёт «Назад» (как запись пути), действие {fn} или null: это главный экран, и «Назад» телефона закрывает приложение.
-   Продавец: карточка должника или доставщика → раздел; подраздел → первый подраздел группы → «Заказы» (sellerUp) → каталог компании.
-   Доставщик: карточка должника → «Должники»; «Касса», «Должники» → «Деньги»; «По звонку», «Деньги» → «Продажа» → каталог компании. Профиль → каталог компании.
+   Продавец: карточка должника или доставщика → раздел; подраздел → первый подраздел группы → список разделов компании (sellerUp) → каталог компании.
+   Доставщик: карточка должника → «Должники»; «Касса», «Должники» → «Оборот»; «Продажа», «По звонку», «Деньги» → список разделов → каталог компании. Профиль → каталог компании.
    Владелец: подраздел → первый подраздел группы → главный экран. «Мои заказы»: «Завершённые» → «Активные» → главный экран.
    Остальные экраны (профиль, мой долг, покупатели, склад, аналитика, «О нас», «Написать»…) → главный экран. */
 function navUp(){
@@ -1495,7 +1495,7 @@ function navUp(){
     const t=S.cr.tab,mt=S.cr.mt||'turn';
     if(t==='money'&&S.cr.dbt.open)return {v,did,tab:t,mt};
     if(t==='money'&&mt!=='turn')return {v,did,tab:t,mt:'turn'};
-    return t!=='today'?{v,did,tab:'today'}:co;
+    return t!=='hub'?{v,did,tab:'hub'}:co;
   }
   if(v==='owner'){
     const g=ownSecs().find(x=>x[2].some(y=>y[0]===S.own.sec)),f=g?g[2][0][0]:'';
@@ -1599,7 +1599,7 @@ function resetShopState(){
   Object.assign(S,{
     cfg:clone(DEFAULT),prod:{cats:[],items:[]},cart:{},otherCart:null,shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
     admin:false,off:false,profile:null,blocked:false,fav:[],allOrders:[],stats:{doneSum:0,doneCount:0},
-    sellerTab:'orders',pcat:'',medit:{},pxo:{},psv:null,vid:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
+    sellerTab:'hub',pcat:'',medit:{},pxo:{},psv:null,vid:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
     stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sca:newSca(),cs:newCs(),tr:newTr(),
     pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,imp:null,impBusy:false,regOnly:null,
     rep:{days:30,data:null,busy:false,err:false,sel:-1,hov:-1,allP:false,tab:false,seq:0,drag:false,skip:0}
@@ -1965,7 +1965,7 @@ function menuGroups(){
     const own=mine.some(x=>x.id===S.did),many=mine.length>1&&!(open&&!own);
     work.push({k:'seller',n:many?L('Мои компании','Kompaniyalarim'):open&&!own?L('Эта компания','Bu kompaniya'):L('Моя компания','Kompaniyam'),i:'store',a:'coopen',d:{},b:open?subSum(sellerSubs().filter(x=>x[0]!=='calls')):0,c:'',cnt:many?mine.length:0,on:cur==='seller'||(cur==='comm'&&!commOwn())});
   }
-  if(S.courier&&S.did&&(!as||as==='courier'))work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:S.cr.tab||'today'},b:subSum(crTabs().filter(x=>x[0]!=='calls')),c:'',on:cur==='courier'});
+  if(S.courier&&S.did&&(!as||as==='courier'))work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:'hub'},b:subSum(crTabs().filter(x=>x[0]!=='calls')),c:'',on:cur==='courier'});
   if(canBase()&&(!as||as==='seller'||as==='agent'))work.push(mk('base',L('Покупатели','Xaridorlar'),'users'));
   if(S.auth&&S.hub.me&&S.hub.me.wh&&!as)work.push(mk('wh',L('Склад','Ombor'),'ware',{b:whWaiting(),c:'bad'}));
   if(work.length)g.push([L('Моя работа','Mening ishim'),work]);
@@ -1978,6 +1978,10 @@ function menuGroups(){
 /* сумма оповещений на кнопке ☰: все строки, кроме каталога и заказов покупателя */
 const menuTotal=()=>menuGroups().reduce((a,gr)=>a+gr[1].reduce((b,i)=>b+(i.k==='shop'||i.k==='mine'?0:Number(i.b)||0),0),0);
 const badgeHTML=(n,c)=>n?' <span class="badge'+(c?' '+c:'')+'">'+n+'</span>':'';
+/* экран компании: разделы списком сверху вниз, по строке на раздел (значок, название, число, стрелка) */
+const HUB_CHEV='<svg class="chev" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const hubRowHTML=(act,data,ic,n,b,c)=>'<button type="button" class="hubr" data-act="'+act+'"'+data+'>'+micon(ic)+'<span>'+esc(n)+'</span>'+badgeHTML(b,c)+HUB_CHEV+'</button>';
+const hubHTML=rows=>'<div class="hubl" role="list" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+rows.join('')+'</div>';
 const menuWide=()=>!!(window.matchMedia&&matchMedia('(min-width:1000px)').matches);
 const menuIsOpen=()=>document.documentElement.classList.contains('mn-open');
 const mrowHTML=i=>'<button type="button" class="mi" data-act="'+i.a+'"'+dataAttrs(i.d)+(i.on?' aria-current="page"':'')+'>'+micon(i.i)+'<span class="ml">'+esc(i.n)+'</span>'+(i.cnt?'<span class="mcnt">('+i.cnt+')</span>':'')+badgeHTML(i.b,i.c)+'</button>';
@@ -1993,17 +1997,17 @@ function menuFootHTML(cur){
 /* «Моя компания» из меню: открытая компания, а если ни одна не открыта, то первая своя; сразу на том разделе, где человек был */
 function coOpen(){
   const mine=S.auth&&S.hub.me&&S.hub.me.sells||[],id=S.admin&&S.did?S.did:(mine[0]||{}).id;
-  if(id)enterSeller(id,S.sellerTab||'orders');
+  if(id)enterSeller(id,'hub');   // «Моя компания» из меню: список разделов
 }
 function inboxGo(id){if(id==='review'||id==='comm')go(id);else ownOpen(id)}
 /* «Входящие» из меню: первая вкладка, где что-то ждёт решения, а если нигде, то первая */
 function inboxOpen(){const t=inboxTabs(),f=t.find(x=>Number(x[2])>0)||t[0];inboxGo(f[0])}
 /* Полоска разделов вверху экрана: что показывать и какой открыт. У компании продавца сверху ещё переключатель компаний, если их несколько */
 const inboxTab=x=>{const ext=x[0]==='review'||x[0]==='comm';return {id:x[0],n:x[1],b:x[2],c:x[3],a:ext?'nav':'otab',d:ext?{v:x[0]}:{t:x[0]}}};
-/* Разделы продавца в два уровня: пять групп пятью кнопками в один ряд вверху экрана (ряд .crrows, как у доставщика), под ними ряд подразделов открытой группы (если их больше одного).
+/* Разделы продавца в два уровня: на экране компании пять групп списком сверху вниз (.hubl/.hubr, как у доставщика), внутри группы ряд её подразделов (если их больше одного).
    sellerSubs остаётся плоским списком: по нему считаются числа и берётся заголовок экрана. Число на группе — сумма её подразделов; цвет: красный, если есть красное, иначе жёлтый, иначе обычный.
    «По звонку» в число группы не входит (как и в числе на ☰): это просто список записей доставщиков, а не то, что ждёт решения; своё число у самой кнопки «По звонку» остаётся.
-   Нажатие на кнопку группы открывает её первый подраздел, экран при этом не двигается. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
+   Нажатие на строку группы открывает её первый подраздел сверху; «Назад» из раздела ведёт обратно к списку. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
 const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls']],['gg',['Товары','Tovarlar'],['prod','stock']],['gd',['Доставка','Yetkazish'],['dlv']],['gm',['Деньги','Pul'],['debts','reports','comm']],['gx',['Ещё','Yana'],['settings','trash']]];
 const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq']};
 const SELL_IC={go:'clip',gg:'box',gd:'truck',gm:'coin',gx:'more'};   // значки групп (набор MIC): у кнопок вверху экрана слева значок, потом слово, справа число
@@ -2022,7 +2026,7 @@ function barSpec(){
   const v=S.view;
   if(v==='seller'||(v==='comm'&&!commOwn())){
     const mine=S.auth&&S.hub.me&&S.hub.me.sells||[],cur=v==='comm'?'comm':S.sellerTab,sb=sellerBar(cur);
-    return {cos:mine.length>1&&mine.some(x=>x.id===S.did)?mine:[],cur:sb.cur,groups:sb.groups,tabs:sb.tabs};
+    return {cos:mine.length>1&&mine.some(x=>x.id===S.did)?mine:[],cur:sb.cur,groups:sb.groups,tabs:sb.cur==='hub'?[]:sb.tabs,hub:sb.cur==='hub'};
   }
   if(v==='review'||(v==='comm'&&commOwn()))return {cos:[],cur:v==='review'?'review':'comm',tabs:inboxTabs().map(inboxTab)};
   if(v==='owner'){
@@ -2065,7 +2069,8 @@ function barHTML(){
     h+='<div class="cos" role="group" aria-label="'+esc(L('Компания','Kompaniya'))+'"><div class="tbar co">'+b.cos.map(c=>{const i=coInfo(c);return '<button type="button" class="coi" data-act="sof" data-id="'+esc(c.id)+'" data-t="'+esc(S.sellerTab||'orders')+'" aria-pressed="'+(c.id===S.did)+'" aria-label="'+esc(i.nm)+'" title="'+esc(i.nm)+'">'+logoBox(i.nm,c.id,i.lg)+'</button>'}).join('')+'</div>'
       +'<div class="cobig'+(ch?' coin':'')+'" aria-live="polite">'+(cur?coBigHTML(coInfo(cur)):'')+'</div></div>';
   }
-  if(b.groups&&b.groups.length)h+='<div class="crrows" role="group" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+b.groups.map(x=>'<button type="button" data-act="'+x.a+'"'+dataAttrs(x.d)+' aria-pressed="'+x.on+'">'+micon(x.ic)+'<span>'+esc(x.n)+'</span>'+badgeHTML(x.b,x.c)+'</button>').join('')+'</div>';
+  // экран компании: разделы списком сверху вниз; внутри раздела ряда разделов нет, где вы — говорит заголовок, назад к списку — «Назад»
+  if(b.hub&&b.groups&&b.groups.length)h+=hubHTML(b.groups.map(x=>hubRowHTML(x.a,dataAttrs(x.d),x.ic,x.n,x.b,x.c)));
   if(!b.tabs.length)return h;
   return h+'<div class="tbar" role="group" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+b.tabs.map(x=>'<button type="button" class="chip" data-act="'+x.a+'"'+dataAttrs(x.d)+' aria-pressed="'+(b.cur===x.id)+'">'+esc(x.n)+badgeHTML(x.b,x.c)+'</button>').join('')+'</div>';
 }
@@ -2905,7 +2910,8 @@ function renderSeller(){
 const stockWarn=()=>S.prod.items.filter(p=>{const s=stState(p);return s==='low'||s==='out'}).length;
 function paintTabs(){
   const t=$('#stitle');
-  if(t){const x=sellerSubs().find(y=>y[0]===S.sellerTab);t.textContent=x?x[1]:''}
+  // на экране компании (список разделов) заголовок — название компании; если сверху крупная карточка компании, название уже есть в ней
+  if(t){const x=sellerSubs().find(y=>y[0]===S.sellerTab),hub=S.sellerTab==='hub',b=hub&&barSpec();t.textContent=hub?(b&&b.cos.length?'':S.cfg.shop.name||DEFAULT.shop.name):x?x[1]:'';t.hidden=!t.textContent}
   renderNav();
 }
 /* открыть раздел продавца из меню: из любого места приложения. still: нажатие в столбике разделов или на переключатель «Продажи / Доставка»: экран не двигается (иначе из меню, «Назад», входа в компанию — сверху) */
@@ -2925,6 +2931,7 @@ function sellerOpen(tab,still){
 }
 function paintSeller(){
   const b=$('#sbody');if(!b)return;
+  if(S.sellerTab==='hub'){b.innerHTML='';return}   // список разделов рисует полоска сверху (paintBar), чтобы числа не отставали
   if(S.sellerTab==='orders')b.innerHTML=ordersHTML();
   else if(S.sellerTab==='prod')b.innerHTML=prodHTML();
   else if(S.sellerTab==='stock')b.innerHTML=stockHTML();
@@ -3466,7 +3473,7 @@ const crLimErr=r=>{
 const dlName=dl=>dl<0?L('без срока','muddatsiz'):dl===0?L('в тот же день','shu kuni'):dl+L(' дн.',' kun');
 const crLateTxt=c=>L('Деньги не сданы в срок: просрочка '+c.late+' дн.'+(c.cs?' Самые старые деньги на руках с '+jrDate(c.cs)+'.':'')+' Сдайте их продавцу: пока не сдадите, новые заказы и наличные оплаты долга брать нельзя. Карту и перечисление принять можно.',
   'Pul muddatida topshirilmadi: '+c.late+' kun kechikish.'+(c.cs?' Eng eski pul '+jrDate(c.cs)+' dan beri qoʻlingizda.':'')+' Uni sotuvchiga topshiring: topshirmaguncha yangi buyurtma va qarzning naqd toʻlovini olib boʻlmaydi. Karta va oʻtkazmani qabul qilsa boʻladi.');
-function newCour(){return {tab:'today',mt:'turn',dx:{},oth:false,calls:[],callsOk:false,today:'',ok:false,orders:[],soon:0,cash:0,lim:0,dl:0,late:0,ask:0,cs:'',nvn:0,nv:[],rows:[],cashOk:false,dbt:newDebts(),pay:null,busy:''}}
+function newCour(){return {tab:'hub',mt:'turn',dx:{},oth:false,calls:[],callsOk:false,today:'',ok:false,orders:[],soon:0,cash:0,lim:0,dl:0,late:0,ask:0,cs:'',nvn:0,nv:[],rows:[],cashOk:false,dbt:newDebts(),pay:null,busy:''}}
 const crFree=()=>S.cr.orders.filter(o=>o.status==='ready'&&!o.crn).length;
 const CR_IC={today:'store',calls:'clip',money:'coin'};   // значки трёх вкладок доставщика: магазин, список, монета
 /* вкладки раздела «Доставка»: «Продажа» (что везти и продажа на месте), «По звонку» (записи по звонку) и «Деньги» (оборот, касса, должники); «По звонку» — тем, кто может записывать заказы по звонку или у кого записи уже есть; число на «Деньги» — что требует внимания (сдача, подтверждение, должники с просрочкой) */
@@ -3477,7 +3484,7 @@ function courierOpen(tab){
   if(S.ons.open){clearTimeout(S.ons.qt);S.ons=newOns()}
   if(tab==='cash'||tab==='debts'||tab==='turn'){S.cr.mt=tab;tab='money'}   // кнопки внутри «Денег» и прежние названия вкладок (старые ссылки, шаги «Назад»)
   else if(tab==='stats'){S.cr.mt='turn';tab='money'}   // бывшая вкладка «Итоги» теперь кнопка «Оборот» внутри «Денег»
-  if(!['today','calls','money'].includes(tab))tab='today';
+  if(!['hub','today','calls','money'].includes(tab))tab='hub';
   S.cr.tab=tab;S.cr.pay=null;S.cr.dbt.open=null;S.cr.dbt.det=null;
   if(S.view!=='courier')go('courier');
   else{paintCrTabs();paintCourier();window.scrollTo(0,0)}
@@ -3498,14 +3505,16 @@ function renderCourier(){
 }
 function paintCrTabs(){
   const t=$('#ctitle'),tabs=crTabs();
-  if(t){const x=S.ons.open?(S.ons.edit?L('Изменить заказ','Buyurtmani oʻzgartirish'):S.ons.mode==='rec'?L('Новый заказ','Yangi buyurtma'):L('Продажа на месте','Joyida sotuv')):'';t.textContent=x;t.hidden=!x}   // название вкладки и так подсвечено в ряду: заголовок только у формы
+  // заголовок: у формы — её название, у раздела — название раздела, на экране компании — название компании
+  if(t){const tb=tabs.find(y=>y[0]===S.cr.tab),x=S.ons.open?(S.ons.edit?L('Изменить заказ','Buyurtmani oʻzgartirish'):S.ons.mode==='rec'?L('Новый заказ','Yangi buyurtma'):L('Продажа на месте','Joyida sotuv')):S.cr.tab==='hub'?(S.cfg.shop.name||DEFAULT.shop.name):tb?tb[1]:'';t.textContent=x;t.hidden=!x}
   const c=$('#ctabs');
-  if(c)c.innerHTML=S.ons.open?'':'<div class="crrows" role="group" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+tabs.map(x=>'<button type="button" data-act="crtab" data-v="'+x[0]+'" aria-pressed="'+(S.cr.tab===x[0])+'">'+micon(CR_IC[x[0]])+'<span>'+x[1]+'</span>'+(x[2]?'<i'+(x[3]==='warn'?' class="w"':'')+'>'+x[2]+'</i>':'')+'</button>').join('')+'</div>';
+  // экран компании: разделы списком сверху вниз; внутри раздела ряда нет, назад к списку — «Назад»
+  if(c)c.innerHTML=S.ons.open||S.cr.tab!=='hub'?'':hubHTML(tabs.map(x=>hubRowHTML('crtab',' data-v="'+x[0]+'"',CR_IC[x[0]],x[1],x[2],x[3]==='warn'?'bad':'')));
   renderNav();
 }
 function paintCourier(){
   const b=$('#cbody');if(!b)return;
-  b.innerHTML=S.ons.open?onsHTML():S.cr.tab==='today'?crTodayHTML():S.cr.tab==='calls'?crCallsHTML():S.cr.tab==='money'?crMoneyHTML():crTodayHTML();
+  b.innerHTML=S.ons.open?onsHTML():S.cr.tab==='hub'?'':S.cr.tab==='today'?crTodayHTML():S.cr.tab==='calls'?crCallsHTML():S.cr.tab==='money'?crMoneyHTML():crTodayHTML();
 }
 const loadingHTML=()=>'<div class="empty"><b>'+L('Загружаем','Yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
 const payShort=m=>PAYN[m]?L(PAYN[m][0],PAYN[m][1]):'';
@@ -7080,7 +7089,7 @@ const ABOUT_ROLES=[
   ['«Категория» в настройках: выберите, где вас увидят покупатели: Производители, Импортеры, Оптовики, Дистрибьюторы или Базары. Выбор сохраняется сразу. Пока не выбрана, вас показывают в «Дистрибьюторах». Если выбрали «Базары», ниже появится поле «Базар»: выберите свой из списка. Нет своего базара? Выберите другую категорию. Владелец площадки тоже может её поменять.','Sozlamalardagi «Kategoriya»: xaridorlar sizni qayerda koʻrishini tanlang: Ishlab chiqaruvchilar, Importyorlar, Ulgurji sotuvchilar, Distribyutorlar yoki Bozorlar. Tanlov darhol saqlanadi. Tanlanmaguncha sizni «Distribyutorlar» ichida koʻrsatadi. «Bozorlar»ni tanlasangiz, pastda «Bozor» maydoni chiqadi: roʻyxatdan oʻzingiznikini tanlang. Bozoringiz yoʻqmi? Boshqa kategoriyani tanlang. Platforma egasi ham uni oʻzgartirishi mumkin.'],
   ['«Комиссия»: площадка ведёт учёт комиссии с выданных заказов. Накопленная сумма уменьшается, когда вы вписываете оплаченное, нажимаете «Оплатил», а владелец подтверждает.','«Komissiya»: platforma topshirilgan buyurtmalardan komissiya hisobini yuritadi. Toʻplangan summa siz toʻlanganini yozib «Toʻladim»ni bosganingizda va ega tasdiqlaganida kamayadi.'],
   ['В «Настройках», в блоке «Служебное», кнопка «Выйти из роли продавца»: например, когда вы только помогали настроить чужой каталог. Перед выходом приложение сохраняет настройки и спрашивает подтверждение.','«Sozlamalar»dagi «Xizmat» blokida «Sotuvchi rolidan chiqish» tugmasi bor: masalan, siz faqat birovning katalogini sozlashga yordam bergan boʻlsangiz. Chiqishdan oldin ilova sozlamalarni saqlaydi va tasdiq soʻraydi.'],
-  ['Если вы продавец в нескольких компаниях, в меню ☰ одна строка «Мои компании» с числом компаний. Нажмите на неё: вверху экрана переключатель компаний, ниже вкладки разделов. Нажмите на другую компанию, и откроются её разделы.','Agar siz bir nechta kompaniyada sotuvchi boʻlsangiz, ☰ menyuda kompaniyalar soni bilan bitta «Kompaniyalarim» qatori bor. Uni bossangiz: ekran tepasida kompaniyalar almashtirgichi, uning ostida boʻlimlar sahifalari. Boshqa kompaniyani bossangiz, uning boʻlimlari ochiladi.'],
+  ['Если вы продавец в нескольких компаниях, в меню ☰ одна строка «Мои компании» с числом компаний. Нажмите на неё: вверху экрана переключатель компаний, ниже список разделов сверху вниз. Нажмите на другую компанию, и откроются её разделы.','Agar siz bir nechta kompaniyada sotuvchi boʻlsangiz, ☰ menyuda kompaniyalar soni bilan bitta «Kompaniyalarim» qatori bor. Uni bossangiz: ekran tepasida kompaniyalar almashtirgichi, uning ostida boʻlimlar roʻyxati yuqoridan pastga. Boshqa kompaniyani bossangiz, uning boʻlimlari ochiladi.'],
   ['Всё, что бот пишет вам, приходит сразу на двух языках: сверху узбекский, ниже русский. Кнопки подписаны в одну строку на обоих языках.','Bot sizga yozadigan hamma narsa bir vaqtda ikki tilda keladi: tepada oʻzbekcha, pastda ruscha. Tugmalar ikkala tilda bir qatorga yoziladi.'],
   ['В меню ☰ внизу есть «Написать нам»: сообщите об ошибке, предложите новую функцию или напишите о другом. Ваше сообщение получит владелец площадки.','☰ menyuning pastida «Bizga yozish» bor: xato haqida xabar bering, yangi funksiya taklif qiling yoki boshqa narsa haqida yozing. Xabaringizni platforma egasi oladi.']]}
  ]},
@@ -8912,7 +8921,7 @@ async function bsCode(){
   await loadHub();
   toast(r.data.owner?L('Вы вошли как владелец площадки','Siz platforma egasi sifatida kirdingiz'):L('Вы вошли как продавец «'+r.data.name+'»','Siz «'+r.data.name+'» sotuvchisi sifatida kirdingiz'));
   if(r.data.owner&&isOwner())go('owner');
-  else if(!(await enterSeller(r.data.did,'orders')))renderBecome();
+  else if(!(await enterSeller(r.data.did,'hub')))renderBecome();
 }
 /* ---------- «Написать нам»: человек пишет владельцу площадки об ошибке или новой функции ---------- */
 const FB_LEN=1000,FB_MIN=5;
@@ -9638,7 +9647,7 @@ document.addEventListener('click',e=>{
   }
   else if(a==='stab'){
     // раздел компании шагом в «Назад» не считается. Кнопки групп, ряд подразделов и переключатель экран не двигают
-    if(t.closest&&t.closest('#tbar,#sbody'))navQuiet(()=>sellerOpen(t.dataset.t,true));
+    if(t.closest&&t.closest('#tbar,#sbody')){const fromHub=S.sellerTab==='hub';navQuiet(()=>sellerOpen(t.dataset.t,!fromHub))}   // из списка разделов раздел открывается сверху
     else sellerOpen(t.dataset.t);
     menuSet(false);
   }
