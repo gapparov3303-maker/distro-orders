@@ -8346,7 +8346,7 @@ await t('«Смотреть как»: роли в списке, только в�
     const ao = html.slice(html.indexOf('const aoShops=()=>{'), html.indexOf('const aoBuyer='));
     assert.ok(/if\(viewAs\(\)==='sagent'\)\{const t=sagViewShop\(\);return t\?all\.filter\(x=>x\.id===t\.id\):\[\]\}/.test(ao), 'заказ агента продавца — только у этой компании');
     assert.ok(/as==='sagent'&&sagViewShop\(\)\?' «'\+sagViewShop\(\)\.name\+'»'/.test(html), 'полоска «Смотрю как» называет компанию');
-    assert.ok(/v==='agent'\|\|v==='sagent'\)\{\s*if\(S\.view==='base'\)/.test(html) && /\[as==='sagent'\?'agent':as,'shop'\]/.test(html), 'переход в «Покупатели» и подсказки агента');
+    assert.ok(/v==='agent'\|\|v==='sagent'\)\{\s*const ag=!!S\.base\.ag;S\.base\.ag='';[^\n]*\s*if\(S\.view!=='base'\)go\('base'\)/.test(html) && /\[as==='sagent'\?'agent':as,'shop'\]/.test(html), 'переход в «Покупатели» и подсказки агента');
   }
   // режим на роль, которой нет (или которую отобрали), не действует
   const S2 = hub({ owner: true, sells: [], delivers: [], agent: null }); S2.as = 'courier';
@@ -13645,7 +13645,11 @@ await t('новая точка на экране: ориентир и фото �
   const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
   assert.ok(/data-bf="lm"/.test(fn('baseFormHTML')) && /bfPhotoHTML\(\)/.test(fn('baseFormHTML')), 'ориентир и фото в форме');
   assert.ok(/lmHTML\(x\)/.test(fn('baseCardHTML')) && /lmHTML\(x\)/.test(fn('rtCardHTML')) && /ptChip\(x\)/.test(fn('rtCardHTML')), 'ориентир и фото в карточке и маршруте');
-  assert.ok(/x\.nw&&b\.role==='owner'\?ib\(' ok','ptok'/.test(fn('baseCardHTML')), '«Принять точку» только у владельца');
+  assert.ok(/x\.nw&&baseOwn\(\)\?ib\(' ok','ptok'/.test(fn('baseCardHTML')), '«Принять точку» только у владельца');
+  // «Смотреть как агент»: поля и кнопки владельца скрыты, как у настоящего агента
+  assert.ok(/const baseOwn=\(\)=>S\.base\.role==='owner'&&!asAgView\(\)/.test(html), 'владелец в виде агента — не владелец на экране');
+  assert.ok(/\+\(baseOwn\(\)\?'<div><label class="lab" for="bf-agent">/.test(html) && /if\(baseOwn\(\)\)body\.agent=f\.agent\|\|''/.test(html), 'поле «Агент Sarbon» в форме и его сохранение — только владельцу');
+  assert.ok(!/b\.role==='owner'/.test(fn('baseCardHTML') + fn('baseFormHTML') + fn('paintBase') + fn('baseSave')), 'нигде на экране покупателей нет прямой проверки владельца');
   assert.ok(/if\(w&&x\.nw\)o\.push\('nw'\)/.test(html) && /\['nw','Ждут проверки','Tekshiruv kutmoqda'\]/.test(html), 'знак и фильтр');
   assert.ok(/hubBin\('PUT','\/api\/hub\/base\/'\+encodeURIComponent\(id\)\+'\/photo',blob\)/.test(fn('bfPhotoSave')) && /shrinkPhoto\(f\.pfile\)/.test(fn('bfPhotoSave')), 'фото сжимается и уходит после сохранения');
   assert.ok(/\['pts',L\('Новые точки','Yangi nuqtalar'\),S\.own\.ptn\|\|0,'bad'\]/.test(html) && /S\.base\.f='nw';loadBase\(true\)/.test(fn('ptsGo')), '«Новые точки» во «Входящих»');
