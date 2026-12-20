@@ -1437,7 +1437,7 @@ function agPlanPct(b, rec) {
   for (const f of AG_TGT) {
     if (b[f] === undefined) continue;
     const v = b[f] === null || b[f] === '' ? 0 : Number(b[f]);
-    if (!Number.isInteger(v) || v < 0 || v > AG_TGT_MAX) return 'bad_goal';
+    if (!Number.isInteger(v) || v < 0 || v > (f === 'kd' ? MAX_PAY : AG_TGT_MAX)) return 'bad_goal';
     rec[f] = v;
   }
   for (const f of AG_BON) {
@@ -1449,15 +1449,21 @@ function agPlanPct(b, rec) {
   return '';
 }
 /* KPI агента на месяц: кроме плана по выданной сумме — цели по числу выданных заказов (kn), визитам у самой точки (kv)
-   и новым точкам, которые прошли проверку (kp); 0 — цели нет. За каждую выполненную цель — бонус (bs за план, bn, bv, bp), сверх процента.
+   новым точкам, которые прошли проверку (kp), и сумме долгов, которую агент собрал наличными (kd, отменённые продавцом оплаты не считаются);
+   0 — цели нет. За каждую выполненную цель — бонус (bs за план, bn, bv, bp, bd), сверх процента.
    Приложение только считает: бонус платит тот, кто поставил цель. */
-const AG_TGT = ['kn', 'kv', 'kp'], AG_BON = ['bs', 'bn', 'bv', 'bp'], AG_TGT_MAX = 100000, AG_NEAR_KM = 0.5;
+const AG_TGT = ['kn', 'kv', 'kp', 'kd'], AG_BON = ['bs', 'bn', 'bv', 'bp', 'bd'], AG_TGT_MAX = 100000, AG_NEAR_KM = 0.5;
 function agKpi(rec) {
   const o = { plan: Math.max(0, Math.round(Number(rec && rec.plan) || 0)), pct: Math.min(AG_PCT_MAX, Math.max(0, Number(rec && rec.pct) || 0)) };
   for (const f of AG_TGT.concat(AG_BON)) o[f] = Math.max(0, Math.round(Number(rec && rec[f]) || 0));
   return o;
 }
-/* Цели месяца и заработок: t — итоги заказов (agSum), vis — визиты у точки, pts — проверенные новые точки.
+/* Сколько агент собрал долгов наличными за месяц mon по записям agc: принятые оплаты без тех, что продавец потом отменил. */
+function agCol(c, mon) {
+  const rows = c && Array.isArray(c.rows) ? c.rows : [], gone = new Set(rows.filter(x => x.k === 'rv').map(x => x.du + ':' + x.of));
+  return rows.reduce((a, x) => a + (x.k === 'in' && dayOf(x.t).slice(0, 7) === mon && !gone.has(x.du + ':' + x.n) ? Number(x.a) || 0 : 0), 0);
+}
+/* Цели месяца и заработок: t — итоги заказов (agSum, col — собранные долги), vis — визиты у точки, pts — проверенные новые точки.
    goals: [{g, t цель, v сделано, b бонус, ok}] только для поставленных целей; earn = процент + бонусы выполненных. */
 function agGoals(k, t, vis, pts) {
   const goals = [], add = (g, tgt, v, b) => { if (tgt > 0) goals.push({ g, t: tgt, v, b, ok: v >= tgt }); };
@@ -1465,6 +1471,7 @@ function agGoals(k, t, vis, pts) {
   add('n', k.kn, Number(t.dn) || 0, k.bn);
   add('v', k.kv, Number(vis) || 0, k.bv);
   add('p', k.kp, Number(pts) || 0, k.bp);
+  add('d', k.kd, Number(t.col) || 0, k.bd);
   const pe = agEarn(t.ds, k.pct), bonus = goals.reduce((a, x) => a + (x.ok ? x.b : 0), 0);
   return { goals, pe, bonus, earn: pe + bonus };
 }
@@ -3028,7 +3035,8 @@ export class Shop {
     if (path === '/__/agent-orders') {
       const ids = Array.isArray(b.ids) ? b.ids.filter(x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,20}$/.test(x)).slice(0, AG_LOG_MAX) : [];
       const c = AGK_RE.test(String(b.k || '')) ? await this.st.get('agc:' + b.k) : null;
-      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0 })), cash: c ? Number(c.cash) || 0 : 0 });
+      const mon = /^\d{4}-\d{2}$/.test(String(b.mon || '')) ? b.mon : '';
+      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0 })), cash: c ? Number(c.cash) || 0 : 0, col: mon ? agCol(c, mon) : 0 });
     }
     // долг покупателя у этой компании и наличные агента здесь (для карточки покупателя у агента)
     if (path === '/__/agent-debt') {
@@ -5222,6 +5230,7 @@ export class Shop {
       }
       const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, { st: o.status, s: Number(o.total) || 0 }]));
       const t = agSum(list, got), k = agKpi(g);
+      t.col = g.uid ? agCol(await this.st.get('agc:u' + g.uid), mon) : 0;
       return json(Object.assign({ mon, cur, plan: k.plan, pct: k.pct, vis, pts, err }, t, agGoals(k, t, vis, pts)));
     }
     if (sub === 'link' && method === 'POST') {
@@ -5794,6 +5803,15 @@ export class Shop {
     // наличные, принятые доставщиком, возвращаются из его кассы; неподтверждённый безнал уходит из списка сверки
     const c = row.cid ? await this.crGet(row.cid) : null;
     if (c && row.m === 'cash') Object.assign(res.put, await this.crAdd(c, [{ k: 'rv', d: -row.a, a: row.a, du: uid, nm: who }]));
+    // наличные, которые принял агент: отменённая оплата уходит с его рук и не идёт в цель «Собранные долги»
+    if (row.agk && row.m === 'cash' && AGK_RE.test(String(row.agk))) {
+      const ac = await this.st.get('agc:' + row.agk);
+      if (ac) {
+        ac.cash = Math.max(0, (Number(ac.cash) || 0) - (Number(row.a) || 0));
+        ac.rows = ac.rows.concat([{ t: new Date().toISOString(), k: 'rv', a: row.a, nm: cleanStr(who || '', 60), du: uid, of: n }]).slice(-AGC_KEEP);
+        res.put['agc:' + row.agk] = ac;
+      }
+    }
     else if (c && (c.nv || []).some(x => x.uid === uid && x.n === n)) {
       c.nv = c.nv.filter(x => !(x.uid === uid && x.n === n));
       Object.assign(res.put, await this.crAdd(c, [{ k: 'nx', d: 0, a: row.a, m: row.m, du: uid, nm: who }]));
@@ -6975,19 +6993,19 @@ export class Hub {
     const recs = new Map((await this.allRecs()).map(r => [r.id, r]));
     const rows = [];
     for (const [d, list] of byD) {
-      let got = null, cash = 0, ok = false;
+      let got = null, cash = 0, col = 0, ok = false;
       try {
-        const r = await shopCall(this.env, d, '/__/agent-orders', { ids: list.map(x => x.o), k });
-        if (r && r.ok && r.data && Array.isArray(r.data.items)) { ok = true; got = new Map(r.data.items.map(x => [x.o, x])); cash = Number(r.data.cash) || 0; }
+        const r = await shopCall(this.env, d, '/__/agent-orders', { ids: list.map(x => x.o), k, mon });
+        if (r && r.ok && r.data && Array.isArray(r.data.items)) { ok = true; got = new Map(r.data.items.map(x => [x.o, x])); cash = Number(r.data.cash) || 0; col = Number(r.data.col) || 0; }
       } catch (e) { console.error('agent orders failed', e && e.message || e); }
-      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, list.length ? got : null), { cash });
+      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, list.length ? got : null), { cash, col });
       if (!ok) row.err = 1;
       const sa = own && own.get(d);
       if (sa) { const kp = agKpi(sa); Object.assign(row, kp, agGoals(kp, row, acts.vis, acts.pts)); }
       rows.push(row);
     }
     rows.sort((a, b) => b.ds - a.ds || b.n - a.n || String(a.name).localeCompare(String(b.name)));
-    const tot = { n: 0, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, cash: 0 };
+    const tot = { n: 0, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, cash: 0, col: 0 };
     rows.forEach(r => { for (const f of Object.keys(tot)) tot[f] += r[f]; });
     const out = Object.assign({ mon, cur, rows, tot, own: !!own }, acts);
     if (role.r === 'agent' && !own) { const kp = agKpi(role.ag); Object.assign(out, kp, agGoals(kp, tot, acts.vis, acts.pts)); }

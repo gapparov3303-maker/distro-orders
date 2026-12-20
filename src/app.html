@@ -5084,7 +5084,7 @@ async function sgPtOk(id){
 function agCashHTML(){
   const c=S.sg.cash;if(!c||!c.items.length)return '';
   const dis=S.sg.busy?' disabled':'';
-  const row=x=>'<div class="dmeta">'+esc(dShort(x.t.slice(0,10))+' '+hmTxt(x.t)+' · '+(x.k==='in'?L('принял ','qabul qildi ')+money(x.a)+(x.nm?' · '+x.nm:''):L('сдал вам ','sizga topshirdi ')+money(x.a)))+'</div>';
+  const row=x=>'<div class="dmeta">'+esc(dShort(x.t.slice(0,10))+' '+hmTxt(x.t)+' · '+(x.k==='in'?L('принял ','qabul qildi ')+money(x.a)+(x.nm?' · '+x.nm:''):x.k==='rv'?L('оплата отменена ','toʻlov bekor qilindi ')+money(x.a)+(x.nm?' · '+x.nm:''):L('сдал вам ','sizga topshirdi ')+money(x.a)))+'</div>';
   return '<div class="card"><h3>'+L('Деньги у агентов','Agentlardagi pul')+'</h3><div class="dmeta">'+esc(L('Всего на руках: ','Jami qoʻlida: ')+money(c.total))+'</div>'
     +c.items.map(x=>'<div class="dvblk" style="padding:8px 0"><div class="dvrt"><b>'+esc(x.name||L('Агент','Agent'))+'</b><small>'+esc(L('на руках ','qoʻlida ')+money(x.cash))+'</small></div>'
       +(x.cash>0?'<div class="pyrow"><input type="number" data-sgtake="'+esc(x.id)+'" inputmode="numeric" min="1" max="'+x.cash+'" step="1" value="'+esc(S.sg.take[x.id]||'')+'" placeholder="'+x.cash+'" aria-label="'+esc(L('Сколько получили','Qancha oldingiz'))+'"'+dis+'><button type="button" class="btn sm" data-act="sgtake" data-id="'+esc(x.id)+'"'+dis+'>'+L('Получил','Oldim')+'</button></div>':'')
@@ -8328,10 +8328,10 @@ function agMonBar(d,act,id){
 /* цели месяца: s — план по выданной сумме, n — выданные заказы, v — визиты у точки, p — новые точки после проверки */
 const agVisTxt=n=>LANG==='uz'?n+' ta tashrif':n+' '+ruPl(n,['визит','визита','визитов']);
 const agPtTxt=n=>LANG==='uz'?n+' ta yangi nuqta':n+' '+ruPl(n,['новая точка','новые точки','новых точек']);
-const AG_GOAL={s:[()=>L('План по выданным','Topshirilgan boʻyicha reja'),money],n:[()=>L('Выданные заказы','Topshirilgan buyurtmalar'),ordTxt],v:[()=>L('Визиты','Tashriflar'),agVisTxt],p:[()=>L('Новые точки','Yangi nuqtalar'),agPtTxt]};
+const AG_GOAL={s:[()=>L('План по выданным','Topshirilgan boʻyicha reja'),money],n:[()=>L('Выданные заказы','Topshirilgan buyurtmalar'),ordTxt],v:[()=>L('Визиты','Tashriflar'),agVisTxt],p:[()=>L('Новые точки','Yangi nuqtalar'),agPtTxt],d:[()=>L('Собранные долги','Undirilgan qarzlar'),money]};
 function agGoalHTML(x,past){
   const G=AG_GOAL[x.g];if(!G||!(x.t>0))return '';
-  const p=Math.round(x.v*100/x.t),w=Math.min(100,p),num=v=>x.g==='s'?money(v):String(v);
+  const p=Math.round(x.v*100/x.t),w=Math.min(100,p),num=v=>x.g==='s'||x.g==='d'?money(v):String(v);
   let note='';
   if(x.ok)note='✓ '+(x.b>0?L('Цель выполнена, бонус ','Maqsad bajarildi, bonus ')+money(x.b):L('Цель выполнена','Maqsad bajarildi'));
   else if(past)note=x.b>0?L('Бонус за цель: ','Maqsad uchun bonus: ')+money(x.b):'';
@@ -8359,7 +8359,7 @@ function agSumHTML(t,plan,pct,earn,k){
   return h;
 }
 /* поля плана, процента и целей: id — у кого (агент площадки или свой агент), a — его запись, act — кнопка «Сохранить» */
-const AG_FORM=[['plan',()=>L('План на месяц, сум','Oylik reja, soʻm')],['bs',()=>L('Бонус за план, сум','Reja uchun bonus, soʻm')],['kn',()=>L('Выданных заказов за месяц','Oyiga topshirilgan buyurtmalar')],['bn',()=>L('Бонус за заказы, сум','Buyurtmalar uchun bonus, soʻm')],['kv',()=>L('Визитов за месяц','Oyiga tashriflar')],['bv',()=>L('Бонус за визиты, сум','Tashriflar uchun bonus, soʻm')],['kp',()=>L('Новых точек за месяц','Oyiga yangi nuqtalar')],['bp',()=>L('Бонус за новые точки, сум','Yangi nuqtalar uchun bonus, soʻm')]];
+const AG_FORM=[['plan',()=>L('План на месяц, сум','Oylik reja, soʻm')],['bs',()=>L('Бонус за план, сум','Reja uchun bonus, soʻm')],['kn',()=>L('Выданных заказов за месяц','Oyiga topshirilgan buyurtmalar')],['bn',()=>L('Бонус за заказы, сум','Buyurtmalar uchun bonus, soʻm')],['kv',()=>L('Визитов за месяц','Oyiga tashriflar')],['bv',()=>L('Бонус за визиты, сум','Tashriflar uchun bonus, soʻm')],['kp',()=>L('Новых точек за месяц','Oyiga yangi nuqtalar')],['bp',()=>L('Бонус за новые точки, сум','Yangi nuqtalar uchun bonus, soʻm')],['kd',()=>L('Собрать долгов за месяц, сум','Oyiga qarz undirish, soʻm')],['bd',()=>L('Бонус за сбор долгов, сум','Qarz undirish uchun bonus, soʻm')]];
 function agPlanForm(pre,id,a,act,dis){
   a=a||{};
   const row=(f,lab)=>'<div class="pyrow"><label for="'+pre+f+'-'+esc(id)+'">'+lab()+'</label><input type="number" id="'+pre+f+'-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(Number(a[f])||'')+'" placeholder="0"'+dis+'></div>';
@@ -8378,7 +8378,7 @@ function agPlanRead(pre,id){
   for(const [f] of AG_FORM){
     const r=val(f),v=r===''?0:Number(r);
     if(!Number.isInteger(v)||v<0)return f==='plan'?'bad_plan':f[0]==='b'?'bad_bonus':'bad_goal';
-    if(f[0]==='k'&&v>100000)return 'bad_goal';
+    if(f[0]==='k'&&f!=='kd'&&v>100000)return 'bad_goal';
     out[f]=v;
   }
   const cr=val('c').replace(',','.'),pct=cr===''?0:Number(cr);
@@ -8387,7 +8387,7 @@ function agPlanRead(pre,id){
   return out;
 }
 const agPlanErr=e=>e==='bad_plan'?L('План — целое число сум, без копеек','Reja — butun son, soʻmda'):e==='bad_pct'?L('Процент — от 0 до 50, например 2,5','Foiz — 0 dan 50 gacha, masalan 2,5'):e==='bad_goal'?L('Цель — целое число, не больше 100 000','Maqsad — butun son, 100 000 dan oshmasin'):e==='bad_bonus'?L('Бонус — целое число сум, без копеек','Bonus — butun son, soʻmda'):'';
-const agPlanSum=(plan,pct,a)=>{const n=a?['kn','kv','kp'].filter(f=>Number(a[f])>0).length:0;return (plan?L('план ','reja ')+money(plan):L('без плана','rejasiz'))+' · '+(pct?fmtPct(pct)+'%':L('без процента','foizsiz'))+(n?' · '+L('целей ещё '+n,'yana '+n+' ta maqsad'):'')};
+const agPlanSum=(plan,pct,a)=>{const n=a?['kn','kv','kp','kd'].filter(f=>Number(a[f])>0).length:0;return (plan?L('план ','reja ')+money(plan):L('без плана','rejasiz'))+' · '+(pct?fmtPct(pct)+'%':L('без процента','foizsiz'))+(n?' · '+L('целей ещё '+n,'yana '+n+' ta maqsad'):'')};
 async function loadAgPlan(){
   const A=S.ap,seq=++A.seq;
   const r=await api('GET','/api/hub/agent/stats'+(A.mon?'?mon='+encodeURIComponent(A.mon):''));
