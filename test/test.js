@@ -11281,7 +11281,7 @@ await t('видео товара: продавец жмёт «Добавить �
   const cb = cp.payload.reply_markup.inline_keyboard;
   assert.equal(cb.length, 1); assert.equal(cb[0].length, 1, 'под постом одна кнопка');
   assert.equal(cb[0][0].url, 'https://t.me/distro_test_bot/app?startapp=p_' + sid + '_p1', 'ссылка на Mini App открывает этот товар этого продавца');
-  assert.ok(!cb[0][0].web_app && /^🛒 Ilovada ochish · Открыть в приложении$/.test(cb[0][0].text), 'в канале только кнопка-ссылка, подпись на двух языках, узбекский первым');
+  assert.ok(!cb[0][0].web_app && /^🛒 Buyurtma berish · Заказать$/.test(cb[0][0].text), 'в канале только кнопка-ссылка, подпись на двух языках, узбекский первым');
   assert.ok(/^p_[a-z0-9]{2,12}_[A-Za-z0-9_-]{1,24}$/.test(cb[0][0].url.split('startapp=')[1]), 'параметр запуска в допустимом виде');
   const vd1 = 'sarbon_video/' + (msgSeq);
   let cfg = await jsonOf(await callS(sid, 'GET', '/api/config', { init: iD() }));
@@ -11331,6 +11331,30 @@ await t('видео товара: продавец жмёт «Добавить �
   c2.items = c2.items.filter(i => i.id !== 'p2');
   assert.equal((await callS(sid, 'PUT', '/api/admin/products', { init: iD(), body: { prod: c2 } })).status, 200);
   assert.ok(lastTg('deleteMessage', p => p.message_id === Number(vdP2.split('/')[1])), 'видео удалённого товара убрано из канала');
+});
+
+await t('видео со своим текстом продавца: текст остаётся, ссылка на товар из текста убирается (её заменяет кнопка «Заказать»), правка товара текст не трогает', async () => {
+  const { sid } = await shopWorld('Видео Текст');
+  await startMsg(DIL, 'v_' + sid + '_p1');
+  tgLog = [];
+  const own = 'Doʻkon egalari, diqqat!\n\n🔥 Oʻzimiz dudlaymiz\n\n📲 Sarbon ilovasida buyurtma bering: https://t.me/distro_test_bot/app?startapp=p_' + sid + '_p1\n📞 +998 99 415 00 02';
+  await send({ update_id: 9970, message: { message_id: 830, from: DIL, chat: { id: DIL.id, type: 'private' }, caption: own, video: { file_id: VID_ID, duration: 5, file_size: 1e6 } } });
+  const cp = lastTg('copyMessage');
+  assert.equal(cp.payload.caption, 'Doʻkon egalari, diqqat!\n\n🔥 Oʻzimiz dudlaymiz\n\n📲 Sarbon ilovasida buyurtma bering:\n📞 +998 99 415 00 02', 'ссылка убрана, остальной текст как был');
+  assert.equal(cp.payload.reply_markup.inline_keyboard[0][0].text, '🛒 Buyurtma berish · Заказать');
+  // текст без ссылки уходит как есть, с оформлением продавца (подпись не передаём — Telegram копирует её сам)
+  await startMsg(DIL, 'v_' + sid + '_p2');
+  tgLog = [];
+  await send({ update_id: 9971, message: { message_id: 831, from: DIL, chat: { id: DIL.id, type: 'private' }, caption: 'Свежий товар!', caption_entities: [{ type: 'bold', offset: 0, length: 6 }], video: { file_id: VID2_ID, duration: 5, file_size: 1e6 } } });
+  const cp2 = lastTg('copyMessage');
+  assert.ok(cp2 && !('caption' in cp2.payload), 'подпись продавца не подменяется');
+  // правка цены: свой текст продавца не переписываем, и «Обновить подписи» у владельца его тоже не трогает
+  const c = (await jsonOf(await callS(sid, 'GET', '/api/config', { init: iD() }))).prod;
+  c.items.forEach(i => { i.price = Number(i.price || 0) + 1000; });
+  tgLog = [];
+  assert.equal((await callS(sid, 'PUT', '/api/admin/products', { init: iD(), body: { prod: c } })).status, 200);
+  assert.equal(tgAll('editMessageCaption').length, 0, 'свой текст не переписан');
+  assert.deepEqual(await jsonOf(await call('POST', '/api/hub/admin/video/captions', { init: iS(), body: {} })), { done: 0, failed: 0 });
 });
 
 await t('видео товара: ошибка канала сообщает владельцу, лимит 30 в сутки, ожидание 15 минут, владелец меняет канал и убирает любое видео', async () => {

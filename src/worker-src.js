@@ -187,7 +187,10 @@ const VIDEO_DAY_MAX = 30;                   // видео от одного че
 const TG_MINIAPP = 'app';                   // короткое имя Mini App в BotFather (t.me/<бот>/app): по нему кнопка под видео в канале открывает приложение сразу на товаре
 const miniLink = (bot, did, pid) => 'https://t.me/' + bot + '/' + TG_MINIAPP + '?startapp=p_' + did + '_' + pid;
 /* Кнопка под постом в канале (в каналах разрешены только кнопки-ссылки) */
-const videoMarkup = (bot, did, pid) => bot && validDid(did) && validId(pid) ? { inline_keyboard: [[{ text: btn2('🛒 Ilovada ochish', '🛒 Открыть в приложении'), url: miniLink(bot, did, pid) }]] } : undefined;
+const videoMarkup = (bot, did, pid) => bot && validDid(did) && validId(pid) ? { inline_keyboard: [[{ text: btn2('🛒 Buyurtma berish', '🛒 Заказать'), url: miniLink(bot, did, pid) }]] } : undefined;
+/* Свой текст продавца под видео: ссылку на товар из текста убираем — её заменяет кнопка под постом */
+const VIDEO_LINK_RE = /(?:https?:\/\/)?t\.me\/[A-Za-z0-9_]{5,32}\/app\?startapp=\S+/g;
+const videoOwnCap = cap => String(cap).replace(VIDEO_LINK_RE, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1024);
 const VIDEO_CAP_MAX = 1000;                 // подпись под видео: у Telegram предел 1024 знака, оставляем запас
 const VIDEO_CAP_EDITS = 20;                 // сколько подписей правим за один раз (дальше Telegram начинает отказывать)
 const cleanVd = v => typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_]{4,31}\/\d{1,12}$/.test(v) ? v : '';
@@ -199,6 +202,7 @@ const cleanVx = v => {
   const o = { f: v.f };
   if (typeof v.t === 'string' && TG_FILE_ID.test(v.t)) o.t = v.t;
   o.m = typeof v.m === 'string' && /^video\/[a-z0-9.+-]{2,30}$/.test(v.m) ? v.m : 'video/mp4';
+  if (v.c === 1) o.c = 1;   // под видео свой текст продавца: при правке товара подпись не переписываем
   return o;
 };
 /* Range: bytes=a-b, bytes=a-, bytes=-n → [начало, конец] или null, если диапазон не годится */
@@ -4333,7 +4337,7 @@ export class Shop {
   /* Подписи всех постов этого продавца: {pid, vd, cap} (владелец обновляет их кнопкой) */
   async videoCaps() {
     const prod = await this.getProd(), seller = await this.videoSeller();
-    return prod.items.filter(i => cleanVd(i.vd)).map(i => ({ pid: i.id, vd: i.vd, cap: videoCaption(i, seller) }));
+    return prod.items.filter(i => cleanVd(i.vd) && !(i.vx && i.vx.c)).map(i => ({ pid: i.id, vd: i.vd, cap: videoCaption(i, seller) }));
   }
   /* Товар изменили (цена, акция, упаковка, описание...): у постов, чья подпись из-за этого поменялась, правим подпись в канале.
      Сравниваем подпись до и после, поэтому лишнего не трогаем. Сбой не страшен: пост останется со старой подписью. */
@@ -4343,7 +4347,7 @@ export class Shop {
       const was = new Map(oldItems.map(i => [i.id, i])), seller = await this.videoSeller(), edits = [];
       prod.items.forEach(it => {
         const o = was.get(it.id);
-        if (!o || !cleanVd(it.vd) || it.vd !== o.vd) return;   // нет видео или видео только что заменили (подпись уже свежая)
+        if (!o || !cleanVd(it.vd) || it.vd !== o.vd || (it.vx && it.vx.c)) return;   // нет видео, видео только что заменили (подпись уже свежая) или текст свой
         const cap = videoCaption(it, seller);
         if (cap !== videoCaption(o, seller)) edits.push({ pid: it.id, vd: it.vd, cap });
       });
@@ -9013,8 +9017,8 @@ export class Hub {
     }
     const ch = await this.vch();
     await this.st.put('vp:' + uid, { did, pid, t: Date.now() });
-    await say('Отправьте сюда видео для товара «' + info.name + '»: не длиннее ' + VIDEO_MAX_SEC + ' секунд и не больше 20 МБ. Я опубликую его в канале @' + ch + ' и привяжу к товару.' + (info.vd ? ' Прежнее видео этого товара будет заменено.' : ''),
-      '«' + (info.uz || info.name) + '» mahsuloti uchun videoni shu yerga yuboring: ' + VIDEO_MAX_SEC + ' soniyadan uzun boʻlmasin va 20 MB dan oshmasin. Men uni @' + ch + ' kanaliga joylayman va mahsulotga bogʻlayman.' + (info.vd ? ' Mahsulotning oldingi videosi almashtiriladi.' : ''));
+    await say('Отправьте сюда видео для товара «' + info.name + '»: не длиннее ' + VIDEO_MAX_SEC + ' секунд и не больше 20 МБ. Можно со своим текстом в подписи. Я опубликую его в канале @' + ch + ' с кнопкой «Заказать» и привяжу к товару.' + (info.vd ? ' Прежнее видео этого товара будет заменено.' : ''),
+      '«' + (info.uz || info.name) + '» mahsuloti uchun videoni shu yerga yuboring: ' + VIDEO_MAX_SEC + ' soniyadan uzun boʻlmasin va 20 MB dan oshmasin. Izohga oʻz matningizni yozishingiz mumkin. Men uni @' + ch + ' kanaliga «Buyurtma berish» tugmasi bilan joylayman va mahsulotga bogʻlayman.' + (info.vd ? ' Mahsulotning oldingi videosi almashtiriladi.' : ''));
   }
   async videoReceive(msg) {
     const uid = msg.from.id, chat = msg.chat.id;
@@ -9041,6 +9045,13 @@ export class Hub {
     /* Под постом кнопка «Открыть в приложении»: ссылка на Mini App открывает каталог продавца с этим товаром (в канале разрешены только кнопки-ссылки) */
     const bot = await this.botName();
     const cp = { chat_id: '@' + ch, from_chat_id: chat, message_id: msg.message_id, caption: info.cap || cleanStr(info.name + ' · ' + rec.name, 200) };   // подпись: цена, упаковка, описание на двух языках (videoCaption)
+    // продавец прислал видео со своим текстом: публикуем его текст (с оформлением), ссылку на товар из текста убираем — её заменяет кнопка
+    const own = typeof msg.caption === 'string' && msg.caption.trim() ? msg.caption : '';
+    if (own) {
+      VIDEO_LINK_RE.lastIndex = 0;
+      if (VIDEO_LINK_RE.test(own)) cp.caption = videoOwnCap(own); else delete cp.caption;
+      VIDEO_LINK_RE.lastIndex = 0;
+    }
     const mk = videoMarkup(bot, pend.did, pend.pid);
     if (mk) cp.reply_markup = mk;
     let res = await this.tg('copyMessage', cp);
@@ -9054,7 +9065,7 @@ export class Hub {
     }
     const mid = res.result.message_id, vd = ch + '/' + mid;
     const th = v.thumbnail || v.thumb || {};
-    const vx = { f: String(v.file_id || ''), t: String(th.file_id || ''), m: String(v.mime_type || '') };   // чтобы приложение могло проиграть ролик само
+    const vx = Object.assign({ f: String(v.file_id || ''), t: String(th.file_id || ''), m: String(v.mime_type || '') }, own ? { c: 1 } : {});   // чтобы приложение могло проиграть ролик само
     const set = (await shopCall(this.env, pend.did, '/__/video-set', { pid: pend.pid, vd, vx })).data;
     if (!set || !set.ok) {
       await this.tg('deleteMessage', { chat_id: '@' + ch, message_id: mid });
