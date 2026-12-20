@@ -1423,7 +1423,7 @@ const MAX_SAGENTS = 30, SAG_TERR_MAX = 40;
 const validGid = id => typeof id === 'string' && /^g[a-z0-9]{3,9}$/.test(id);
 /* План агента на месяц (сумма выданных заказов, 0 — без плана) и его процент от выданного (0–50, шаг 0,1). Проверяются только присланные поля. */
 const AG_PCT_MAX = 50;
-function agPlanPct(b, rec) {
+function agPlanPct(b, rec, own) {
   if (b.plan !== undefined) {
     const v = b.plan === null || b.plan === '' ? 0 : Number(b.plan);
     if (!Number.isInteger(v) || v < 0 || v > MAX_PAY) return 'bad_plan';
@@ -1446,7 +1446,99 @@ function agPlanPct(b, rec) {
     if (!Number.isInteger(v) || v < 0 || v > MAX_PAY) return 'bad_bonus';
     rec[f] = v;
   }
+  if (b.kx !== undefined) {
+    const kx = agKxClean(b.kx, own);
+    if (typeof kx === 'string') return kx;
+    rec.kx = kx;
+  }
   return '';
+}
+/* «Дополнительно» у цели: вид бонуса. fix — бонус за выполненную цель (как раньше); over — сверх цели: у денежных целей
+   r процентов от суммы сверх цели, у штучных r сум за каждую штуку сверх цели (плюс бонус за саму цель);
+   step — ступени [[процент цели, бонус]], агент получает бонус самой высокой пройденной ступени. mx — бонус не больше (0 — без потолка).
+   Доля визитов с заказом и товары в заказе — только fix и step: «сверх» у средних значений не имеет смысла.
+   wh — что считать (только у своего агента продавца, товары его каталога): {c: [категории]} или {p: [товары]}, до AG_WH_MAX;
+   у заказа считается только сумма и строки этих товаров, заказ без них не считается вовсе.
+   who — каких покупателей: 'new' (первый заказ у этой компании) или 'sleep' (вернувшийся «спящий»).
+   wr — где: районы покупателя (до AG_WR_MAX); заказы и визиты у покупателей других районов в эту цель не идут. */
+const AG_KX = ['s', 'n', 'm', 'v', 'c', 'p', 'a', 'q', 'd', 'r', 'F'], AG_KX_MONEY = ['s', 'm', 'd', 'F'], AG_KX_NOOVER = ['c', 'q'], AG_STEP_MAX = 5;
+const AG_KX_WH = ['s', 'n', 'm', 'a', 'r'], AG_KX_WHO = ['s', 'n', 'm', 'a', 'q'], AG_WH_MAX = 10, AG_WHO = ['new', 'sleep'];
+const AG_KX_WR = ['s', 'n', 'm', 'v', 'c', 'a', 'q', 'r'], AG_KX_WRV = ['v', 'c'], AG_WR_MAX = 20;
+/* pd — срок цели внутри месяца: 'w' — каждая неделя (пн–вс, первая и последняя неделя месяца обрезаны по месяцу, цель у суммы и количества
+   уменьшается по числу дней), бонус за каждую выполненную неделю; 'r' — свои даты df..dt внутри одного месяца, бонус один раз. Без pd — месяц. */
+const AG_KX_PD = ['s', 'n', 'm', 'v', 'c', 'a', 'q', 'r'], AG_PD_SUM = ['s', 'n', 'v', 'a', 'r'];
+const validDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
+function agKxClean(v, own) {
+  if (v === null) return {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'bad_goal_opts';
+  const out = {};
+  for (const g of Object.keys(v)) {
+    const x = v[g];
+    if (!AG_KX.includes(g) || !x || typeof x !== 'object') return 'bad_goal_opts';
+    const bt = x.bt === undefined ? 'fix' : x.bt;
+    if (!['fix', 'over', 'step'].includes(bt) || (bt === 'over' && AG_KX_NOOVER.includes(g))) return 'bad_goal_opts';
+    const o = { bt }, mx = x.mx === undefined || x.mx === null || x.mx === '' ? 0 : Number(x.mx);
+    if (!Number.isInteger(mx) || mx < 0 || mx > MAX_PAY) return 'bad_goal_opts';
+    if (mx) o.mx = mx;
+    if (bt === 'over') {
+      const r = Number(x.r), money = AG_KX_MONEY.includes(g);
+      if (!Number.isFinite(r) || r <= 0 || (money ? r > 100 || Math.round(r * 10) !== r * 10 : !Number.isInteger(r) || r > MAX_PAY)) return 'bad_goal_opts';
+      o.r = r;
+    }
+    if (bt === 'step') {
+      if (!Array.isArray(x.st) || !x.st.length || x.st.length > AG_STEP_MAX) return 'bad_goal_opts';
+      const st = [];
+      for (const s of x.st) {
+        if (!Array.isArray(s) || s.length !== 2) return 'bad_goal_opts';
+        const pc = Number(s[0]), bb = Number(s[1]);
+        if (!Number.isInteger(pc) || pc < 1 || pc > 500 || !Number.isInteger(bb) || bb < 0 || bb > MAX_PAY) return 'bad_goal_opts';
+        if (st.length && pc <= st[st.length - 1][0]) return 'bad_goal_opts';   // ступени по возрастанию, без повторов
+        st.push([pc, bb]);
+      }
+      o.st = st;
+    }
+    if (x.wh !== undefined && x.wh !== null) {
+      const w = x.wh, kk = w && typeof w === 'object' ? Object.keys(w) : [];
+      if (!own || !AG_KX_WH.includes(g) || kk.length !== 1 || !['c', 'p'].includes(kk[0])) return 'bad_goal_opts';
+      const ids = w[kk[0]];
+      if (!Array.isArray(ids) || !ids.length || ids.length > AG_WH_MAX || new Set(ids).size !== ids.length || !ids.every(validFp)) return 'bad_goal_opts';
+      o.wh = { [kk[0]]: ids.slice() };
+    }
+    if (x.who !== undefined && x.who !== null && x.who !== '' && x.who !== 'all') {
+      if (!AG_KX_WHO.includes(g) || !AG_WHO.includes(x.who)) return 'bad_goal_opts';
+      o.who = x.who;
+    }
+    if (x.wr !== undefined && x.wr !== null) {
+      const w = x.wr;
+      if (!AG_KX_WR.includes(g) || !Array.isArray(w) || !w.length || w.length > AG_WR_MAX || new Set(w).size !== w.length || !w.every(validTid)) return 'bad_goal_opts';
+      o.wr = w.slice();
+    }
+    if (x.pd !== undefined && x.pd !== null && x.pd !== '' && x.pd !== 'm') {
+      if (!AG_KX_PD.includes(g) || !['w', 'r'].includes(x.pd)) return 'bad_goal_opts';
+      o.pd = x.pd;
+      if (x.pd === 'r') {
+        if (!validDay(x.df) || !validDay(x.dt) || x.df > x.dt || x.df.slice(0, 7) !== x.dt.slice(0, 7)) return 'bad_goal_dates';
+        o.df = x.df; o.dt = x.dt;
+      }
+    }
+    if (bt !== 'fix' || mx || o.wh || o.who || o.wr || o.pd) out[g] = o;
+  }
+  return out;
+}
+/* бонус по цели x {g, t, v, b} с настройкой o: {got заработано, step пройденная ступень, next следующая} */
+function agGoalBonus(x, o) {
+  const met = x.v >= x.t;
+  if (!o || o.bt === 'fix' || !o.bt) return { got: met ? x.b : 0 };
+  let got = 0, extra = {};
+  if (o.bt === 'over') {
+    got = met ? x.b : 0;
+    if (x.v > x.t) got += AG_KX_MONEY.includes(x.g) ? Math.round((x.v - x.t) * o.r / 100) : Math.floor(x.v - x.t) * o.r;
+  } else if (o.bt === 'step') {
+    const pc = x.t > 0 ? x.v * 100 / x.t : 0;
+    for (const s of o.st) if (pc >= s[0]) { got = s[1]; extra.step = s[0]; } else if (!extra.next) extra.next = s[0];
+  }
+  if (o.mx && got > o.mx) got = o.mx;
+  return Object.assign({ got }, extra);
 }
 /* KPI агента на месяц: кроме плана по выданной сумме — цели по числу выданных заказов (kn), визитам у самой точки (kv)
    новым точкам, которые прошли проверку (kp), и сумме долгов, которую агент собрал наличными (kd, отменённые продавцом оплаты не считаются);
@@ -1465,6 +1557,8 @@ function agKpi(rec) {
   const o = { plan: Math.max(0, Math.round(Number(rec && rec.plan) || 0)), pct: Math.min(AG_PCT_MAX, Math.max(0, Number(rec && rec.pct) || 0)) };
   for (const f of AG_TGT.concat(AG_BON)) o[f] = Math.max(0, Math.round(Number(rec && rec[f]) || 0));
   o.fx = agFx(rec); o.fg = agFg(rec);
+  const kx = rec && rec.kx ? agKxClean(rec.kx, true) : {};   // уже проверено при сохранении
+  o.kx = typeof kx === 'string' ? {} : kx;
   return o;
 }
 /* Сколько агент собрал долгов наличными за месяц mon по записям agc: принятые оплаты без тех, что продавец потом отменил. */
@@ -1476,25 +1570,58 @@ function agCol(c, mon) {
    goals: [{g, t цель, v сделано, b бонус, ok}] только для поставленных целей; earn = процент + бонусы выполненных. */
 function agGoals(k, t, vis, pts, vo) {
   const goals = [], add = (g, tgt, v, b, can) => { if (tgt > 0) goals.push(Object.assign({ g, t: tgt, v, b, ok: can !== false && v >= tgt }, can === false ? { wait: 1 } : {})); };
-  const dn = Number(t.dn) || 0;
-  add('s', k.plan, Number(t.ds) || 0, k.bs);
-  add('n', k.kn, Number(t.dn) || 0, k.bn);
-  add('v', k.kv, Number(vis) || 0, k.bv);
+  // у цели с «что считать», «каких покупателей» или «где» свои итоги (agSumGoals, визиты — t.gv), у остальных — общие
+  const T = g => (t.gt && t.gt[g]) || t, V = g => (t.gv && t.gv[g] && !Array.isArray(t.gv[g]) ? t.gv[g] : { vis, vo });
+  const addV = (g, tgt, b) => { const r = agVal(g, T(g), V(g)); add(g, tgt, r.v, b, !r.wait); };
+  addV('s', k.plan, k.bs);
+  addV('n', k.kn, k.bn);
+  addV('v', k.kv, k.bv);
   add('p', k.kp, Number(pts) || 0, k.bp);
   add('d', k.kd, Number(t.col) || 0, k.bd);
-  add('a', k.ka, Number(t.akb) || 0, k.ba);
-  // доля визитов с заказом честна только на нескольких визитах: до AG_CONV_MIN цель ждёт (wait)
-  add('c', k.kc, vis > 0 ? Math.round((Number(vo) || 0) * 100 / vis) : 0, k.bc, vis >= AG_CONV_MIN);
-  add('m', k.km, dn ? Math.round((Number(t.ds) || 0) / dn) : 0, k.bm);
-  add('q', k.kq, dn ? Math.round((Number(t.q) || 0) * 10 / dn) / 10 : 0, k.bq);
-  add('r', k.kr, Number(t.wk) || 0, k.br);
+  addV('a', k.ka, k.ba);
+  addV('c', k.kc, k.bc);
+  addV('m', k.km, k.bm);
+  addV('q', k.kq, k.bq);
+  addV('r', k.kr, k.br);
   const fm = t.fm && typeof t.fm === 'object' ? t.fm : {}, fn = t.fn && typeof t.fn === 'object' ? t.fn : {}, fv = id => Math.max(0, Math.round(Number(fm[id]) || 0));
   for (const x of k.fx || []) goals.push({ g: 'f', t: x.t, v: fv(x.p), b: x.b, ok: fv(x.p) >= x.t, n: cleanStr(String(fn[x.p] || ''), 80) });
   if (k.fg && k.fg.t > 0 && k.fg.ps.length) {
     const v = k.fg.ps.reduce((a, id) => a + fv(id), 0);
     goals.push({ g: 'F', t: k.fg.t, v, b: k.fg.b, ok: v >= k.fg.t, n: k.fg.ps.map(id => cleanStr(String(fn[id] || ''), 80)).filter(Boolean).join(', ') });
   }
-  const pe = agEarn(t.ds, k.pct), bonus = goals.reduce((a, x) => a + (x.ok ? x.b : 0), 0);
+  const kx = k.kx || {};
+  // срок «неделя» или «свои даты»: цель считается по каждому отрезку месяца (t.pw — заказы, t.gv — визиты по отрезкам)
+  for (let i = goals.length - 1; i >= 0; i--) {
+    const x = goals[i], o = x.g === 'f' ? null : kx[x.g];
+    if (!o || !o.pd) continue;
+    const ws = (t.pw && t.pw[x.g]) || [];
+    if (!ws.length) { goals.splice(i, 1); continue; }   // свои даты в другом месяце: в этом месяце цели нет
+    x.pd = o.pd; if (o.pd === 'r') { x.df = o.df; x.dt = o.dt; }
+    const vw = t.gv && Array.isArray(t.gv[x.g]) ? t.gv[x.g] : [];
+    x.pw = ws.map((w, j) => {
+      const r = agVal(x.g, w.tt || {}, vw[j] || { vis: 0, vo: 0 }), days = Math.round((Date.parse(w.t) - Date.parse(w.f)) / 86400000) + 1;
+      const tg = o.pd === 'w' && AG_PD_SUM.includes(x.g) && days < 7 ? Math.max(1, Math.ceil(x.t * days / 7)) : x.t;
+      const bo = r.wait ? { got: 0 } : agGoalBonus({ g: x.g, t: tg, v: r.v, b: x.b }, o);
+      return Object.assign({ f: w.f, t: w.t, tg, v: r.v, ok: !r.wait && r.v >= tg }, r.wait ? { wait: 1 } : {}, bo);
+    });
+    const cur = x.pw[x.pw.length - 1];
+    Object.assign(x, { v: cur.v, t: cur.tg, ok: cur.ok, got: x.pw.reduce((a, w) => a + (w.got || 0), 0) });
+    if (cur.wait) x.wait = 1; else delete x.wait;
+    x.pdone = x.pw.filter(w => w.ok).length;
+  }
+  for (const x of goals) {
+    const o = x.g === 'f' ? null : kx[x.g];
+    if (o) {
+      x.bt = o.bt; if (o.st) x.st = o.st; if (o.r) x.r = o.r; if (o.mx) x.mx = o.mx;
+      if (o.who) x.who = o.who;
+      if (o.wr) x.wn = o.wr.map(id => cleanStr(String(t.tn && t.tn[id] || ''), 40)).filter(Boolean).join(', ') || '…';   // районы цели
+      if (o.wh) x.wl = cleanStr(String(t.wl && t.wl[x.g] || ''), 200) || '…';   // что считается: названия категорий или товаров
+    }
+    if (x.pw) { const c = x.pw[x.pw.length - 1]; if (c.step) x.step = c.step; if (c.next) x.next = c.next; continue; }   // бонус уже сложен по отрезкам
+    // доля визитов с заказом, пока визитов мало, бонуса не даёт ни при каком виде бонуса
+    Object.assign(x, x.wait ? { got: 0 } : agGoalBonus(x, o));
+  }
+  const pe = agEarn(t.ds, k.pct), bonus = goals.reduce((a, x) => a + (x.got || 0), 0);
   return { goals, pe, bonus, earn: pe + bonus };
 }
 /* Месяц для итогов агента: 'ГГГГ-ММ' не позже текущего, иначе текущий. */
@@ -1547,6 +1674,112 @@ function agDoneBuyers(list, got) {
   const set = new Set();
   if (got) for (const x of list) { const o = got.get(x.o); if (o && o.st === 'done' && x.b) set.add(x.b); }
   return set;
+}
+/* «Что считать» у цели: сумма и число разных товаров заказа только по выбранным категориям (wh.c) или товарам (wh.p); catOf: товар → категория */
+function agWhat(o, wh, catOf) {
+  let s = 0;
+  const ids = new Set();
+  for (const it of o.items || []) {
+    if (!it || !(wh.p ? wh.p.includes(it.id) : (wh.c || []).includes(catOf.get(it.id)))) continue;
+    s += lineSum(it.price, it.qty); ids.add(it.id || it.name);
+  }
+  return { s: Math.round(s), q: ids.size };
+}
+/* «что считать» по каждой цели с настройкой wh: {цель: {s, q}} для одного заказа */
+function agWhatAll(o, k, catOf) {
+  const out = {};
+  for (const g of Object.keys(k.kx || {})) if (k.kx[g].wh) out[g] = agWhat(o, k.kx[g].wh, catOf);
+  return out;
+}
+/* значение цели g по итогам заказов tt и визитам vv {vis, vo}; wait — доля визитов с заказом, пока визитов меньше AG_CONV_MIN */
+function agVal(g, tt, vv) {
+  const dn = Number(tt.dn) || 0, vis = Number(vv && vv.vis) || 0;
+  if (g === 's') return { v: Number(tt.ds) || 0 };
+  if (g === 'n') return { v: dn };
+  if (g === 'm') return { v: dn ? Math.round((Number(tt.ds) || 0) / dn) : 0 };
+  if (g === 'a') return { v: Number(tt.akb) || 0 };
+  if (g === 'q') return { v: dn ? Math.round((Number(tt.q) || 0) * 10 / dn) / 10 : 0 };
+  if (g === 'r') return { v: Number(tt.wk) || 0 };
+  if (g === 'v') return { v: vis };
+  if (g === 'c') return Object.assign({ v: vis > 0 ? Math.round((Number(vv.vo) || 0) * 100 / vis) : 0 }, vis >= AG_CONV_MIN ? {} : { wait: 1 });
+  return { v: 0 };
+}
+/* отрезки срока цели в месяце mon: [[с, по]] (дни); недели — только начавшиеся к today; null — срок «месяц» */
+function agWins(o, mon, today) {
+  if (!o || !o.pd) return null;
+  if (o.pd === 'r') return o.df.slice(0, 7) === mon ? [[o.df, o.dt]] : [];   // ещё не началась — видна с нулём
+  const y = Number(mon.slice(0, 4)), m = Number(mon.slice(5, 7)), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), out = [];
+  let f = '';
+  for (let d = 1; d <= last; d++) {
+    const day = mon + '-' + String(d).padStart(2, '0');
+    if (!f) f = day;
+    if (new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0 || d === last) { if (f <= today) out.push([f, day]); f = ''; }
+  }
+  return out;
+}
+/* итоги одной цели g с настройкой o по заказам l: who — новые (nw) или вернувшиеся «спящие» (w) покупатели, wr — районы покупателей,
+   wh — только суммы выбранных товаров, заказ без них не считается. Итоги agSum и _b — покупатели с выданным заказом */
+function agSumOne(list, got, o, g) {
+  let l = list.filter(x => (!o.who || (o.who === 'new' ? x.nw : x.w)) && (!o.wr || o.wr.includes(x.tr))), gg = got;
+  if (o.wh) {
+    if (!got) l = [];   // компания не ответила: без состава заказов выбранные товары не посчитать
+    else {
+      gg = new Map();
+      for (const x of l) { const e = got.get(x.o); if (e) { const w = e.gx && e.gx[g]; gg.set(x.o, Object.assign({}, e, { s: w ? w.s : 0, q: w ? w.q : 0, fm: {} })); } }
+      l = l.filter(x => { const e = gg.get(x.o); return !e || e.s > 0; });
+    }
+  }
+  return Object.assign(agSum(l, l.length ? gg : null), { _b: [...agDoneBuyers(l, gg)] });
+}
+/* Итоги для целей со своими настройками: {цель: итоги} */
+function agSumGoals(list, got, k) {
+  const gt = {};
+  for (const g of Object.keys(k.kx || {})) { const o = k.kx[g]; if (o.wh || o.who || o.wr) gt[g] = agSumOne(list, got, o, g); }
+  return gt;
+}
+/* Итоги целей со сроком «неделя» или «свои даты» по отрезкам: {цель: [{f, t, tt}]} */
+function agSumWins(list, got, k, mon, today) {
+  const pw = {};
+  for (const g of Object.keys(k.kx || {})) {
+    const o = k.kx[g], ws = agWins(o, mon, today);
+    if (ws) pw[g] = ws.map(w => ({ f: w[0], t: w[1], tt: agSumOne(list.filter(x => { const d = dayOf(x.t); return d >= w[0] && d <= w[1]; }), got, o, g) }));
+  }
+  return pw;
+}
+/* какие визиты нужны целям: {цель: {wr районы, ws отрезки}} для визитов (v) и доли визитов с заказом (c) */
+function agVisQ(k, mon, today) {
+  const out = {};
+  for (const g of AG_KX_WRV) {
+    const o = k.kx && k.kx[g];
+    if (!o || (!o.wr && !o.pd)) continue;
+    out[g] = {};
+    if (o.wr) out[g].wr = o.wr;
+    if (o.pd) out[g].ws = agWins(o, mon, today);
+  }
+  return out;
+}
+/* районы целей: {цель: [районы]} только для визитов (v, c) и есть ли районы у целей по заказам */
+const agWrAny = k => Object.values(k.kx || {}).some(x => x.wr);
+const agWrIds = k => [...new Set(Object.values(k.kx || {}).flatMap(x => x.wr || []))];
+/* итоги по нескольким компаниям (агент площадки): суммы складываются, точка у двух компаний — одна */
+function agJoinT(list) {
+  const a = { n: 0, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, q: 0, wk: 0 }, s = new Set();
+  for (const t of list) { for (const f of Object.keys(a)) a[f] += Number(t[f]) || 0; (t._b || []).forEach(b => s.add(b)); }
+  a.akb = s.size;
+  return a;
+}
+function agSumGoalsJoin(rows) {
+  const gt = {};
+  for (const g of new Set(rows.flatMap(r => Object.keys(r.gt || {})))) gt[g] = agJoinT(rows.map(r => r.gt && r.gt[g]).filter(Boolean));
+  return gt;
+}
+function agSumWinsJoin(rows) {
+  const pw = {};
+  for (const g of new Set(rows.flatMap(r => Object.keys(r.pw || {})))) {
+    const ws = (rows.find(r => r.pw && r.pw[g]) || {}).pw[g];
+    pw[g] = ws.map((w, i) => ({ f: w.f, t: w.t, tt: agJoinT(rows.map(r => r.pw && r.pw[g] && r.pw[g][i] && r.pw[g][i].tt).filter(Boolean)) }));
+  }
+  return pw;
 }
 /* Деньги, которые агент принял у покупателей в счёт долга: у компании agc:<ключ агента> = {id, n, cash, rows}; agcx — список ключей.
    Наличные лежат у агента, пока продавец не запишет «Получил от агента». */
@@ -3095,9 +3328,9 @@ export class Shop {
       const c = AGK_RE.test(String(b.k || '')) ? await this.st.get('agc:' + b.k) : null;
       const mon = /^\d{4}-\d{2}$/.test(String(b.mon || '')) ? b.mon : '';
       // фокусный товар — только у своего агента этой компании
-      const sg = /^u\d{1,15}$/.test(String(b.k || '')) ? await this.sagentOf(Number(String(b.k).slice(1))) : null, fids = sg ? agFocusIds(agKpi(sg)) : [];
-      const fn = await this.prodNames(fids);
-      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0, q: agLines(o), fm: agFocus(o, fids) })), cash: c ? Number(c.cash) || 0 : 0, col: mon ? agCol(c, mon) : 0, fn });
+      const sg = /^u\d{1,15}$/.test(String(b.k || '')) ? await this.sagentOf(Number(String(b.k).slice(1))) : null, sk = sg ? agKpi(sg) : null, fids = sk ? agFocusIds(sk) : [];
+      const fn = await this.prodNames(fids), wq = sk ? await this.agWhatCtx(sk) : null;
+      return json({ items: (await this.getOrders(ids)).map(o => this.agOrdRow(o, fids, sk, wq)), cash: c ? Number(c.cash) || 0 : 0, col: mon ? agCol(c, mon) : 0, fn, wl: wq ? wq.wl : {} });
     }
     // долг покупателя у этой компании и наличные агента здесь (для карточки покупателя у агента)
     if (path === '/__/agent-debt') {
@@ -3780,11 +4013,13 @@ export class Shop {
     if (!Number.isSafeInteger(suid) || suid <= 0 || !hb.ag || typeof hb.ag.k !== 'string') return json({ error: 'hub_down' }, 502);
     const f = body.form;
     const form = { name: buyer.name, phone: buyer.phone, mode: f.mode, address: f.address, region: f.region, date: f.date, time: f.time, comment: f.comment, fp: f.fp };
+    // новый покупатель для этой компании: до этого заказа у неё не было ни одного его заказа
+    const prev = await this.getClient(suid), nw = !prev || !(Number(prev.n) > 0);
     const res = await this.placeOrder(u, Object.assign({}, body, { form }), { uid: suid, bid: buyer.id, k: hb.ag.k, n: cleanStr(hb.ag.n || '', 40) });
     if (res.status === 200) {
       try {
         const d = await res.clone().json();
-        if (d && d.order) await hubCall(this.env, '/__/agent-ordered', { k: hb.ag.k, bid: buyer.id, did: this.did, oid: d.order.id, total: d.order.total });
+        if (d && d.order) await hubCall(this.env, '/__/agent-ordered', { k: hb.ag.k, bid: buyer.id, did: this.did, oid: d.order.id, total: d.order.total, nw });
       } catch (e) { console.error('agent ordered failed', e && e.message || e); }
     }
     return res;
@@ -5211,6 +5446,21 @@ export class Shop {
      Агент работает с общей базой покупателей площадки, но только в районах, которые выбрал продавец, и заказывает только у этой компании. */
   async sgGet(id) { const g = validGid(id) ? await this.st.get('sg:' + id) : null; return g && typeof g === 'object' ? g : null; }
   /* название товара каталога для подписи фокусного товара */
+  /* для «что считать»: товар → категория и подписи целей {цель: «Крупы, Мука»}; null, если у агента таких целей нет */
+  async agWhatCtx(k) {
+    const gs = Object.keys(k.kx || {}).filter(g => k.kx[g].wh);
+    if (!gs.length) return null;
+    const pr = await this.getProd(), catOf = new Map(pr.items.map(x => [x.id, x.cat])), wl = {};
+    const cn = new Map(pr.cats.map(x => [x.id, cleanStr(x.name || '', 60)])), pn = new Map(pr.items.map(x => [x.id, cleanStr(x.name || '', 60)]));
+    for (const g of gs) { const w = k.kx[g].wh; wl[g] = (w.p ? w.p.map(id => pn.get(id)) : w.c.map(id => cn.get(id))).filter(Boolean).join(', '); }
+    return { catOf, wl };
+  }
+  /* заказ для итогов агента: состояние, сумма, товары, фокусные товары и «что считать» по целям */
+  agOrdRow(o, fids, k, wq) {
+    const r = { o: o.id, st: o.status, s: Number(o.total) || 0, q: agLines(o), fm: agFocus(o, fids) };
+    if (wq) r.gx = agWhatAll(o, k, wq.catOf);
+    return r;
+  }
   async prodNames(ids) {
     const out = {};
     if (!ids.length) return out;
@@ -5264,15 +5514,20 @@ export class Shop {
     const g = await this.sgGet(m[1]), sub = m[2];
     if (!g) return json({ error: 'not_found' }, 404);
     if (!sub && method === 'PUT') {
-      const r = await this.readBody(request, 3000);
+      const r = await this.readBody(request, 8000);
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
       const b = r.body;
       if (b.name !== undefined) { g.name = cleanStr(b.name, 40); if (g.name.length < 2) return json({ error: 'bad_name' }, 400); }
       if (b.phone !== undefined) { g.phone = cleanStr(b.phone, 25); if (g.phone && !phoneOk(g.phone)) return json({ error: 'bad_phone' }, 400); }
       if (b.terr !== undefined) { const t = this.sgTerr(b.terr); if (!t) return json({ error: 'bad_terr' }, 400); g.terr = t; }
       if (b.on !== undefined) g.on = b.on !== false;
-      const pe = agPlanPct(b, g);
+      const pe = agPlanPct(b, g, true);
       if (pe) return json({ error: pe }, 400);
+      // «что считать»: категории и товары только из своего каталога
+      if (b.kx !== undefined && g.kx && Object.values(g.kx).some(x => x.wh)) {
+        const pr = await this.getProd(), cs = new Set(pr.cats.map(x => x.id)), ps = new Set(pr.items.map(x => x.id));
+        for (const x of Object.values(g.kx)) if (x.wh && !(x.wh.c || []).every(id => cs.has(id)) || x.wh && !(x.wh.p || []).every(id => ps.has(id))) return json({ error: 'bad_product' }, 400);
+      }
       if (b.fp !== undefined) {
         if (b.fp === '' || b.fp === null) delete g.fp;
         else if (!validFp(b.fp) || !(await this.getProd()).items.some(x => x.id === b.fp)) return json({ error: 'bad_product' }, 400);
@@ -5317,22 +5572,28 @@ export class Shop {
     }
     // итоги агента за месяц в этой компании: номера заказов из его журнала на площадке, состояние — по своим заказам
     if (sub === 'stats' && method === 'GET') {
-      const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(new URL(request.url).searchParams.get('mon'), cur);
-      let list = [], err = false, vis = 0, pts = 0, vo = 0;
+      const today = dayOf(new Date().toISOString()), cur = today.slice(0, 7), mon = agMon(new URL(request.url).searchParams.get('mon'), cur);
+      let list = [], err = false, vis = 0, pts = 0, vo = 0, gv = null, tn = {};
       if (g.uid) {
         try {
-          const r = await hubCall(this.env, '/__/agent-log', { k: 'u' + g.uid, mon, d: this.did, acts: 1 });
+          const kk = agKpi(g), wr = agWrAny(kk), vq = agVisQ(kk, mon, today);
+          const r = await hubCall(this.env, '/__/agent-log', Object.assign({ k: 'u' + g.uid, mon, d: this.did, acts: 1 }, wr ? { tr: 1, tn: agWrIds(kk) } : {}, Object.keys(vq).length ? { vq } : {}));
           list = r && Array.isArray(r.items) ? r.items : [];
           vis = Number(r && r.vis) || 0; pts = Number(r && r.pts) || 0; vo = Number(r && r.vo) || 0;
+          if (r && r.gv) gv = r.gv;
+          if (r && r.tn) tn = r.tn;
         }
         catch (e) { console.error('agent log failed', e && e.message || e); err = true; }
       }
-      const fids = agFocusIds(agKpi(g));
-      const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, { st: o.status, s: Number(o.total) || 0, q: agLines(o), fm: agFocus(o, fids) }]));
-      const t = agSum(list, got), k = agKpi(g);
+      const k = agKpi(g), fids = agFocusIds(k), wq = await this.agWhatCtx(k);
+      const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, this.agOrdRow(o, fids, k, wq)]));
+      const t = agSum(list, got);
+      t.gt = agSumGoals(list, got, k); t.pw = agSumWins(list, got, k, mon, today); t.wl = wq ? wq.wl : {}; t.gv = gv; t.tn = tn;
       t.col = g.uid ? agCol(await this.st.get('agc:u' + g.uid), mon) : 0;
       t.fn = await this.prodNames(fids);
-      return json(Object.assign({ mon, cur, plan: k.plan, pct: k.pct, vis, pts, vo, err }, t, agGoals(k, t, vis, pts, vo)));
+      const res = Object.assign({ mon, cur, plan: k.plan, pct: k.pct, vis, pts, vo, err }, t, agGoals(k, t, vis, pts, vo));
+      delete res.gt; delete res.pw; delete res.wl; delete res.gv; delete res.tn;
+      return json(res);
     }
     if (sub === 'link' && method === 'POST') {
       if (g.tok) await this.st.delete('sgt:' + g.tok);
@@ -6498,7 +6759,18 @@ export class Hub {
       const k = String(b.k || ''), mon = String(b.mon || '');
       if (!/^(a[a-z0-9]{3,10}|[ou]\d{1,15})$/.test(k) || !/^\d{4}-\d{2}$/.test(mon) || !validDid(b.d)) return json({ error: 'bad_request' }, 400);
       const out = { items: ((await this.st.get('ao:' + k + ':' + mon)) || []).filter(x => x.d === b.d) };
-      if (b.acts) Object.assign(out, await this.agentActs(k, mon));
+      // цели с «где»: магазину нужен район покупателя у каждого заказа, визиты по районам и названия районов
+      const vq = {};
+      if (b.vq && typeof b.vq === 'object') for (const g of AG_KX_WRV) {
+        const q = b.vq[g];
+        if (!q || typeof q !== 'object') continue;
+        vq[g] = {};
+        if (Array.isArray(q.wr) && q.wr.length && q.wr.every(validTid)) vq[g].wr = q.wr.slice(0, AG_WR_MAX);
+        if (Array.isArray(q.ws)) vq[g].ws = q.ws.filter(w => Array.isArray(w) && validDay(w[0]) && validDay(w[1])).slice(0, 31);
+      }
+      if (b.tr) { const tr = await this.buyerTerr(out.items.map(x => x.b)); out.items = out.items.map(x => tr.has(x.b) ? Object.assign({}, x, { tr: tr.get(x.b) }) : x); }
+      if (b.acts) Object.assign(out, await this.agentActs(k, mon, vq));
+      if (Array.isArray(b.tn)) out.tn = await this.terrNames(b.tn.filter(validTid).slice(0, 200));
       return json(out);
     }
     if (path === '/__/ordered') {
@@ -7016,6 +7288,7 @@ export class Hub {
     // покупатель «спал»: заказывал раньше, но последний заказ был SLEEP_DAYS дней назад и больше — агент его вернул
     const br = await this.st.get('b:' + b.bid), lo = br ? loOf(br, null) : '';
     if (lo && lo < new Date(Date.now() - SLEEP_DAYS * 86400000).toISOString()) e.w = 1;
+    if (b.nw === true) e.nw = 1;   // первый заказ покупателя у этой компании
     if (log.length < AG_LOG_MAX) log.push(e);
     const upd = { ['ao:' + k + ':' + mon]: log };
     // визит за сегодня (если агент уже отметил «Был») помечается как визит с заказом
@@ -7088,25 +7361,35 @@ export class Hub {
   /* «План и итоги» агента за месяц: по компаниям из его журнала заказов; состояние заказов спрашиваем у компаний.
      План и процент: у агента площадки общие (ставит владелец), у своего агента продавца — у каждой компании свои (ставит продавец). */
   async agentStats(role, k, q) {
-    const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(q, cur), acts = await this.agentActs(k, mon);
-    const log = (await this.st.get('ao:' + k + ':' + mon)) || [];
+    const today = dayOf(new Date().toISOString()), cur = today.slice(0, 7), mon = agMon(q, cur), acts = await this.agentActs(k, mon);
+    let log = (await this.st.get('ao:' + k + ':' + mon)) || [];
+    const own = role.r === 'agent' && role.ag.sa ? new Map(role.ag.sa.map(x => [x.d, x])) : null;
+    // цели с «где»: район покупателя у каждого заказа, названия районов
+    const kps = own ? [...own.values()].map(agKpi) : role.r === 'agent' ? [agKpi(role.ag)] : [];
+    const tn = kps.some(agWrAny) ? await this.terrNames([...new Set(kps.flatMap(agWrIds))]) : {};
+    if (kps.some(agWrAny)) { const tr = await this.buyerTerr(log.map(x => x.b)); log = log.map(x => tr.has(x.b) ? Object.assign({}, x, { tr: tr.get(x.b) }) : x); }
     const byD = new Map();
     log.forEach(x => { const a = byD.get(x.d) || []; a.push(x); byD.set(x.d, a); });
-    const own = role.r === 'agent' && role.ag.sa ? new Map(role.ag.sa.map(x => [x.d, x])) : null;
     if (own) for (const d of own.keys()) if (!byD.has(d)) byD.set(d, []);   // компания своего агента видна и без заказов (план стоит)
     for (const d of (await this.st.get('agcd:' + k)) || []) if (!byD.has(d) && (!own || own.has(d))) byD.set(d, []);   // и компания, где у агента деньги на руках
     const recs = new Map((await this.allRecs()).map(r => [r.id, r]));
-    const rows = [];
+    const rows = [], agKpiP = role.r === 'agent' && !own ? agKpi(role.ag) : null;
     for (const [d, list] of byD) {
-      let got = null, cash = 0, col = 0, fn = {}, ok = false;
+      let got = null, cash = 0, col = 0, fn = {}, wl = {}, ok = false;
       try {
         const r = await shopCall(this.env, d, '/__/agent-orders', { ids: list.map(x => x.o), k, mon });
-        if (r && r.ok && r.data && Array.isArray(r.data.items)) { ok = true; got = new Map(r.data.items.map(x => [x.o, x])); cash = Number(r.data.cash) || 0; col = Number(r.data.col) || 0; fn = r.data.fn && typeof r.data.fn === 'object' ? r.data.fn : {}; }
+        if (r && r.ok && r.data && Array.isArray(r.data.items)) { ok = true; got = new Map(r.data.items.map(x => [x.o, x])); cash = Number(r.data.cash) || 0; col = Number(r.data.col) || 0; fn = r.data.fn && typeof r.data.fn === 'object' ? r.data.fn : {}; wl = r.data.wl && typeof r.data.wl === 'object' ? r.data.wl : {}; }
       } catch (e) { console.error('agent orders failed', e && e.message || e); }
       const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, list.length ? got : null), { cash, col, fn, _b: [...agDoneBuyers(list, got)] });
       if (!ok) row.err = 1;
-      const sa = own && own.get(d);
-      if (sa) { const kp = agKpi(sa); Object.assign(row, kp, agGoals(kp, row, acts.vis, acts.pts, acts.vo)); }
+      const sa = own && own.get(d), kp = sa ? agKpi(sa) : role.r === 'agent' && !own ? agKpiP : null;
+      if (kp) { row.gt = agSumGoals(list, list.length ? got : null, kp); row.pw = agSumWins(list, list.length ? got : null, kp, mon, today); }
+      if (sa) {
+        row.wl = wl; row.tn = tn;
+        const vq = agVisQ(kp, mon, today);
+        if (Object.keys(vq).length) row.gv = (await this.agentActs(k, mon, vq)).gv;
+        Object.assign(row, kp, agGoals(kp, row, acts.vis, acts.pts, acts.vo));
+      }
       rows.push(row);
     }
     rows.sort((a, b) => b.ds - a.ds || b.n - a.n || String(a.name).localeCompare(String(b.name)));
@@ -7114,20 +7397,53 @@ export class Hub {
     rows.forEach(r => { for (const f of Object.keys(tot)) tot[f] += r[f]; });
     tot.akb = new Set(rows.flatMap(r => r._b || [])).size;
     tot.wk = rows.reduce((a, r) => a + (r.wk || 0), 0);   // одна точка, заказавшая у двух компаний, — одна активная точка
-    rows.forEach(r => { delete r._b; });
+    if (agKpiP) {
+      tot.gt = agSumGoalsJoin(rows); tot.pw = agSumWinsJoin(rows); tot.tn = tn;
+      const vq = agVisQ(agKpiP, mon, today);
+      if (Object.keys(vq).length) tot.gv = (await this.agentActs(k, mon, vq)).gv;
+      // свои даты и недели без единой компании: отрезки всё равно нужны, чтобы цель была видна
+      for (const g of Object.keys(agKpiP.kx || {})) if (!tot.pw[g]) { const ws = agWins(agKpiP.kx[g], mon, today); if (ws) tot.pw[g] = ws.map(w => ({ f: w[0], t: w[1], tt: {} })); }
+    }
+    rows.forEach(r => { delete r._b; delete r.gt; delete r.pw; delete r.wl; delete r.gv; delete r.tn; });
     const out = Object.assign({ mon, cur, rows, tot, own: !!own }, acts);
-    if (role.r === 'agent' && !own) { const kp = agKpi(role.ag); Object.assign(out, kp, agGoals(kp, tot, acts.vis, acts.pts, acts.vo)); }
+    if (agKpiP) { Object.assign(out, agKpiP, agGoals(agKpiP, tot, acts.vis, acts.pts, acts.vo)); delete tot.gt; delete tot.pw; delete tot.gv; delete tot.tn; }
     else if (own) out.earn = rows.reduce((a, r) => a + (r.earn || 0), 0);
     return out;
   }
   /* Для целей агента за месяц: визиты у самой точки (отмечены не дальше AG_NEAR_KM от точки на карте или у точки нет места на карте)
      и новые точки агента, которые прошли проверку в этом месяце. */
-  async agentActs(k, mon) {
+  async agentActs(k, mon, vq) {
     const y = Number(mon.slice(0, 4)), m = Number(mon.slice(5, 7)), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), keys = [];
     for (let d = 1; d <= last; d++) keys.push('vz:' + k + ':' + mon + '-' + String(d).padStart(2, '0'));
     let vis = 0, vo = 0;
-    (await this.st.get(keys)).forEach(a => { if (Array.isArray(a)) a.forEach(x => { if (!(Number(x && x.km) > AG_NEAR_KM)) { vis++; if (x.o) vo++; } }); });
-    return { vis, vo, pts: Number(await this.st.get('apk:' + k + ':' + mon)) || 0 };
+    const near = [];
+    const got = await this.st.get(keys);
+    keys.forEach(key => { const a = got.get(key); if (Array.isArray(a)) a.forEach(x => { if (x && !(Number(x.km) > AG_NEAR_KM)) { vis++; if (x.o) vo++; near.push(Object.assign({ day: key.slice(-10) }, x)); } }); });
+    const out = { vis, vo, pts: Number(await this.st.get('apk:' + k + ':' + mon)) || 0 };
+    // визиты для целей с «где» (только у покупателей выбранных районов) и со сроком (по отрезкам месяца)
+    const gs = Object.keys(vq || {});
+    if (gs.length) {
+      const tr = gs.some(g => vq[g].wr) ? await this.buyerTerr(near.map(x => x.b)) : new Map();
+      const cnt = l => ({ vis: l.length, vo: l.filter(x => x.o).length });
+      out.gv = {};
+      for (const g of gs) {
+        const q = vq[g], l = near.filter(x => !q.wr || q.wr.includes(tr.get(x.b)));
+        out.gv[g] = Array.isArray(q.ws) ? q.ws.map(w => cnt(l.filter(x => x.day >= w[0] && x.day <= w[1]))) : cnt(l);
+      }
+    }
+    return out;
+  }
+  /* район каждого покупателя: Map(покупатель → район) */
+  async buyerTerr(bids) {
+    const ids = [...new Set(bids.filter(validBid))], recs = await this.getMany(ids.map(id => 'b:' + id)), out = new Map();
+    ids.forEach(id => { const r = recs.get('b:' + id); if (r && r.terr) out.set(id, r.terr); });
+    return out;
+  }
+  /* названия районов {район: название} */
+  async terrNames(ids) {
+    const out = {};
+    if (ids.length) for (const t of await this.terrs()) if (ids.includes(t.id)) out[t.id] = t.name;
+    return out;
   }
   /* Поля записи из запроса: проверяет только присланные. role решает, какие территории можно выбрать. */
   async baseFields(b, role) {
@@ -7699,7 +8015,7 @@ export class Hub {
       // итоги агента площадки за месяц: те же, что видит сам агент в «План и итоги»
       if (am[2] === '/stats' && method === 'GET') return json(await this.agentStats({ r: 'agent', ag: a }, a.id, new URL(request.url).searchParams.get('mon')));
       if (am[2] === '/stats') return json({ error: 'not_found' }, 404);
-      const r = await this.readBody(request, 3000);
+      const r = await this.readBody(request, 8000);
       if (r.err) return json({ error: 'bad_request' }, 400);
       const b = r.body && typeof r.body === 'object' ? r.body : {};
       if (am[2] && method === 'POST') {
@@ -7730,6 +8046,7 @@ export class Hub {
         }
         const pe = agPlanPct(b, a);
         if (pe) return json({ error: pe }, 400);
+        if (b.kx !== undefined && agWrAny(agKpi(a))) { const have = new Set((await this.terrs()).map(t => t.id)); if (!agWrIds(agKpi(a)).every(t => have.has(t))) return json({ error: 'bad_terr' }, 400); }
         await this.st.put('a:' + a.id, a);
         return json(await this.peopleState());
       }
