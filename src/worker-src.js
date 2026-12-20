@@ -181,7 +181,8 @@ const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,24}$/.test(id)
    Ставит только бот, когда продавец прислал ему видео; приложение vd не задаёт (sanitizeProd берёт его из сохранённых данных). */
 const VIDEO_CH = 'sarbon_video';            // канал по умолчанию, владелец меняет в приложении
 const VIDEO_MAX_SEC = 60;                   // длиннее — бот не принимает
-const VIDEO_MAX_BYTES = 20 * 1024 * 1024;   // тяжелее — тоже: бот может скачать у Telegram файл не больше 20 МБ, а приложению видео отдаёт наш сервер
+const VIDEO_MAX_BYTES = 20 * 1024 * 1024;   // в приложении играет ролик не тяжелее: бот может скачать у Telegram файл не больше 20 МБ, а приложению видео отдаёт наш сервер
+const VIDEO_UP_BYTES = 50 * 1024 * 1024;    // в канал можно до 50 МБ: бот копирует пост, не скачивая файл; тяжелее 20 МБ в приложении — кнопка «Открыть в Telegram»
 const VIDEO_WAIT_MS = 15 * 60 * 1000;       // сколько бот ждёт видео после нажатия «Добавить видео»
 const VIDEO_DAY_MAX = 30;                   // видео от одного человека в сутки
 const TG_MINIAPP = 'app';                   // короткое имя Mini App в BotFather (t.me/<бот>/app): по нему кнопка под видео в канале открывает приложение сразу на товаре
@@ -9017,8 +9018,8 @@ export class Hub {
     }
     const ch = await this.vch();
     await this.st.put('vp:' + uid, { did, pid, t: Date.now() });
-    await say('Отправьте сюда видео для товара «' + info.name + '»: не длиннее ' + VIDEO_MAX_SEC + ' секунд и не больше 20 МБ. Можно со своим текстом в подписи. Я опубликую его в канале @' + ch + ' с кнопкой «Заказать» и привяжу к товару.' + (info.vd ? ' Прежнее видео этого товара будет заменено.' : ''),
-      '«' + (info.uz || info.name) + '» mahsuloti uchun videoni shu yerga yuboring: ' + VIDEO_MAX_SEC + ' soniyadan uzun boʻlmasin va 20 MB dan oshmasin. Izohga oʻz matningizni yozishingiz mumkin. Men uni @' + ch + ' kanaliga «Buyurtma berish» tugmasi bilan joylayman va mahsulotga bogʻlayman.' + (info.vd ? ' Mahsulotning oldingi videosi almashtiriladi.' : ''));
+    await say('Отправьте сюда видео для товара «' + info.name + '»: не длиннее ' + VIDEO_MAX_SEC + ' секунд и не больше 50 МБ. Можно со своим текстом в подписи. Я опубликую его в канале @' + ch + ' с кнопкой «Заказать» и привяжу к товару.' + (info.vd ? ' Прежнее видео этого товара будет заменено.' : ''),
+      '«' + (info.uz || info.name) + '» mahsuloti uchun videoni shu yerga yuboring: ' + VIDEO_MAX_SEC + ' soniyadan uzun boʻlmasin va 50 MB dan oshmasin. Izohga oʻz matningizni yozishingiz mumkin. Men uni @' + ch + ' kanaliga «Buyurtma berish» tugmasi bilan joylayman va mahsulotga bogʻlayman.' + (info.vd ? ' Mahsulotning oldingi videosi almashtiriladi.' : ''));
   }
   async videoReceive(msg) {
     const uid = msg.from.id, chat = msg.chat.id;
@@ -9030,7 +9031,7 @@ export class Hub {
     }
     const v = msg.video || msg.document || {};
     if (msg.video && Number(v.duration) > VIDEO_MAX_SEC) { await say('Видео длиннее ' + VIDEO_MAX_SEC + ' секунд. Пришлите покороче.', 'Video ' + VIDEO_MAX_SEC + ' soniyadan uzun. Qisqaroq yuboring.'); return; }
-    if (Number(v.file_size) > VIDEO_MAX_BYTES) { await say('Видео больше 20 МБ. Пришлите файл поменьше.', 'Video 20 MB dan katta. Kichikroq fayl yuboring.'); return; }
+    if (Number(v.file_size) > VIDEO_UP_BYTES) { await say('Видео больше 50 МБ. Пришлите файл поменьше.', 'Video 50 MB dan katta. Kichikroq fayl yuboring.'); return; }
     const rec = await this.videoCan(uid, pend.did);
     const info = rec ? (await shopCall(this.env, pend.did, '/__/video-info', { pid: pend.pid })).data : null;
     if (!rec || !info || !info.ok) {

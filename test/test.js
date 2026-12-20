@@ -11263,13 +11263,13 @@ await t('видео товара: продавец жмёт «Добавить �
   await startMsg(DIL, 'v_' + sid + '_p1');
   const ask = lastTg('sendMessage', p => /Отправьте сюда видео/.test(p.text));
   assert.ok(ask && /Масло подсолнечное/.test(ask.payload.text) && /Kungaboqar yogʻi/.test(ask.payload.text), 'бот называет товар на обоих языках');
-  assert.ok(/60/.test(ask.payload.text) && /20 МБ/.test(ask.payload.text) && /20 MB/.test(ask.payload.text) && !/50/.test(ask.payload.text) && /@sarbon_video/.test(ask.payload.text), 'лимиты и канал названы');
+  assert.ok(/60/.test(ask.payload.text) && /50 МБ/.test(ask.payload.text) && /50 MB/.test(ask.payload.text) && !/20 МБ/.test(ask.payload.text) && /@sarbon_video/.test(ask.payload.text), 'лимиты и канал названы');
   // слишком длинное и слишком тяжёлое не публикуются, ожидание сохраняется
   tgLog = [];
   await vmsg(DIL, { video: { duration: 61, file_size: 1e6 } }, 502);
   assert.ok(lastTg('sendMessage', p => /длиннее 60/.test(p.text) && /uzun/.test(p.text)));
-  await vmsg(DIL, { video: { file_id: VID_ID, duration: 10, file_size: 25 * 1024 * 1024 } }, 503);
-  assert.ok(lastTg('sendMessage', p => /больше 20 МБ/.test(p.text) && /20 MB/.test(p.text)));
+  await vmsg(DIL, { video: { file_id: VID_ID, duration: 10, file_size: 55 * 1024 * 1024 } }, 503);
+  assert.ok(lastTg('sendMessage', p => /больше 50 МБ/.test(p.text) && /50 MB/.test(p.text)));
   assert.equal(tgAll('copyMessage').length, 0);
   // нормальное видео: копия в канал с подписью «товар · продавец», привязка, ответ с кнопкой «Открыть»
   tgLog = [];
@@ -11331,6 +11331,18 @@ await t('видео товара: продавец жмёт «Добавить �
   c2.items = c2.items.filter(i => i.id !== 'p2');
   assert.equal((await callS(sid, 'PUT', '/api/admin/products', { init: iD(), body: { prod: c2 } })).status, 200);
   assert.ok(lastTg('deleteMessage', p => p.message_id === Number(vdP2.split('/')[1])), 'видео удалённого товара убрано из канала');
+});
+
+await t('видео от 20 до 50 МБ: бот публикует его в канал с кнопкой и привязывает к товару (файл не скачивает)', async () => {
+  const { sid } = await shopWorld('Видео Тяжёлое');
+  await startMsg(DIL, 'v_' + sid + '_p1');
+  tgLog = [];
+  await send({ update_id: 9960, message: { message_id: 840, from: DIL, chat: { id: DIL.id, type: 'private' }, caption: 'Свежие окорочка', video: { file_id: VID_ID, duration: 30, file_size: 48 * 1024 * 1024 } } });
+  const cp = lastTg('copyMessage');
+  assert.ok(cp && cp.payload.chat_id === '@sarbon_video' && cp.payload.reply_markup.inline_keyboard[0][0].text === '🛒 Buyurtma berish · Заказать', 'опубликовано с кнопкой');
+  assert.equal(tgAll('getFile').length, 0, 'файл не скачивается');
+  const it = (await jsonOf(await callS(sid, 'GET', '/api/config', { init: iD() }))).prod.items.find(i => i.id === 'p1');
+  assert.ok(/^sarbon_video\/\d+$/.test(it.vd), 'видео привязано к товару');
 });
 
 await t('видео со своим текстом продавца: текст остаётся, ссылка на товар из текста убирается (её заменяет кнопка «Заказать»), правка товара текст не трогает', async () => {
