@@ -8410,7 +8410,10 @@ function agGoalHTML(x,past){
   else if(past)note=x.b>0?L('Бонус за цель: ','Maqsad uchun bonus: ')+money(x.b):'';
   else if(AG_AVG.includes(x.g))note=x.b>0?L('Бонус '+money(x.b)+', когда в среднем будет '+num(x.t),money(x.b)+' bonus — oʻrtacha '+num(x.t)+' boʻlganda'):L('Цель: в среднем '+num(x.t),'Maqsad: oʻrtacha '+num(x.t));
   else{const left=G[1](x.t-x.v);note=x.b>0?L('До бонуса '+money(x.b)+' осталось '+left,money(x.b)+' bonusgacha yana '+left):L('Осталось '+left,'Yana '+left)}
+  // что и каких покупателей считает цель
+  const sc=[x.wl?L('Считаются: ','Hisoblanadi: ')+x.wl:'',x.who==='new'?L('только новые покупатели','faqat yangi xaridorlar'):x.who==='sleep'?L('только вернувшиеся покупатели','faqat qaytgan xaridorlar'):''].filter(Boolean).join(' · ');
   return '<div class="aggoal"><div class="dmeta"><b>'+esc(G[0]()+(x.n?': '+x.n:''))+'</b> · '+esc(num(x.v)+L(' из ',' / ')+num(x.t))+' · '+p+'%</div>'
+    +(sc?'<div class="dmeta agsc">'+esc(sc)+'</div>':'')
     +'<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+w+'" aria-label="'+esc(G[0]())+'"><i style="width:'+w+'%"></i></div>'
     +ex+(note?'<div class="dmeta">'+esc(note)+'</div>':'')+'</div>';
 }
@@ -8515,7 +8518,45 @@ const AG_CARDS=()=>[
 ];
 /* «Дополнительно» у цели g: вид бонуса (сумма за цель, сверх цели, ступени) и потолок бонуса. Открывается кнопкой, форма остаётся короткой.
    Поля читает agKxRead; ступени добавляются на месте, без перерисовки формы. */
-const agKxSum=(g,o)=>!o?'':((o.bt==='step'?L('ступени ','bosqichlar ')+(o.st||[]).map(x=>x[0]).join(' / ')+'%':o.bt==='over'?(AG_MONEY.includes(g)?'+'+fmtPct(o.r)+'% '+L('сверх цели','maqsaddan ortigʻi'):'+'+money(o.r)+' '+L('за каждую сверх цели','maqsaddan ortiq har biriga')):'')+(o.mx?(o.bt&&o.bt!=='fix'?' · ':'')+L('не больше ','koʻpi bilan ')+money(o.mx):''));
+const agKxSum=(g,o)=>!o?'':[o.bt==='step'?L('ступени ','bosqichlar ')+(o.st||[]).map(x=>x[0]).join(' / ')+'%':o.bt==='over'?(AG_MONEY.includes(g)?'+'+fmtPct(o.r)+'% '+L('сверх цели','maqsaddan ortigʻi'):'+'+money(o.r)+' '+L('за каждую сверх цели','maqsaddan ortiq har biriga')):'',
+  o.mx&&o.bt!=='fix'?L('не больше ','koʻpi bilan ')+money(o.mx):'',
+  o.wh?L('только ','faqat ')+(o.wh.c?o.wh.c.map(agCNm):(o.wh.p||[]).map(agPNm)).join(', '):'',
+  o.who==='new'?L('новые покупатели','yangi xaridorlar'):o.who==='sleep'?L('вернувшиеся покупатели','qaytgan xaridorlar'):''].filter(Boolean).join(' · ');
+/* «Что считать» (только свой агент продавца: категории и товары его каталога) и «Каких покупателей» */
+const AG_WH=['s','n','m','a','r'],AG_WHO=['s','n','m','a','q'];
+const agCNm=cid=>{const c=((S.prod&&S.prod.cats)||[]).find(x=>x.id===cid);return c?(LANG==='uz'&&c.uz?c.uz:c.name):cid};
+const agCatOpts=first=>'<option value="">'+esc(first)+'</option>'+((S.prod&&S.prod.cats)||[]).map(c=>'<option value="'+esc(c.id)+'">'+esc(LANG==='uz'&&c.uz?c.uz:c.name)+'</option>').join('');
+const agWhChip=(kind,v)=>'<span class="agchip" data-v="'+esc(v)+'">'+esc(kind==='c'?agCNm(v):agPNm(v))+'<button type="button" data-act="agfgdel" aria-label="'+esc(L('Убрать','Olib tashlash'))+'">✕</button></span>';
+function agWhHTML(pre,k,g,o,dis){
+  let h='';
+  if(pre==='sg'&&AG_WH.includes(g)){
+    const wh=o&&o.wh,kind=wh?(wh.c?'c':'p'):'all';
+    const opt=(v,lab)=>'<label class="agopt"><input type="radio" name="'+esc(k)+'wh" value="'+v+'" data-agwh="'+esc(k)+'"'+(kind===v?' checked':'')+dis+'><span>'+esc(lab)+'</span></label>';
+    const part=(v,lab,opts)=>'<div data-wh="'+v+'"'+(kind===v?'':' hidden')+'><div class="agchips" id="'+esc(k)+'wh'+v+'">'+(wh&&wh[v]?wh[v].map(x=>agWhChip(v,x)).join(''):'')+'</div>'
+      +'<div class="agsel"><label for="'+esc(k)+'wa'+v+'">'+lab+'</label><select id="'+esc(k)+'wa'+v+'" data-agwhadd="'+v+'" data-k="'+esc(k)+'"'+dis+'>'+opts+'</select></div></div>';
+    h+='<div class="agml">'+L('Что считать','Nimani hisoblash')+'</div><div class="agopts">'+opt('all',L('Все товары','Barcha mahsulotlar'))+opt('c',L('Категории','Kategoriyalar'))+opt('p',L('Выбранные товары','Tanlangan mahsulotlar'))+'</div>'
+      +part('c',L('Добавить категорию','Kategoriya qoʻshish'),agCatOpts(L('Выберите категорию','Kategoriyani tanlang')))
+      +part('p',L('Добавить товар','Mahsulot qoʻshish'),agProdOpts('',L('Выберите товар','Mahsulotni tanlang')))
+      +'<div class="ags" data-wh="c p"'+(kind==='all'?' hidden':'')+'>'+L('Считается только сумма этих товаров в заказе.','Buyurtmada faqat shu mahsulotlar summasi hisoblanadi.')+'</div>';
+  }
+  if(AG_WHO.includes(g)){
+    const who=(o&&o.who)||'all';
+    const opt=(v,lab)=>'<label class="agopt"><input type="radio" name="'+esc(k)+'who" value="'+v+'" data-agwho="'+esc(k)+'"'+(who===v?' checked':'')+dis+'><span>'+esc(lab)+'</span></label>';
+    h+='<div class="agml">'+L('Каких покупателей','Qaysi xaridorlar')+'</div><div class="agopts">'+opt('all',L('Всех','Hammasi'))+opt('new',L('Новых','Yangilar'))+opt('sleep',L('Вернувшихся','Qaytganlar'))+'</div>'
+      +'<div class="ags">'+(pre==='sg'?L('Новые — первый заказ у вас. Вернувшиеся — не заказывали 14 дней и больше.','Yangi — sizdagi birinchi buyurtma. Qaytgan — 14 kun va undan koʻp buyurtma bermagan.'):L('Новые — первый заказ у компании. Вернувшиеся — не заказывали 14 дней и больше.','Yangi — kompaniyadagi birinchi buyurtma. Qaytgan — 14 kun va undan koʻp buyurtma bermagan.'))+'</div>';
+  }
+  return h;
+}
+function agWhSet(t){
+  const box=document.getElementById(t.dataset.agwh);if(!box)return;
+  box.querySelectorAll('[data-wh]').forEach(e=>{e.hidden=!e.dataset.wh.split(' ').includes(t.value)});
+}
+function agWhAdd(t){
+  const v=t.value,ch=document.getElementById(t.dataset.k+'wh'+t.dataset.agwhadd);t.value='';
+  if(!v||!ch||ch.querySelector('[data-v="'+CSS.escape(v)+'"]'))return;
+  if(ch.children.length>=10){toast(L('Не больше 10','10 tadan koʻp emas'));return}
+  ch.insertAdjacentHTML('beforeend',agWhChip(t.dataset.agwhadd,v));
+}
 const agStRow=(k,s,ph,dis)=>'<div class="agpair agstr"><div><input type="number" class="stp" inputmode="numeric" min="1" step="1" value="'+(s?s[0]:'')+'" placeholder="'+(ph||'')+'" aria-label="'+esc(L('Выполнено цели, %','Maqsad bajarildi, %'))+'"'+dis+'></div><div><input type="number" class="stb" inputmode="numeric" min="0" step="1" value="'+(s?s[1]:'')+'" placeholder="—" aria-label="'+esc(L('Бонус, сум','Bonus, soʻm'))+'"'+dis+'></div></div>';
 function agMoreHTML(pre,id,g,o,dis){
   if(!g)return '';
@@ -8534,6 +8575,7 @@ function agMoreHTML(pre,id,g,o,dis){
     +'<button type="button" class="btn ghost sm agadd" data-act="agstadd" data-k="'+esc(k)+'"'+((st&&st.length>=5)?' hidden':'')+dis+'>+ '+L('Добавить ступень','Bosqich qoʻshish')+'</button>'
     +'<div class="ags">'+L('Агент получает бонус самой высокой пройденной ступени. Поле «Бонус» выше при ступенях не считается.','Agent oʻtgan eng yuqori bosqich bonusini oladi. Bosqichlarda yuqoridagi «Bonus» hisoblanmaydi.')+'</div></div>'
     +'<div data-bt="over step"'+vis(['over','step'])+'><div class="agsel"><label for="'+esc(k)+'mx">'+L('Бонус не больше, сум','Bonus koʻpi bilan, soʻm')+'</label><input type="number" id="'+esc(k)+'mx" inputmode="numeric" min="0" step="1" value="'+(o&&o.mx||'')+'" placeholder="—"'+dis+'></div></div>'
+    +agWhHTML(pre,k,g,o,dis)
     +'</details>';
 }
 function agBtSet(t){
@@ -8567,7 +8609,15 @@ function agKxRead(pre,id){
       if(!st.length)return 'bad_goal_opts';
       o.st=st;
     }
-    if(bt!=='fix')out[g]=o;
+    const wk=box.querySelector('[data-agwh]:checked'),kind=wk?wk.value:'all';
+    if(kind==='c'||kind==='p'){
+      const ids=[...box.querySelectorAll('#'+CSS.escape(k+'wh'+kind)+' .agchip')].map(x=>x.dataset.v);
+      if(!ids.length)return 'bad_goal_wh';
+      o.wh={[kind]:ids};
+    }
+    const wo=box.querySelector('[data-agwho]:checked');
+    if(wo&&wo.value!=='all')o.who=wo.value;
+    if(bt!=='fix'||o.wh||o.who)out[g]=o;
   }
   return out;
 }
@@ -8601,7 +8651,7 @@ function agPlanRead(pre,id){
   out.kx=kx;
   return Object.assign(out,f);
 }
-const agPlanErr=e=>e==='bad_plan'?L('План — целое число сум, без копеек','Reja — butun son, soʻmda'):e==='bad_pct'?L('Процент — от 0 до 50, например 2,5','Foiz — 0 dan 50 gacha, masalan 2,5'):e==='bad_goal'?L('Цель — целое число без копеек; визиты с заказом — не больше 100 %','Maqsad — butun son; buyurtmali tashriflar — 100 % dan oshmasin'):e==='bad_bonus'?L('Бонус — целое число сум, без копеек','Bonus — butun son, soʻmda'):e==='bad_product'?L('Выберите товар из каталога','Katalogdan mahsulot tanlang'):e==='bad_focus'?L('Фокусный товар: выберите товар и впишите сумму','Fokus mahsulot: mahsulotni tanlang va summani yozing'):e==='bad_goal_opts'?L('«Дополнительно»: проверьте процент или ступени, ступени по возрастанию','«Qoʻshimcha»: foiz yoki bosqichlarni tekshiring, bosqichlar oʻsish tartibida'):'';
+const agPlanErr=e=>e==='bad_plan'?L('План — целое число сум, без копеек','Reja — butun son, soʻmda'):e==='bad_pct'?L('Процент — от 0 до 50, например 2,5','Foiz — 0 dan 50 gacha, masalan 2,5'):e==='bad_goal'?L('Цель — целое число без копеек; визиты с заказом — не больше 100 %','Maqsad — butun son; buyurtmali tashriflar — 100 % dan oshmasin'):e==='bad_bonus'?L('Бонус — целое число сум, без копеек','Bonus — butun son, soʻmda'):e==='bad_product'?L('Выберите товар из каталога','Katalogdan mahsulot tanlang'):e==='bad_focus'?L('Фокусный товар: выберите товар и впишите сумму','Fokus mahsulot: mahsulotni tanlang va summani yozing'):e==='bad_goal_wh'?L('«Что считать»: выберите хотя бы одну категорию или товар','«Nimani hisoblash»: kamida bitta kategoriya yoki mahsulot tanlang'):e==='bad_goal_opts'?L('«Дополнительно»: проверьте процент или ступени, ступени по возрастанию','«Qoʻshimcha»: foiz yoki bosqichlarni tekshiring, bosqichlar oʻsish tartibida'):'';
 const agPlanSum=(plan,pct,a)=>{const n=a?['kn','kv','kp','kd','ka','kc','km','kq','kr'].filter(f=>Number(a[f])>0).length+(Array.isArray(a.fx)?a.fx.length:0)+(a.fg?1:0):0;return (plan?L('план ','reja ')+money(plan):L('без плана','rejasiz'))+' · '+(pct?fmtPct(pct)+'%':L('без процента','foizsiz'))+(n?' · '+L('целей ещё '+n,'yana '+n+' ta maqsad'):'')};
 async function loadAgPlan(){
   const A=S.ap,seq=++A.seq;
@@ -11028,6 +11078,8 @@ document.addEventListener('change',e=>{
   else if(t&&t.dataset&&t.dataset.rtterr!==undefined){S.rt.terr=t.value;loadRoute(true)}
   else if(t&&t.dataset&&t.dataset.agfgadd!==undefined)agFgAdd(t)
   else if(t&&t.dataset&&t.dataset.agbt!==undefined)agBtSet(t)
+  else if(t&&t.dataset&&t.dataset.agwh!==undefined)agWhSet(t)
+  else if(t&&t.dataset&&t.dataset.agwhadd!==undefined)agWhAdd(t)
   else if(t&&t.dataset&&t.dataset.bty!==undefined){S.base.ty=t.value;loadBase(true)}
   else if(t&&t.dataset&&t.dataset.ash!==undefined){S.an.sh=t.value;S.an.all=false;loadAnalytics()}
   else if(t&&t.dataset&&t.dataset.cf==='blocked'){if(S.base.cf)S.base.cf.blocked=!!t.checked}
