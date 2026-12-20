@@ -13915,6 +13915,60 @@ await t('«Дополнительно» в форме: где — районы �
   for (const s of ['data-agwr=', 'data-agwradd=', 'bad_goal_wr', "AG_WR=['s','n','m','v','c','a','q','r']", 'районы: ', 'agMoreHTML(pre,id,AG_KEY[c[0]],kx[AG_KEY[c[0]]],dis,a.terr)']) assert.ok(APP.includes(s), s);
 });
 
+await t('«Дополнительно»: срок — каждая неделя (бонус за каждую) и свои даты внутри месяца', async () => {
+  const { sid, rec, terr } = await fieldWorld();
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  const put = b => adm('PUT', '/agents/' + ag.id, b);
+  const today = new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10), mon = today.slice(0, 7);
+  const nextMon = (() => { const y = Number(mon.slice(0, 4)), m = Number(mon.slice(5, 7)); return m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0'); })();
+  assert.deepEqual(await jsonOf(await put({ kx: { p: { pd: 'w' } } })), { error: 'bad_goal_opts' }, 'у новых точек срок — месяц');
+  assert.deepEqual(await jsonOf(await put({ kx: { n: { pd: 'y' } } })), { error: 'bad_goal_opts' });
+  assert.deepEqual(await jsonOf(await put({ kx: { n: { pd: 'r', df: mon + '-20', dt: mon + '-10' } } })), { error: 'bad_goal_dates' });
+  assert.deepEqual(await jsonOf(await put({ kx: { n: { pd: 'r', df: mon + '-20', dt: nextMon + '-05' } } })), { error: 'bad_goal_dates' }, 'внутри одного месяца');
+  assert.deepEqual(await jsonOf(await put({ kx: { n: { pd: 'r', df: mon + '-31x', dt: mon + '-31' } } })), { error: 'bad_goal_dates' });
+  await put({ plan: 1, bs: 3000, kn: 1, bn: 5000, kv: 1, bv: 2000, kq: 1, bq: 1000, kx: { n: { pd: 'w' }, v: { pd: 'w' }, s: { pd: 'r', df: today, dt: today }, q: { pd: 'r', df: nextMon + '-01', dt: nextMon + '-02' } } });
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order, o2 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  await ordSet(sid, o1.id, 'done'); await ordSet(sid, o2.id, 'done');
+  await W.hubStorage.put('vz:' + ag.id + ':' + today, [{ b: rec.id, t: today + 'T09:00:00.000Z', o: 1 }]);
+  let d = await agStats();
+  const g = c => d.goals.find(x => x.g === c);
+  const n = g('n'), weeks = n.pw.length;
+  assert.ok(weeks >= 1 && weeks <= 6, 'недели месяца, начавшиеся к сегодня');
+  assert.deepEqual([n.pd, n.v, n.ok, n.got, n.pdone, n.pw[weeks - 1].t >= today, n.pw[weeks - 1].f <= today], ['w', 2, true, 5000, 1, true, true], 'эта неделя: два заказа');
+  assert.deepEqual([g('v').v, g('v').got], [1, 2000], 'визит этой недели');
+  assert.deepEqual([g('s').pd, g('s').df, g('s').v, g('s').ok], ['r', today, o1.total + o2.total, true], 'свои даты: сегодня');
+  assert.equal(g('q'), undefined, 'цель на даты другого месяца в этом месяце не видна');
+  assert.equal(d.bonus, 5000 + 2000 + 3000);
+  if (weeks > 1) {
+    // заказ на прошлой неделе месяца: бонус и за ту неделю
+    const k = 'ao:' + ag.id + ':' + mon, log = await W.hubStorage.get(k);
+    log[0].t = n.pw[0].f + 'T08:00:00.000Z';
+    await W.hubStorage.put(k, log);
+    d = await agStats();
+    assert.deepEqual([g('n').got, g('n').pdone, g('n').pw[0].v, g('n').v], [10000, 2, 1, 1], 'по заказу в каждой неделе — бонус за обе');
+  }
+  assert.equal(d.tot.pw, undefined, 'служебные отрезки не уходят наружу');
+  // свой агент продавца: визиты недели считает площадка по отрезкам от магазина
+  const made = await jsonOf(await sgAdmin(sid, 'POST', '', { name: 'Азиз', terr: [terr('Навои')] }));
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  await sgAdmin(sid, 'PUT', '/' + made.agent.id, { kv: 1, bv: 4000, kn: 1, bn: 6000, kx: { v: { pd: 'w' }, n: { pd: 'r', df: today, dt: today } } });
+  await W.hubStorage.put('vz:u' + DRV2.id + ':' + today, [{ b: rec.id, t: today + 'T09:00:00.000Z' }]);
+  const o3 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id }), iR2()))).order;
+  await ordSet(sid, o3.id, 'done');
+  const sd = await jsonOf(await sgAdmin(sid, 'GET', '/' + made.agent.id + '/stats'));
+  const sv = sd.goals.find(x => x.g === 'v'), sn = sd.goals.find(x => x.g === 'n');
+  assert.deepEqual([sv.pd, sv.v, sv.got, sn.pd, sn.v, sn.got, sd.bonus], ['w', 1, 4000, 'r', 1, 6000, 10000]);
+  assert.equal(sd.pw, undefined);
+  const ad = await agStats(iR2());
+  assert.deepEqual(ad.rows[0].goals.map(x => [x.g, x.v, x.got]), sd.goals.map(x => [x.g, x.v, x.got]), 'агент видит то же');
+});
+
+await t('«Дополнительно» в форме: срок — месяц, каждая неделя, свои даты; у агента — эта неделя и сколько недель выполнено', () => {
+  const APP = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  for (const s of ['function agPdHTML', 'data-agpd=', 'bad_goal_dates', 'Каждая неделя', 'Свои даты', 'Эта неделя: ', 'недель выполнено: ', '+agPdHTML(k,g,o,dis)']) assert.ok(APP.includes(s), s);
+});
+
 await t('цели месяца на экране: поля целей и бонусов в форме, полоски целей и «До бонуса … осталось …», тексты без запугивания', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); assert.ok(i >= 0, n); return html.slice(i, html.indexOf('\n}', i)); };
