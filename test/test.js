@@ -13574,6 +13574,152 @@ await t('свой агент продавца: план и процент у к�
   assert.equal((await callS(sid, 'GET', '/api/admin/agents/' + id + '/stats', { init: iR2() })).status, 403, 'агент не видит раздел продавца');
 });
 
+/* ---------- агент: цели месяца (KPI) и бонусы ---------- */
+await t('агент площадки: цели месяца — выданные заказы, визиты у точки, новые точки после проверки; бонус за каждую выполненную цель сверх процента', async () => {
+  const { sid, rec, terr } = await fieldWorld();
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  assert.deepEqual([ag.kn, ag.kv, ag.kp, ag.bs, ag.bn, ag.bv, ag.bp], [0, 0, 0, 0, 0, 0, 0], 'по умолчанию целей нет');
+  assert.deepEqual(await jsonOf(await adm('PUT', '/agents/' + ag.id, { kv: 100001 })), { error: 'bad_goal' });
+  assert.deepEqual(await jsonOf(await adm('PUT', '/agents/' + ag.id, { kn: 1.5 })), { error: 'bad_goal' });
+  assert.deepEqual(await jsonOf(await adm('PUT', '/agents/' + ag.id, { bn: -1 })), { error: 'bad_bonus' });
+  let d = await agStats();
+  assert.deepEqual([d.goals, d.earn, d.vis, d.pts], [[], 0, 0, 0], 'без целей бонусов нет');
+  const ps = await jsonOf(await adm('PUT', '/agents/' + ag.id, { plan: 1000, bs: 20000, pct: 1, kn: 2, bn: 100000, kv: 2, bv: 50000, kp: 1, bp: 30000 }));
+  const a = ps.agents.find(x => x.id === ag.id);
+  assert.deepEqual([a.plan, a.bs, a.pct, a.kn, a.bn, a.kv, a.bv, a.kp, a.bp], [1000, 20000, 1, 2, 100000, 2, 50000, 1, 30000]);
+  // один заказ выдан: план выполнен, цель по заказам ещё нет
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o2 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  await ordSet(sid, o1.id, 'done');
+  d = await agStats();
+  assert.deepEqual(d.goals.map(x => [x.g, x.t, x.v, x.b, x.ok]), [['s', 1000, o1.total, 20000, true], ['n', 2, 1, 100000, false], ['v', 2, 0, 50000, false], ['p', 1, 0, 30000, false]]);
+  const pe = Math.round(o1.total / 100);
+  assert.deepEqual([d.pe, d.bonus, d.earn], [pe, 20000, pe + 20000]);
+  // второй выдан, два визита: один у самой точки, другой далеко от точки на карте — в цель идёт только первый
+  await ordSet(sid, o2.id, 'done');
+  const far = (await jsonOf(await baseSend('POST', '', { name: 'Анор', phone: '+998 90 222 33 44', terr: terr('Навои') }, iR()))).item;
+  { const r = await W.hubStorage.get('b:' + far.id); r.loc = { lat: 41.3, lng: 69.2 }; await W.hubStorage.put('b:' + far.id, r); }
+  assert.equal((await agVisit({ bid: rec.id, loc: { lat: 40.1, lng: 65.37 } })).status, 200);
+  assert.equal((await agVisit({ bid: far.id, loc: { lat: 40.1, lng: 65.37 } })).status, 200);
+  d = await agStats();
+  assert.deepEqual([d.vis, d.goals.find(x => x.g === 'n').ok, d.goals.find(x => x.g === 'v').ok], [1, true, false]);
+  // новая точка агента идёт в цель после проверки владельцем
+  assert.equal(d.pts, 0, 'пока не проверена — не считается');
+  assert.equal((await baseSend('POST', '/' + far.id + '/ok', {})).status, 200);
+  assert.equal((await baseSend('POST', '/' + far.id + '/ok', {})).status, 200, 'повторная проверка');
+  d = await agStats();
+  assert.deepEqual([d.pts, d.goals.find(x => x.g === 'p').ok], [1, true], 'точка засчитана один раз');
+  const pe2 = Math.round((o1.total + o2.total) / 100);
+  assert.deepEqual([d.pe, d.bonus, d.earn], [pe2, 150000, pe2 + 150000]);
+  // владелец видит те же цели на карточке агента
+  const od = await jsonOf(await adm('GET', '/agents/' + ag.id + '/stats'));
+  assert.deepEqual([od.earn, od.goals.length, od.vis, od.pts], [d.earn, 4, 1, 1]);
+  // прошлый месяц: целей поставлено столько же, сделано ничего
+  const old = await agStats(iR(), '2020-01');
+  assert.deepEqual([old.vis, old.pts, old.bonus, old.goals.every(x => !x.ok)], [0, 0, 0, true]);
+});
+
+await t('свой агент продавца: цели и бонусы у компании свои, продавец и агент видят одинаковый заработок', async () => {
+  const { sid, rec, terr } = await fieldWorld();
+  const made = await jsonOf(await sgAdmin(sid, 'POST', '', { name: 'Азиз', terr: [terr('Навои')] }));
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  const id = made.agent.id;
+  assert.deepEqual(await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { kp: -2 })), { error: 'bad_goal' });
+  assert.deepEqual(await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { bv: 'много' })), { error: 'bad_bonus' });
+  const pa = await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { pct: 2, kn: 1, bn: 70000, kv: 1, bv: 10000 }));
+  assert.deepEqual([pa.agent.kn, pa.agent.bn, pa.agent.kv, pa.agent.bv, pa.agent.kp], [1, 70000, 1, 10000, 0]);
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id }), iR2()))).order;
+  await ordSet(sid, o1.id, 'done');
+  assert.equal((await agVisit({ bid: rec.id, loc: { lat: 40.1, lng: 65.37 } }, iR2())).status, 200);
+  const d = await agStats(iR2()), row = d.rows[0];
+  const pe = Math.round(o1.total * 0.02);
+  assert.deepEqual(row.goals.map(x => [x.g, x.v, x.ok]), [['n', 1, true], ['v', 1, true]]);
+  assert.deepEqual([row.pe, row.bonus, row.earn, d.earn], [pe, 80000, pe + 80000, pe + 80000]);
+  const sd = await jsonOf(await sgAdmin(sid, 'GET', '/' + id + '/stats'));
+  assert.deepEqual([sd.vis, sd.pts, sd.pe, sd.bonus, sd.earn, sd.goals.length], [1, 0, pe, 80000, pe + 80000, 2]);
+});
+
+await t('цели: активные точки, доля визитов с заказом (от 10 визитов), средний чек и разные товары в заказе', async () => {
+  const { sid, rec, mk } = await fieldWorld();
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  assert.deepEqual(await jsonOf(await adm('PUT', '/agents/' + ag.id, { kc: 101 })), { error: 'bad_goal' }, 'доля — до 100 %');
+  const ps = await jsonOf(await adm('PUT', '/agents/' + ag.id, { ka: 2, ba: 10000, kc: 50, bc: 5000, km: 1000, bm: 7000, kq: 2, bq: 3000 }));
+  assert.deepEqual(['ka', 'ba', 'kc', 'bc', 'km', 'bm', 'kq', 'bq'].map(f => ps.agents.find(x => x.id === ag.id)[f]), [2, 10000, 50, 5000, 1000, 7000, 2, 3000]);
+  const two = (await mk({ name: 'Анор', phone: '+998 90 222 33 44' })).item;
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o2 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o3 = (await jsonOf(await agOrder(sid, ob(CART, { bid: two.id })))).order;
+  await ordSet(sid, o1.id, 'done'); await ordSet(sid, o2.id, 'done');
+  let d = await agStats();
+  const g = c => d.goals.find(x => x.g === c);
+  const lines = new Set(CART.map(x => x.id)).size;
+  assert.deepEqual([d.tot.akb, g('a').ok], [1, false], 'одна точка с выданным заказом');
+  assert.deepEqual([g('m').v, g('m').ok], [Math.round((o1.total + o2.total) / 2), true], 'средний чек выданных');
+  assert.deepEqual([g('q').v, g('q').ok], [lines, lines >= 2]);
+  assert.deepEqual([g('c').v, g('c').ok, g('c').wait], [0, false, 1], 'без визитов цель ждёт');
+  await ordSet(sid, o3.id, 'done');
+  d = await agStats();
+  assert.deepEqual([d.tot.akb, g('a').ok], [2, true], 'вторая точка заказала');
+  // 10 визитов, 6 с заказом: 60 %; один далеко от точки — не считается
+  const day = d.cur + '-01', vz = [];
+  for (let i = 0; i < 10; i++) vz.push({ b: 'bv' + i, t: day + 'T09:00:00.000Z', o: i < 6 ? 1 : undefined });
+  vz.push({ b: 'bfar', t: day + 'T10:00:00.000Z', km: 3, o: 1 });
+  await W.hubStorage.put('vz:' + ag.id + ':' + day, vz);
+  d = await agStats();
+  assert.deepEqual([d.vis, d.vo, g('c').v, g('c').ok, g('c').wait], [10, 6, 60, true, undefined]);
+  assert.equal(d.bonus, 10000 + 5000 + 7000 + (lines >= 2 ? 3000 : 0));
+});
+
+await t('цели: вернувшиеся «спящие» покупатели и фокусный товар месяца у своего агента продавца', async () => {
+  const { sid, rec, terr } = await fieldWorld();
+  // агент площадки: покупатель не заказывал 20 дней, агент принял заказ, его выдали — один вернувшийся
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  await adm('PUT', '/agents/' + ag.id, { kr: 1, br: 25000 });
+  { const r = await W.hubStorage.get('b:' + rec.id); r.lo = { [sid]: new Date(Date.now() - 20 * 86400000).toISOString() }; await W.hubStorage.put('b:' + rec.id, r); }
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o2 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  let d = await agStats();
+  assert.deepEqual([d.tot.wk, d.goals[0].ok], [0, false], 'пока заказ не выдан — не считается');
+  await ordSet(sid, o1.id, 'done'); await ordSet(sid, o2.id, 'done');
+  d = await agStats();
+  assert.deepEqual([d.tot.wk, d.goals.map(x => [x.g, x.v, x.ok]), d.bonus], [1, [['r', 1, true]], 25000], 'второй заказ того же дня покупателя не «возвращает» снова');
+  assert.equal(d.goals.some(x => x.g === 'f'), false, 'у агента Sarbon фокусного товара нет');
+  // свой агент продавца: продавец выбирает фокусный товар из своего каталога
+  const made = await jsonOf(await sgAdmin(sid, 'POST', '', { name: 'Азиз', terr: [terr('Навои')] }));
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  const id = made.agent.id;
+  assert.deepEqual(await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { fp: 'nope' })), { error: 'bad_product' });
+  const pa = await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { fp: 'p2', kf: 1000000, bf: 60000 }));
+  assert.deepEqual([pa.agent.fp, pa.agent.kf, pa.agent.bf], ['p2', 1000000, 60000]);
+  const o3 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id }), iR2()))).order;
+  await ordSet(sid, o3.id, 'done');
+  const p2 = (await shopSt(sid).get('o:' + o3.id)).items.find(x => x.id === 'p2'), fs = Math.round(p2.price * p2.qty);
+  const sd = await jsonOf(await sgAdmin(sid, 'GET', '/' + id + '/stats'));
+  const f = sd.goals.find(x => x.g === 'f');
+  assert.deepEqual([f.v, f.t, f.ok, !!f.n, sd.bonus], [fs, 1000000, fs >= 1000000, true, fs >= 1000000 ? 60000 : 0], 'продавец видит сумму фокусного товара и его название');
+  const ad = await agStats(iR2());
+  assert.deepEqual([ad.rows[0].goals.find(x => x.g === 'f').v, ad.rows[0].goals.find(x => x.g === 'f').n], [fs, f.n], 'агент видит то же');
+  assert.deepEqual((await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { fp: '' }))).agent.fp, '', 'фокусный товар можно снять');
+});
+
+await t('цели месяца на экране: поля целей и бонусов в форме, полоски целей и «До бонуса … осталось …», тексты без запугивания', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = n => { const i = html.indexOf('function ' + n + '('); assert.ok(i >= 0, n); return html.slice(i, html.indexOf('\n}', i)); };
+  assert.ok(/\['kn',/.test(html) && /\['kv',/.test(html) && /\['kp',/.test(html) && /\['kd',/.test(html) && /\['bs',/.test(html) && /\['bd',/.test(html), 'в форме цели и бонусы');
+  assert.ok(/x\.k==='rv'\?L\('оплата отменена '/.test(html), 'отменённая оплата у продавца в «Деньги у агентов»');
+  assert.ok(/function agFocusSel\(/.test(html) && /pre==='sg'\?agFocusSel\(pre,id,a,dis\)/.test(html), 'фокусный товар выбирает только продавец');
+  for (const f of ['ka', 'ba', 'kc', 'bc', 'km', 'bm', 'kq', 'bq', 'kr', 'br', 'kf', 'bf']) assert.ok(html.includes("['" + f + "',"), 'поле ' + f);
+  assert.ok(/Цель засчитывается от 10 визитов за месяц/.test(fn('agGoalHTML')) && /когда в среднем будет /.test(fn('agGoalHTML')), 'средние цели и порог визитов понятны агенту');
+  assert.ok(/agPlanForm\('sg',c\.id,c,'sgplan',dis\)/.test(html) && /agPlanForm\('ow',a\.id,a,'agpsave',dis\)/.test(html), 'форма у продавца и у владельца');
+  assert.ok(/До бонуса '\+money\(x\.b\)\+' осталось '/.test(fn('agGoalHTML')) && /Цель выполнена, бонус /.test(fn('agGoalHTML')), 'агент видит, сколько осталось до бонуса');
+  assert.ok(/goals\.map\(x=>agGoalHTML\(x,past\)\)/.test(fn('agSumHTML')), 'цели в итогах');
+  assert.ok(/agSumHTML\(d\.tot,Number\(d\.plan\)\|\|0,Number\(d\.pct\)\|\|0,d\.earn\|\|0,d\)/.test(html) && /agSumHTML\(sd,Number\(sd\.plan\)\|\|0,Number\(sd\.pct\)\|\|0,sd\.earn\|\|0,sd\)/.test(html), 'итоги с целями у агента, владельца и продавца');
+  const txt = fn('agGoalHTML') + fn('agSumHTML') + fn('agPlanForm');
+  assert.ok(!/штраф|наказ|контрол|слежк|jarima/i.test(txt), 'нет пугающих слов');
+});
+
 /* ---------- агент: долг покупателя и деньги на руках ---------- */
 const agDebts = (bid, init) => call('GET', '/api/hub/agent/debts?bid=' + bid, { init: init || iR() });
 const agPay = (sid, body, init) => callS(sid, 'POST', '/api/agent/debt-pay', { init: init || iR(), body });
@@ -13618,6 +13764,28 @@ await t('агент: видит долг покупателя, принимае�
   assert.equal((await agDebts(far.id)).status, 403);
   assert.equal((await agPay(sid, { bid: far.id, amount: 1 })).status, 403);
   assert.equal((await agDebts('bzzzzz9')).status, 404);
+});
+
+await t('цель «Собранные долги»: в цель идут наличные, которые агент принял в счёт долга; отменённая продавцом оплата уходит с рук агента и из цели', async () => {
+  const { sid, rec } = await fieldWorld();
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  assert.deepEqual(await jsonOf(await adm('PUT', '/agents/' + ag.id, { kd: 1.5 })), { error: 'bad_goal' });
+  const ps = await jsonOf(await adm('PUT', '/agents/' + ag.id, { kd: 500000, bd: 40000 }));
+  assert.deepEqual([ps.agents.find(x => x.id === ag.id).kd, ps.agents.find(x => x.id === ag.id).bd], [500000, 40000], 'цель больше 100 000: это сумма');
+  assert.equal((await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7 }, expectTotal: 1394000, lang: 'ru' }))).order.status, 'done');
+  assert.equal((await agPay(sid, { bid: rec.id, amount: 400000 })).status, 200);
+  assert.equal((await agPay(sid, { bid: rec.id, amount: 200000 })).status, 200);
+  let d = await agStats();
+  assert.deepEqual([d.tot.col, d.rows[0].col, d.goals.map(x => [x.g, x.t, x.v, x.ok]), d.bonus], [600000, 600000, [['d', 500000, 600000, true]], 40000]);
+  // продавец отменяет вторую оплату: деньги уходят с рук агента, цель пересчитывается
+  const vu = fsUid(rec.id), lg = await shopSt(sid).get('lg:' + vu), n = lg.rows[lg.rows.length - 1].n;
+  const r = await callS(sid, 'POST', '/api/admin/debts/' + vu + '/void', { init: iD(), body: { n, reason: 'деньги не получены' } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  d = await agStats();
+  assert.deepEqual([d.tot.cash, d.tot.col, d.goals[0].ok, d.bonus], [400000, 400000, false, 0]);
+  const c = await jsonOf(await callS(sid, 'GET', '/api/admin/agent-cash', { init: iD() }));
+  assert.deepEqual([c.total, c.items[0].rows[0].k, c.items[0].rows[0].a], [400000, 'rv', 200000], 'продавец видит отмену в «Деньги у агентов»');
+  assert.equal((await agStats(iR(), '2020-01')).tot.col, 0, 'в другом месяце не считается');
 });
 
 await t('новая точка агента: ориентир и фото, «Ждёт проверки» до проверки владельцем или продавцом своего агента; фото видят только свои', async () => {
