@@ -1437,7 +1437,7 @@ function agPlanPct(b, rec) {
   for (const f of AG_TGT) {
     if (b[f] === undefined) continue;
     const v = b[f] === null || b[f] === '' ? 0 : Number(b[f]);
-    if (!Number.isInteger(v) || v < 0 || v > (f === 'kd' ? MAX_PAY : AG_TGT_MAX)) return 'bad_goal';
+    if (!Number.isInteger(v) || v < 0 || v > agTgtMax(f)) return 'bad_goal';
     rec[f] = v;
   }
   for (const f of AG_BON) {
@@ -1450,9 +1450,13 @@ function agPlanPct(b, rec) {
 }
 /* KPI агента на месяц: кроме плана по выданной сумме — цели по числу выданных заказов (kn), визитам у самой точки (kv)
    новым точкам, которые прошли проверку (kp), и сумме долгов, которую агент собрал наличными (kd, отменённые продавцом оплаты не считаются);
-   0 — цели нет. За каждую выполненную цель — бонус (bs за план, bn, bv, bp, bd), сверх процента.
+   активным точкам — покупателям с выданным заказом за месяц (ka), доле визитов с заказом в процентах (kc, считается от AG_CONV_MIN визитов),
+   среднему чеку выданного заказа (km) и среднему числу разных товаров в выданном заказе (kq, ассортимент в точке);
+   0 — цели нет. За каждую выполненную цель — бонус (bs за план, bn, bv, bp, bd, ba, bc, bm, bq), сверх процента.
    Приложение только считает: бонус платит тот, кто поставил цель. */
-const AG_TGT = ['kn', 'kv', 'kp', 'kd'], AG_BON = ['bs', 'bn', 'bv', 'bp', 'bd'], AG_TGT_MAX = 100000, AG_NEAR_KM = 0.5;
+const AG_TGT = ['kn', 'kv', 'kp', 'kd', 'ka', 'kc', 'km', 'kq'], AG_BON = ['bs', 'bn', 'bv', 'bp', 'bd', 'ba', 'bc', 'bm', 'bq'], AG_TGT_MAX = 100000, AG_NEAR_KM = 0.5, AG_CONV_MIN = 10;
+/* верх цели: суммы — до MAX_PAY, доля визитов с заказом — до 100 % */
+const agTgtMax = f => f === 'kd' || f === 'km' ? MAX_PAY : f === 'kc' ? 100 : AG_TGT_MAX;
 function agKpi(rec) {
   const o = { plan: Math.max(0, Math.round(Number(rec && rec.plan) || 0)), pct: Math.min(AG_PCT_MAX, Math.max(0, Number(rec && rec.pct) || 0)) };
   for (const f of AG_TGT.concat(AG_BON)) o[f] = Math.max(0, Math.round(Number(rec && rec[f]) || 0));
@@ -1465,13 +1469,19 @@ function agCol(c, mon) {
 }
 /* Цели месяца и заработок: t — итоги заказов (agSum, col — собранные долги), vis — визиты у точки, pts — проверенные новые точки.
    goals: [{g, t цель, v сделано, b бонус, ok}] только для поставленных целей; earn = процент + бонусы выполненных. */
-function agGoals(k, t, vis, pts) {
-  const goals = [], add = (g, tgt, v, b) => { if (tgt > 0) goals.push({ g, t: tgt, v, b, ok: v >= tgt }); };
+function agGoals(k, t, vis, pts, vo) {
+  const goals = [], add = (g, tgt, v, b, can) => { if (tgt > 0) goals.push(Object.assign({ g, t: tgt, v, b, ok: can !== false && v >= tgt }, can === false ? { wait: 1 } : {})); };
+  const dn = Number(t.dn) || 0;
   add('s', k.plan, Number(t.ds) || 0, k.bs);
   add('n', k.kn, Number(t.dn) || 0, k.bn);
   add('v', k.kv, Number(vis) || 0, k.bv);
   add('p', k.kp, Number(pts) || 0, k.bp);
   add('d', k.kd, Number(t.col) || 0, k.bd);
+  add('a', k.ka, Number(t.akb) || 0, k.ba);
+  // доля визитов с заказом честна только на нескольких визитах: до AG_CONV_MIN цель ждёт (wait)
+  add('c', k.kc, vis > 0 ? Math.round((Number(vo) || 0) * 100 / vis) : 0, k.bc, vis >= AG_CONV_MIN);
+  add('m', k.km, dn ? Math.round((Number(t.ds) || 0) / dn) : 0, k.bm);
+  add('q', k.kq, dn ? Math.round((Number(t.q) || 0) * 10 / dn) / 10 : 0, k.bq);
   const pe = agEarn(t.ds, k.pct), bonus = goals.reduce((a, x) => a + (x.ok ? x.b : 0), 0);
   return { goals, pe, bonus, earn: pe + bonus };
 }
@@ -1480,15 +1490,24 @@ const agMon = (q, cur) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || '') && q <= cur ? 
 /* Итоги по записям журнала агента [{o, s}] и состояниям заказов Map(o → {st, s}): выдано, в работе, отменено.
    Заказ, которого у компании нет (стёрт), считается отменённым; компания не ответила (st === undefined у всех) — всё «в работе» по сумме из журнала. */
 function agSum(list, got) {
-  const t = { n: list.length, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0 };
+  const t = { n: list.length, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, q: 0, akb: 0 };
   for (const x of list) {
     const o = got ? got.get(x.o) : undefined, s = o && Number.isFinite(Number(o.s)) ? Math.round(Number(o.s)) : Math.round(Number(x.s) || 0);
     if (got && !o) t.cn++;
-    else if (o && o.st === 'done') { t.dn++; t.ds += s; }
+    else if (o && o.st === 'done') { t.dn++; t.ds += s; t.q += Math.max(0, Math.round(Number(o.q) || 0)); }
     else if (o && o.st === 'cancelled') t.cn++;
     else { t.wn++; t.ws += s; }
   }
+  t.akb = agDoneBuyers(list, got).size;
   return t;
+}
+/* сколько разных товаров в заказе */
+const agLines = o => new Set((o.items || []).map(it => it && (it.id || it.name)).filter(Boolean)).size;
+/* покупатели, у которых в этом месяце есть выданный заказ агента: из них складывается «Активные точки» */
+function agDoneBuyers(list, got) {
+  const set = new Set();
+  if (got) for (const x of list) { const o = got.get(x.o); if (o && o.st === 'done' && x.b) set.add(x.b); }
+  return set;
 }
 /* Деньги, которые агент принял у покупателей в счёт долга: у компании agc:<ключ агента> = {id, n, cash, rows}; agcx — список ключей.
    Наличные лежат у агента, пока продавец не запишет «Получил от агента». */
@@ -3036,7 +3055,7 @@ export class Shop {
       const ids = Array.isArray(b.ids) ? b.ids.filter(x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,20}$/.test(x)).slice(0, AG_LOG_MAX) : [];
       const c = AGK_RE.test(String(b.k || '')) ? await this.st.get('agc:' + b.k) : null;
       const mon = /^\d{4}-\d{2}$/.test(String(b.mon || '')) ? b.mon : '';
-      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0 })), cash: c ? Number(c.cash) || 0 : 0, col: mon ? agCol(c, mon) : 0 });
+      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0, q: agLines(o) })), cash: c ? Number(c.cash) || 0 : 0, col: mon ? agCol(c, mon) : 0 });
     }
     // долг покупателя у этой компании и наличные агента здесь (для карточки покупателя у агента)
     if (path === '/__/agent-debt') {
@@ -5219,19 +5238,19 @@ export class Shop {
     // итоги агента за месяц в этой компании: номера заказов из его журнала на площадке, состояние — по своим заказам
     if (sub === 'stats' && method === 'GET') {
       const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(new URL(request.url).searchParams.get('mon'), cur);
-      let list = [], err = false, vis = 0, pts = 0;
+      let list = [], err = false, vis = 0, pts = 0, vo = 0;
       if (g.uid) {
         try {
           const r = await hubCall(this.env, '/__/agent-log', { k: 'u' + g.uid, mon, d: this.did, acts: 1 });
           list = r && Array.isArray(r.items) ? r.items : [];
-          vis = Number(r && r.vis) || 0; pts = Number(r && r.pts) || 0;
+          vis = Number(r && r.vis) || 0; pts = Number(r && r.pts) || 0; vo = Number(r && r.vo) || 0;
         }
         catch (e) { console.error('agent log failed', e && e.message || e); err = true; }
       }
-      const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, { st: o.status, s: Number(o.total) || 0 }]));
+      const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, { st: o.status, s: Number(o.total) || 0, q: agLines(o) }]));
       const t = agSum(list, got), k = agKpi(g);
       t.col = g.uid ? agCol(await this.st.get('agc:u' + g.uid), mon) : 0;
-      return json(Object.assign({ mon, cur, plan: k.plan, pct: k.pct, vis, pts, err }, t, agGoals(k, t, vis, pts)));
+      return json(Object.assign({ mon, cur, plan: k.plan, pct: k.pct, vis, pts, vo, err }, t, agGoals(k, t, vis, pts, vo)));
     }
     if (sub === 'link' && method === 'POST') {
       if (g.tok) await this.st.delete('sgt:' + g.tok);
@@ -6998,17 +7017,19 @@ export class Hub {
         const r = await shopCall(this.env, d, '/__/agent-orders', { ids: list.map(x => x.o), k, mon });
         if (r && r.ok && r.data && Array.isArray(r.data.items)) { ok = true; got = new Map(r.data.items.map(x => [x.o, x])); cash = Number(r.data.cash) || 0; col = Number(r.data.col) || 0; }
       } catch (e) { console.error('agent orders failed', e && e.message || e); }
-      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, list.length ? got : null), { cash, col });
+      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, list.length ? got : null), { cash, col, _b: [...agDoneBuyers(list, got)] });
       if (!ok) row.err = 1;
       const sa = own && own.get(d);
-      if (sa) { const kp = agKpi(sa); Object.assign(row, kp, agGoals(kp, row, acts.vis, acts.pts)); }
+      if (sa) { const kp = agKpi(sa); Object.assign(row, kp, agGoals(kp, row, acts.vis, acts.pts, acts.vo)); }
       rows.push(row);
     }
     rows.sort((a, b) => b.ds - a.ds || b.n - a.n || String(a.name).localeCompare(String(b.name)));
-    const tot = { n: 0, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, cash: 0, col: 0 };
+    const tot = { n: 0, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, cash: 0, col: 0, q: 0 };
     rows.forEach(r => { for (const f of Object.keys(tot)) tot[f] += r[f]; });
+    tot.akb = new Set(rows.flatMap(r => r._b || [])).size;   // одна точка, заказавшая у двух компаний, — одна активная точка
+    rows.forEach(r => { delete r._b; });
     const out = Object.assign({ mon, cur, rows, tot, own: !!own }, acts);
-    if (role.r === 'agent' && !own) { const kp = agKpi(role.ag); Object.assign(out, kp, agGoals(kp, tot, acts.vis, acts.pts)); }
+    if (role.r === 'agent' && !own) { const kp = agKpi(role.ag); Object.assign(out, kp, agGoals(kp, tot, acts.vis, acts.pts, acts.vo)); }
     else if (own) out.earn = rows.reduce((a, r) => a + (r.earn || 0), 0);
     return out;
   }
@@ -7017,9 +7038,9 @@ export class Hub {
   async agentActs(k, mon) {
     const y = Number(mon.slice(0, 4)), m = Number(mon.slice(5, 7)), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), keys = [];
     for (let d = 1; d <= last; d++) keys.push('vz:' + k + ':' + mon + '-' + String(d).padStart(2, '0'));
-    let vis = 0;
-    (await this.st.get(keys)).forEach(a => { if (Array.isArray(a)) a.forEach(x => { if (!(Number(x && x.km) > AG_NEAR_KM)) vis++; }); });
-    return { vis, pts: Number(await this.st.get('apk:' + k + ':' + mon)) || 0 };
+    let vis = 0, vo = 0;
+    (await this.st.get(keys)).forEach(a => { if (Array.isArray(a)) a.forEach(x => { if (!(Number(x && x.km) > AG_NEAR_KM)) { vis++; if (x.o) vo++; } }); });
+    return { vis, vo, pts: Number(await this.st.get('apk:' + k + ':' + mon)) || 0 };
   }
   /* Поля записи из запроса: проверяет только присланные. role решает, какие территории можно выбрать. */
   async baseFields(b, role) {

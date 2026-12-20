@@ -8327,14 +8327,20 @@ function agMonBar(d,act,id){
 }
 /* цели месяца: s — план по выданной сумме, n — выданные заказы, v — визиты у точки, p — новые точки после проверки */
 const agVisTxt=n=>LANG==='uz'?n+' ta tashrif':n+' '+ruPl(n,['визит','визита','визитов']);
+const agActTxt=n=>LANG==='uz'?n+' ta nuqta':n+' '+ruPl(n,['точка','точки','точек']);
 const agPtTxt=n=>LANG==='uz'?n+' ta yangi nuqta':n+' '+ruPl(n,['новая точка','новые точки','новых точек']);
-const AG_GOAL={s:[()=>L('План по выданным','Topshirilgan boʻyicha reja'),money],n:[()=>L('Выданные заказы','Topshirilgan buyurtmalar'),ordTxt],v:[()=>L('Визиты','Tashriflar'),agVisTxt],p:[()=>L('Новые точки','Yangi nuqtalar'),agPtTxt],d:[()=>L('Собранные долги','Undirilgan qarzlar'),money]};
+const AG_GOAL={s:[()=>L('План по выданным','Topshirilgan boʻyicha reja'),money],n:[()=>L('Выданные заказы','Topshirilgan buyurtmalar'),ordTxt],v:[()=>L('Визиты','Tashriflar'),agVisTxt],p:[()=>L('Новые точки','Yangi nuqtalar'),agPtTxt],d:[()=>L('Собранные долги','Undirilgan qarzlar'),money],a:[()=>L('Активные точки','Faol nuqtalar'),agActTxt],c:[()=>L('Визиты с заказом','Buyurtmali tashriflar')],m:[()=>L('Средний чек','Oʻrtacha chek')],q:[()=>L('Разных товаров в заказе','Buyurtmadagi turli mahsulotlar')]};
+/* средние цели (доля визитов с заказом, средний чек, товаров в заказе) не «добираются» штуками: для них строка — какая цель и какой бонус */
+const AG_AVG=['c','m','q'];
 function agGoalHTML(x,past){
   const G=AG_GOAL[x.g];if(!G||!(x.t>0))return '';
-  const p=Math.round(x.v*100/x.t),w=Math.min(100,p),num=v=>x.g==='s'||x.g==='d'?money(v):String(v);
+  const p=Math.round(x.v*100/x.t),w=Math.min(100,p);
+  const num=v=>x.g==='s'||x.g==='d'||x.g==='m'?money(v):x.g==='c'?v+'%':x.g==='q'?String(v).replace('.',LANG==='uz'?'.':','):String(v);
   let note='';
   if(x.ok)note='✓ '+(x.b>0?L('Цель выполнена, бонус ','Maqsad bajarildi, bonus ')+money(x.b):L('Цель выполнена','Maqsad bajarildi'));
+  else if(x.wait&&!past)note=L('Цель засчитывается от 10 визитов за месяц.','Maqsad oyiga 10 ta tashrifdan boshlab hisoblanadi.')+(x.b>0?' '+L('Бонус ','Bonus ')+money(x.b)+'.':'');
   else if(past)note=x.b>0?L('Бонус за цель: ','Maqsad uchun bonus: ')+money(x.b):'';
+  else if(AG_AVG.includes(x.g))note=x.b>0?L('Бонус '+money(x.b)+', когда в среднем будет '+num(x.t),money(x.b)+' bonus — oʻrtacha '+num(x.t)+' boʻlganda'):L('Цель: в среднем '+num(x.t),'Maqsad: oʻrtacha '+num(x.t));
   else{const left=G[1](x.t-x.v);note=x.b>0?L('До бонуса '+money(x.b)+' осталось '+left,money(x.b)+' bonusgacha yana '+left):L('Осталось '+left,'Yana '+left)}
   return '<div class="aggoal"><div class="dmeta"><b>'+esc(G[0]())+'</b> · '+esc(num(x.v)+L(' из ',' / ')+num(x.t))+' · '+p+'%</div>'
     +'<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+w+'" aria-label="'+esc(G[0]())+'"><i style="width:'+w+'%"></i></div>'
@@ -8359,7 +8365,7 @@ function agSumHTML(t,plan,pct,earn,k){
   return h;
 }
 /* поля плана, процента и целей: id — у кого (агент площадки или свой агент), a — его запись, act — кнопка «Сохранить» */
-const AG_FORM=[['plan',()=>L('План на месяц, сум','Oylik reja, soʻm')],['bs',()=>L('Бонус за план, сум','Reja uchun bonus, soʻm')],['kn',()=>L('Выданных заказов за месяц','Oyiga topshirilgan buyurtmalar')],['bn',()=>L('Бонус за заказы, сум','Buyurtmalar uchun bonus, soʻm')],['kv',()=>L('Визитов за месяц','Oyiga tashriflar')],['bv',()=>L('Бонус за визиты, сум','Tashriflar uchun bonus, soʻm')],['kp',()=>L('Новых точек за месяц','Oyiga yangi nuqtalar')],['bp',()=>L('Бонус за новые точки, сум','Yangi nuqtalar uchun bonus, soʻm')],['kd',()=>L('Собрать долгов за месяц, сум','Oyiga qarz undirish, soʻm')],['bd',()=>L('Бонус за сбор долгов, сум','Qarz undirish uchun bonus, soʻm')]];
+const AG_FORM=[['plan',()=>L('План на месяц, сум','Oylik reja, soʻm')],['bs',()=>L('Бонус за план, сум','Reja uchun bonus, soʻm')],['kn',()=>L('Выданных заказов за месяц','Oyiga topshirilgan buyurtmalar')],['bn',()=>L('Бонус за заказы, сум','Buyurtmalar uchun bonus, soʻm')],['kv',()=>L('Визитов за месяц','Oyiga tashriflar')],['bv',()=>L('Бонус за визиты, сум','Tashriflar uchun bonus, soʻm')],['kp',()=>L('Новых точек за месяц','Oyiga yangi nuqtalar')],['bp',()=>L('Бонус за новые точки, сум','Yangi nuqtalar uchun bonus, soʻm')],['kd',()=>L('Собрать долгов за месяц, сум','Oyiga qarz undirish, soʻm')],['bd',()=>L('Бонус за сбор долгов, сум','Qarz undirish uchun bonus, soʻm')],['ka',()=>L('Активных точек за месяц','Oyiga faol nuqtalar')],['ba',()=>L('Бонус за активные точки, сум','Faol nuqtalar uchun bonus, soʻm')],['kc',()=>L('Визитов с заказом, % (от 10 визитов)','Buyurtmali tashriflar, % (10 tashrifdan)')],['bc',()=>L('Бонус за визиты с заказом, сум','Buyurtmali tashriflar uchun bonus, soʻm')],['km',()=>L('Средний чек, сум','Oʻrtacha chek, soʻm')],['bm',()=>L('Бонус за средний чек, сум','Oʻrtacha chek uchun bonus, soʻm')],['kq',()=>L('Разных товаров в заказе, в среднем','Buyurtmada oʻrtacha turli mahsulot')],['bq',()=>L('Бонус за товары в заказе, сум','Buyurtmadagi mahsulotlar uchun bonus, soʻm')]];
 function agPlanForm(pre,id,a,act,dis){
   a=a||{};
   const row=(f,lab)=>'<div class="pyrow"><label for="'+pre+f+'-'+esc(id)+'">'+lab()+'</label><input type="number" id="'+pre+f+'-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(Number(a[f])||'')+'" placeholder="0"'+dis+'></div>';
@@ -8378,7 +8384,7 @@ function agPlanRead(pre,id){
   for(const [f] of AG_FORM){
     const r=val(f),v=r===''?0:Number(r);
     if(!Number.isInteger(v)||v<0)return f==='plan'?'bad_plan':f[0]==='b'?'bad_bonus':'bad_goal';
-    if(f[0]==='k'&&f!=='kd'&&v>100000)return 'bad_goal';
+    if(f[0]==='k'&&f!=='kd'&&f!=='km'&&v>(f==='kc'?100:100000))return 'bad_goal';
     out[f]=v;
   }
   const cr=val('c').replace(',','.'),pct=cr===''?0:Number(cr);
@@ -8386,8 +8392,8 @@ function agPlanRead(pre,id){
   out.pct=pct;
   return out;
 }
-const agPlanErr=e=>e==='bad_plan'?L('План — целое число сум, без копеек','Reja — butun son, soʻmda'):e==='bad_pct'?L('Процент — от 0 до 50, например 2,5','Foiz — 0 dan 50 gacha, masalan 2,5'):e==='bad_goal'?L('Цель — целое число, не больше 100 000','Maqsad — butun son, 100 000 dan oshmasin'):e==='bad_bonus'?L('Бонус — целое число сум, без копеек','Bonus — butun son, soʻmda'):'';
-const agPlanSum=(plan,pct,a)=>{const n=a?['kn','kv','kp','kd'].filter(f=>Number(a[f])>0).length:0;return (plan?L('план ','reja ')+money(plan):L('без плана','rejasiz'))+' · '+(pct?fmtPct(pct)+'%':L('без процента','foizsiz'))+(n?' · '+L('целей ещё '+n,'yana '+n+' ta maqsad'):'')};
+const agPlanErr=e=>e==='bad_plan'?L('План — целое число сум, без копеек','Reja — butun son, soʻmda'):e==='bad_pct'?L('Процент — от 0 до 50, например 2,5','Foiz — 0 dan 50 gacha, masalan 2,5'):e==='bad_goal'?L('Цель — целое число без копеек; визиты с заказом — не больше 100 %','Maqsad — butun son; buyurtmali tashriflar — 100 % dan oshmasin'):e==='bad_bonus'?L('Бонус — целое число сум, без копеек','Bonus — butun son, soʻmda'):'';
+const agPlanSum=(plan,pct,a)=>{const n=a?['kn','kv','kp','kd','ka','kc','km','kq'].filter(f=>Number(a[f])>0).length:0;return (plan?L('план ','reja ')+money(plan):L('без плана','rejasiz'))+' · '+(pct?fmtPct(pct)+'%':L('без процента','foizsiz'))+(n?' · '+L('целей ещё '+n,'yana '+n+' ta maqsad'):'')};
 async function loadAgPlan(){
   const A=S.ap,seq=++A.seq;
   const r=await api('GET','/api/hub/agent/stats'+(A.mon?'?mon='+encodeURIComponent(A.mon):''));
