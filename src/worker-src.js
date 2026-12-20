@@ -1453,7 +1453,9 @@ function agPlanPct(b, rec) {
    активным точкам — покупателям с выданным заказом за месяц (ka), доле визитов с заказом в процентах (kc, считается от AG_CONV_MIN визитов),
    среднему чеку выданного заказа (km) и среднему числу разных товаров в выданном заказе (kq, ассортимент в точке);
    вернувшимся «спящим» покупателям (kr: заказ агента после SLEEP_DAYS дней без заказов, выдан) и, у своего агента продавца,
-   выданной сумме фокусного товара месяца fp (kf, товар выбирает продавец из своего каталога);
+   и, у своего агента продавца, фокусным товарам месяца (продавец выбирает из своего каталога): fx — до AG_FX_MAX товаров, у каждого
+   своя выданная сумма (t) и бонус (b); fg — общий план: несколько товаров (ps), одна выданная сумма на все вместе и один бонус.
+   Старая запись с одним товаром (fp, kf, bf) читается как fx из одного товара;
    0 — цели нет. За каждую выполненную цель — бонус (bs за план, bn, bv, bp, bd, ba, bc, bm, bq, br, bf), сверх процента.
    Приложение только считает: бонус платит тот, кто поставил цель. */
 const AG_TGT = ['kn', 'kv', 'kp', 'kd', 'ka', 'kc', 'km', 'kq', 'kr', 'kf'], AG_BON = ['bs', 'bn', 'bv', 'bp', 'bd', 'ba', 'bc', 'bm', 'bq', 'br', 'bf'], AG_TGT_MAX = 100000, AG_NEAR_KM = 0.5, AG_CONV_MIN = 10;
@@ -1462,7 +1464,7 @@ const agTgtMax = f => f === 'kd' || f === 'km' || f === 'kf' ? MAX_PAY : f === '
 function agKpi(rec) {
   const o = { plan: Math.max(0, Math.round(Number(rec && rec.plan) || 0)), pct: Math.min(AG_PCT_MAX, Math.max(0, Number(rec && rec.pct) || 0)) };
   for (const f of AG_TGT.concat(AG_BON)) o[f] = Math.max(0, Math.round(Number(rec && rec[f]) || 0));
-  o.fp = rec && validFp(rec.fp) ? rec.fp : '';
+  o.fx = agFx(rec); o.fg = agFg(rec);
   return o;
 }
 /* Сколько агент собрал долгов наличными за месяц mon по записям agc: принятые оплаты без тех, что продавец потом отменил. */
@@ -1486,7 +1488,12 @@ function agGoals(k, t, vis, pts, vo) {
   add('m', k.km, dn ? Math.round((Number(t.ds) || 0) / dn) : 0, k.bm);
   add('q', k.kq, dn ? Math.round((Number(t.q) || 0) * 10 / dn) / 10 : 0, k.bq);
   add('r', k.kr, Number(t.wk) || 0, k.br);
-  if (k.fp && k.kf > 0) goals.push({ g: 'f', t: k.kf, v: Number(t.fs) || 0, b: k.bf, ok: (Number(t.fs) || 0) >= k.kf, n: t.fpn || '' });
+  const fm = t.fm && typeof t.fm === 'object' ? t.fm : {}, fn = t.fn && typeof t.fn === 'object' ? t.fn : {}, fv = id => Math.max(0, Math.round(Number(fm[id]) || 0));
+  for (const x of k.fx || []) goals.push({ g: 'f', t: x.t, v: fv(x.p), b: x.b, ok: fv(x.p) >= x.t, n: cleanStr(String(fn[x.p] || ''), 80) });
+  if (k.fg && k.fg.t > 0 && k.fg.ps.length) {
+    const v = k.fg.ps.reduce((a, id) => a + fv(id), 0);
+    goals.push({ g: 'F', t: k.fg.t, v, b: k.fg.b, ok: v >= k.fg.t, n: k.fg.ps.map(id => cleanStr(String(fn[id] || ''), 80)).filter(Boolean).join(', ') });
+  }
   const pe = agEarn(t.ds, k.pct), bonus = goals.reduce((a, x) => a + (x.ok ? x.b : 0), 0);
   return { goals, pe, bonus, earn: pe + bonus };
 }
@@ -1495,11 +1502,11 @@ const agMon = (q, cur) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || '') && q <= cur ? 
 /* Итоги по записям журнала агента [{o, s}] и состояниям заказов Map(o → {st, s}): выдано, в работе, отменено.
    Заказ, которого у компании нет (стёрт), считается отменённым; компания не ответила (st === undefined у всех) — всё «в работе» по сумме из журнала. */
 function agSum(list, got) {
-  const t = { n: list.length, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, q: 0, akb: 0, fs: 0, wk: 0 };
+  const t = { n: list.length, dn: 0, ds: 0, wn: 0, ws: 0, cn: 0, q: 0, akb: 0, fm: {}, wk: 0 };
   for (const x of list) {
     const o = got ? got.get(x.o) : undefined, s = o && Number.isFinite(Number(o.s)) ? Math.round(Number(o.s)) : Math.round(Number(x.s) || 0);
     if (got && !o) t.cn++;
-    else if (o && o.st === 'done') { t.dn++; t.ds += s; t.q += Math.max(0, Math.round(Number(o.q) || 0)); t.fs += Math.max(0, Math.round(Number(o.f) || 0)); }
+    else if (o && o.st === 'done') { t.dn++; t.ds += s; t.q += Math.max(0, Math.round(Number(o.q) || 0)); if (o.fm && typeof o.fm === 'object') for (const id in o.fm) if (validFp(id)) t.fm[id] = (t.fm[id] || 0) + Math.max(0, Math.round(Number(o.fm[id]) || 0)); }
     else if (o && o.st === 'cancelled') t.cn++;
     else { t.wn++; t.ws += s; }
   }
@@ -1509,8 +1516,30 @@ function agSum(list, got) {
 }
 /* фокусный товар: номер товара из каталога компании */
 const validFp = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v);
-/* выданная сумма фокусного товара в заказе */
-const agFocus = (o, fp) => fp ? (o.items || []).reduce((a, it) => a + (it && it.id === fp ? lineSum(it.price, it.qty) : 0), 0) : 0;
+/* фокусные товары своего агента: отдельные (fx) и общий план (fg); пустые и неверные записи отбрасываются */
+const AG_FX_MAX = 5, AG_FG_MAX = 10;
+const agNum = (v, max) => { const n = Math.round(Number(v) || 0); return n > 0 && n <= max ? n : 0; };
+function agFx(rec) {
+  if (rec && Array.isArray(rec.fx)) {
+    const seen = new Set();
+    return rec.fx.filter(x => x && validFp(x.p) && agNum(x.t, MAX_PAY) && !seen.has(x.p) && seen.add(x.p)).slice(0, AG_FX_MAX).map(x => ({ p: x.p, t: agNum(x.t, MAX_PAY), b: agNum(x.b, MAX_PAY) }));
+  }
+  const kf = agNum(rec && rec.kf, MAX_PAY);
+  return rec && validFp(rec.fp) && kf ? [{ p: rec.fp, t: kf, b: agNum(rec.bf, MAX_PAY) }] : [];
+}
+function agFg(rec) {
+  const g = rec && rec.fg, ps = g && Array.isArray(g.ps) ? [...new Set(g.ps.filter(validFp))].slice(0, AG_FG_MAX) : [], t = agNum(g && g.t, MAX_PAY);
+  return ps.length && t ? { ps, t, b: agNum(g.b, MAX_PAY) } : null;
+}
+/* все фокусные товары агента */
+const agFocusIds = k => [...new Set((k.fx || []).map(x => x.p).concat(k.fg ? k.fg.ps : []))];
+/* выданная сумма фокусных товаров в заказе: {товар: сумма} */
+function agFocus(o, ids) {
+  const out = {};
+  if (!ids.length) return out;
+  for (const it of o.items || []) if (it && ids.includes(it.id)) out[it.id] = (out[it.id] || 0) + lineSum(it.price, it.qty);
+  return out;
+}
 /* сколько разных товаров в заказе */
 const agLines = o => new Set((o.items || []).map(it => it && (it.id || it.name)).filter(Boolean)).size;
 /* покупатели, у которых в этом месяце есть выданный заказ агента: из них складывается «Активные точки» */
@@ -3066,9 +3095,9 @@ export class Shop {
       const c = AGK_RE.test(String(b.k || '')) ? await this.st.get('agc:' + b.k) : null;
       const mon = /^\d{4}-\d{2}$/.test(String(b.mon || '')) ? b.mon : '';
       // фокусный товар — только у своего агента этой компании
-      const sg = /^u\d{1,15}$/.test(String(b.k || '')) ? await this.sagentOf(Number(String(b.k).slice(1))) : null, fp = sg && validFp(sg.fp) ? sg.fp : '';
-      const fpn = fp ? await this.prodName(fp) : '';
-      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0, q: agLines(o), f: agFocus(o, fp) })), cash: c ? Number(c.cash) || 0 : 0, col: mon ? agCol(c, mon) : 0, fpn });
+      const sg = /^u\d{1,15}$/.test(String(b.k || '')) ? await this.sagentOf(Number(String(b.k).slice(1))) : null, fids = sg ? agFocusIds(agKpi(sg)) : [];
+      const fn = await this.prodNames(fids);
+      return json({ items: (await this.getOrders(ids)).map(o => ({ o: o.id, st: o.status, s: Number(o.total) || 0, q: agLines(o), fm: agFocus(o, fids) })), cash: c ? Number(c.cash) || 0 : 0, col: mon ? agCol(c, mon) : 0, fn });
     }
     // долг покупателя у этой компании и наличные агента здесь (для карточки покупателя у агента)
     if (path === '/__/agent-debt') {
@@ -5182,7 +5211,12 @@ export class Shop {
      Агент работает с общей базой покупателей площадки, но только в районах, которые выбрал продавец, и заказывает только у этой компании. */
   async sgGet(id) { const g = validGid(id) ? await this.st.get('sg:' + id) : null; return g && typeof g === 'object' ? g : null; }
   /* название товара каталога для подписи фокусного товара */
-  async prodName(id) { const p = (await this.getProd()).items.find(x => x.id === id); return p ? cleanStr(p.name || '', 80) : ''; }
+  async prodNames(ids) {
+    const out = {};
+    if (!ids.length) return out;
+    for (const p of (await this.getProd()).items) if (ids.includes(p.id)) out[p.id] = cleanStr(p.name || '', 80);
+    return out;
+  }
   async sagentOf(uid) {
     const id = await this.st.get('sgu:' + uid);
     const g = id ? await this.sgGet(id) : null;
@@ -5244,6 +5278,32 @@ export class Shop {
         else if (!validFp(b.fp) || !(await this.getProd()).items.some(x => x.id === b.fp)) return json({ error: 'bad_product' }, 400);
         else g.fp = b.fp;
       }
+      // фокусные товары: отдельно по товарам (fx) и общий план (fg); товары только из своего каталога
+      if (b.fx !== undefined || b.fg !== undefined) {
+        const have = new Set((await this.getProd()).items.map(x => x.id)), int = v => v === undefined || v === null || v === '' ? 0 : Number(v);
+        const okN = (v, min) => Number.isInteger(v) && v >= min && v <= MAX_PAY;
+        if (b.fx !== undefined) {
+          if (!Array.isArray(b.fx) || b.fx.length > AG_FX_MAX) return json({ error: 'bad_focus' }, 400);
+          const seen = new Set(), fx = [];
+          for (const x of b.fx) {
+            if (!x || typeof x !== 'object' || !validFp(x.p) || !have.has(x.p) || seen.has(x.p)) return json({ error: 'bad_product' }, 400);
+            const t = int(x.t), bb = int(x.b);
+            if (!okN(t, 1) || !okN(bb, 0)) return json({ error: 'bad_focus' }, 400);
+            seen.add(x.p); fx.push({ p: x.p, t, b: bb });
+          }
+          g.fx = fx; delete g.fp; g.kf = 0; g.bf = 0;   // старая запись одного товара заменена списком
+        }
+        if (b.fg !== undefined) {
+          if (b.fg === null) delete g.fg;
+          else {
+            const ps = b.fg && Array.isArray(b.fg.ps) ? b.fg.ps : null, t = int(b.fg && b.fg.t), bb = int(b.fg && b.fg.b);
+            if (!ps || !ps.length || ps.length > AG_FG_MAX || new Set(ps).size !== ps.length) return json({ error: 'bad_focus' }, 400);
+            if (!ps.every(x => validFp(x) && have.has(x))) return json({ error: 'bad_product' }, 400);
+            if (!okN(t, 1) || !okN(bb, 0)) return json({ error: 'bad_focus' }, 400);
+            g.fg = { ps, t, b: bb };
+          }
+        }
+      }
       await this.st.put('sg:' + g.id, g);
       return json({ agent: await this.sgOut(g) });
     }
@@ -5267,11 +5327,11 @@ export class Shop {
         }
         catch (e) { console.error('agent log failed', e && e.message || e); err = true; }
       }
-      const fp = validFp(g.fp) ? g.fp : '';
-      const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, { st: o.status, s: Number(o.total) || 0, q: agLines(o), f: agFocus(o, fp) }]));
+      const fids = agFocusIds(agKpi(g));
+      const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, { st: o.status, s: Number(o.total) || 0, q: agLines(o), fm: agFocus(o, fids) }]));
       const t = agSum(list, got), k = agKpi(g);
       t.col = g.uid ? agCol(await this.st.get('agc:u' + g.uid), mon) : 0;
-      t.fpn = fp ? await this.prodName(fp) : '';
+      t.fn = await this.prodNames(fids);
       return json(Object.assign({ mon, cur, plan: k.plan, pct: k.pct, vis, pts, vo, err }, t, agGoals(k, t, vis, pts, vo)));
     }
     if (sub === 'link' && method === 'POST') {
@@ -7038,12 +7098,12 @@ export class Hub {
     const recs = new Map((await this.allRecs()).map(r => [r.id, r]));
     const rows = [];
     for (const [d, list] of byD) {
-      let got = null, cash = 0, col = 0, fpn = '', ok = false;
+      let got = null, cash = 0, col = 0, fn = {}, ok = false;
       try {
         const r = await shopCall(this.env, d, '/__/agent-orders', { ids: list.map(x => x.o), k, mon });
-        if (r && r.ok && r.data && Array.isArray(r.data.items)) { ok = true; got = new Map(r.data.items.map(x => [x.o, x])); cash = Number(r.data.cash) || 0; col = Number(r.data.col) || 0; fpn = cleanStr(String(r.data.fpn || ''), 80); }
+        if (r && r.ok && r.data && Array.isArray(r.data.items)) { ok = true; got = new Map(r.data.items.map(x => [x.o, x])); cash = Number(r.data.cash) || 0; col = Number(r.data.col) || 0; fn = r.data.fn && typeof r.data.fn === 'object' ? r.data.fn : {}; }
       } catch (e) { console.error('agent orders failed', e && e.message || e); }
-      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, list.length ? got : null), { cash, col, fpn, _b: [...agDoneBuyers(list, got)] });
+      const row = Object.assign({ d, name: recs.has(d) ? recs.get(d).name : '' }, agSum(list, list.length ? got : null), { cash, col, fn, _b: [...agDoneBuyers(list, got)] });
       if (!ok) row.err = 1;
       const sa = own && own.get(d);
       if (sa) { const kp = agKpi(sa); Object.assign(row, kp, agGoals(kp, row, acts.vis, acts.pts, acts.vo)); }
