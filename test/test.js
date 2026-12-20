@@ -13671,12 +13671,46 @@ await t('цели: активные точки, доля визитов с за�
   assert.equal(d.bonus, 10000 + 5000 + 7000 + (lines >= 2 ? 3000 : 0));
 });
 
+await t('цели: вернувшиеся «спящие» покупатели и фокусный товар месяца у своего агента продавца', async () => {
+  const { sid, rec, terr } = await fieldWorld();
+  // агент площадки: покупатель не заказывал 20 дней, агент принял заказ, его выдали — один вернувшийся
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  await adm('PUT', '/agents/' + ag.id, { kr: 1, br: 25000 });
+  { const r = await W.hubStorage.get('b:' + rec.id); r.lo = { [sid]: new Date(Date.now() - 20 * 86400000).toISOString() }; await W.hubStorage.put('b:' + rec.id, r); }
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o2 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  let d = await agStats();
+  assert.deepEqual([d.tot.wk, d.goals[0].ok], [0, false], 'пока заказ не выдан — не считается');
+  await ordSet(sid, o1.id, 'done'); await ordSet(sid, o2.id, 'done');
+  d = await agStats();
+  assert.deepEqual([d.tot.wk, d.goals.map(x => [x.g, x.v, x.ok]), d.bonus], [1, [['r', 1, true]], 25000], 'второй заказ того же дня покупателя не «возвращает» снова');
+  assert.equal(d.goals.some(x => x.g === 'f'), false, 'у агента Sarbon фокусного товара нет');
+  // свой агент продавца: продавец выбирает фокусный товар из своего каталога
+  const made = await jsonOf(await sgAdmin(sid, 'POST', '', { name: 'Азиз', terr: [terr('Навои')] }));
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  const id = made.agent.id;
+  assert.deepEqual(await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { fp: 'nope' })), { error: 'bad_product' });
+  const pa = await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { fp: 'p2', kf: 1000000, bf: 60000 }));
+  assert.deepEqual([pa.agent.fp, pa.agent.kf, pa.agent.bf], ['p2', 1000000, 60000]);
+  const o3 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id }), iR2()))).order;
+  await ordSet(sid, o3.id, 'done');
+  const p2 = (await shopSt(sid).get('o:' + o3.id)).items.find(x => x.id === 'p2'), fs = Math.round(p2.price * p2.qty);
+  const sd = await jsonOf(await sgAdmin(sid, 'GET', '/' + id + '/stats'));
+  const f = sd.goals.find(x => x.g === 'f');
+  assert.deepEqual([f.v, f.t, f.ok, !!f.n, sd.bonus], [fs, 1000000, fs >= 1000000, true, fs >= 1000000 ? 60000 : 0], 'продавец видит сумму фокусного товара и его название');
+  const ad = await agStats(iR2());
+  assert.deepEqual([ad.rows[0].goals.find(x => x.g === 'f').v, ad.rows[0].goals.find(x => x.g === 'f').n], [fs, f.n], 'агент видит то же');
+  assert.deepEqual((await jsonOf(await sgAdmin(sid, 'PUT', '/' + id, { fp: '' }))).agent.fp, '', 'фокусный товар можно снять');
+});
+
 await t('цели месяца на экране: поля целей и бонусов в форме, полоски целей и «До бонуса … осталось …», тексты без запугивания', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); assert.ok(i >= 0, n); return html.slice(i, html.indexOf('\n}', i)); };
   assert.ok(/\['kn',/.test(html) && /\['kv',/.test(html) && /\['kp',/.test(html) && /\['kd',/.test(html) && /\['bs',/.test(html) && /\['bd',/.test(html), 'в форме цели и бонусы');
   assert.ok(/x\.k==='rv'\?L\('оплата отменена '/.test(html), 'отменённая оплата у продавца в «Деньги у агентов»');
-  for (const f of ['ka', 'ba', 'kc', 'bc', 'km', 'bm', 'kq', 'bq']) assert.ok(html.includes("['" + f + "',"), 'поле ' + f);
+  assert.ok(/function agFocusSel\(/.test(html) && /pre==='sg'\?agFocusSel\(pre,id,a,dis\)/.test(html), 'фокусный товар выбирает только продавец');
+  for (const f of ['ka', 'ba', 'kc', 'bc', 'km', 'bm', 'kq', 'bq', 'kr', 'br', 'kf', 'bf']) assert.ok(html.includes("['" + f + "',"), 'поле ' + f);
   assert.ok(/Цель засчитывается от 10 визитов за месяц/.test(fn('agGoalHTML')) && /когда в среднем будет /.test(fn('agGoalHTML')), 'средние цели и порог визитов понятны агенту');
   assert.ok(/agPlanForm\('sg',c\.id,c,'sgplan',dis\)/.test(html) && /agPlanForm\('ow',a\.id,a,'agpsave',dis\)/.test(html), 'форма у продавца и у владельца');
   assert.ok(/До бонуса '\+money\(x\.b\)\+' осталось '/.test(fn('agGoalHTML')) && /Цель выполнена, бонус /.test(fn('agGoalHTML')), 'агент видит, сколько осталось до бонуса');
