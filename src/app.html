@@ -162,6 +162,14 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .agbar{height:8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--edge);overflow:hidden;margin:6px 0 2px}
 .agbar i{display:block;height:100%;background:var(--accent)}
 .aggoal{margin-top:8px}
+.agfm .aggr{font-weight:700;font-size:14px;margin:14px 0 6px}
+.agcard{background:var(--bg);border:1.5px solid var(--edge);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.agcard.on{border-color:var(--accent)}
+.agcard .agt{font-weight:600;font-size:14px}
+.agcard .ags{font-size:12px;color:var(--ink-2);margin-top:1px}
+.agpair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}
+.agpair label,.agsel label{display:block;font-size:12px;color:var(--ink-2);margin-bottom:3px}
+.agsel{margin-top:8px}
 .agmon{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
 .agmon b{font:700 15px/1.3 var(--f-display)}
 .payb{display:grid;gap:8px;background:var(--surface-2);border:1px solid var(--edge);border-radius:12px;padding:10px 12px;margin-top:4px}
@@ -8371,19 +8379,37 @@ const AG_FORM=[['plan',()=>L('План на месяц, сум','Oylik reja, so�
 const agFormRows=pre=>AG_FORM.filter(x=>pre==='sg'||(x[0]!=='kf'&&x[0]!=='bf'));
 function agFocusSel(pre,id,a,dis){
   const items=(S.prod&&S.prod.items)||[],cur=a.fp||'';
-  return '<div class="pyrow"><label for="'+pre+'fp-'+esc(id)+'">'+L('Фокусный товар месяца','Oyning fokus mahsuloti')+'</label><select id="'+pre+'fp-'+esc(id)+'"'+dis+'><option value="">'+esc(L('Не выбран','Tanlanmagan'))+'</option>'
+  return '<div class="agsel"><label for="'+pre+'fp-'+esc(id)+'">'+L('Какой товар','Qaysi mahsulot')+'</label><select id="'+pre+'fp-'+esc(id)+'"'+dis+'><option value="">'+esc(L('Не выбран','Tanlanmagan'))+'</option>'
     +items.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===cur?' selected':'')+'>'+esc(LANG==='uz'&&p.uz?p.uz:p.name)+'</option>').join('')+'</select></div>';
 }
+/* форма целей: каждая цель — карточка, в ней рядом два поля «Цель» и «Бонус, сум»; цели собраны в три группы.
+   Пустое поле — цели нет (0 не показываем, чтобы не казалось, что цель стоит). Номера полей те же, что читает agPlanRead. */
+const AG_CARDS=()=>[
+  [L('Продажи','Savdo'),[
+    ['plan','bs','💰',L('Сумма выданных заказов','Topshirilgan buyurtmalar summasi'),L('Цель, сум','Maqsad, soʻm'),L('план месяца; процент считается с этой суммы','oylik reja; foiz shu summadan hisoblanadi')],
+    ['kn','bn','🛒',L('Выданные заказы','Topshirilgan buyurtmalar'),L('Цель, заказов','Maqsad, buyurtma'),''],
+    ['km','bm','🧾',L('Средний чек','Oʻrtacha chek'),L('Цель, сум','Maqsad, soʻm'),L('по выданным заказам','topshirilgan buyurtmalar boʻyicha')],
+    ['kf','bf','⭐',L('Фокусный товар','Fokus mahsulot'),L('Продать на, сум','Sotish, soʻm'),L('товар выбираете вы, ниже','mahsulotni oʻzingiz tanlaysiz, pastda')]]],
+  [L('Визиты и точки','Tashriflar va nuqtalar'),[
+    ['kv','bv','🚶',L('Визиты','Tashriflar'),L('Цель, визитов','Maqsad, tashrif'),L('«Был здесь» у самой точки','nuqtaning oʻzida «Shu yerda boʻldim»')],
+    ['kc','bc','🎯',L('Визиты с заказом','Buyurtmali tashriflar'),L('Цель, %','Maqsad, %'),L('считается от 10 визитов за месяц','oyiga 10 ta tashrifdan hisoblanadi')],
+    ['kp','bp','📍',L('Новые точки','Yangi nuqtalar'),L('Цель, точек','Maqsad, nuqta'),L('засчитываются после проверки','tekshiruvdan keyin hisoblanadi')],
+    ['ka','ba','🏪',L('Активные точки','Faol nuqtalar'),L('Цель, точек','Maqsad, nuqta'),L('точки с выданным заказом за месяц','oy davomida buyurtmasi topshirilgan nuqtalar')],
+    ['kq','bq','📦',L('Разных товаров в заказе','Buyurtmadagi turli mahsulotlar'),L('Цель, в среднем','Maqsad, oʻrtacha'),'']]],
+  [L('Покупатели и долги','Xaridorlar va qarzlar'),[
+    ['kd','bd','💵',L('Собранные долги','Undirilgan qarzlar'),L('Цель, сум','Maqsad, soʻm'),L('наличные, принятые в счёт долга','qarz hisobiga olingan naqd pul')],
+    ['kr','br','🔄',L('Вернувшиеся покупатели','Qaytgan xaridorlar'),L('Цель, покупателей','Maqsad, xaridor'),L('не заказывали 14 дней и больше','14 kun va undan koʻp buyurtma bermagan')]]]
+];
 function agPlanForm(pre,id,a,act,dis){
   a=a||{};
-  const row=(f,lab)=>'<div class="pyrow"><label for="'+pre+f+'-'+esc(id)+'">'+lab()+'</label><input type="number" id="'+pre+f+'-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(Number(a[f])||'')+'" placeholder="0"'+dis+'></div>';
-  return row(AG_FORM[0][0],AG_FORM[0][1])
-    +'<div class="pyrow"><label for="'+pre+'c-'+esc(id)+'">'+L('Процент агента','Agent foizi')+'</label><input type="text" id="'+pre+'c-'+esc(id)+'" inputmode="decimal" maxlength="5" value="'+(a.pct?fmtPct(a.pct):'')+'" placeholder="0"'+dis+'><span class="rnote" style="margin:0">%</span></div>'
-    +hintD('План — сумма выданных заказов за месяц. Процент считается только с выданных заказов. Пусто или 0 — без плана или без процента.','Reja — oy davomida topshirilgan buyurtmalar summasi. Foiz faqat topshirilgan buyurtmalardan hisoblanadi. Boʻsh yoki 0 — rejasiz yoki foizsiz.')
-    +'<div class="pt" style="margin-top:10px">'+L('Цели месяца и бонусы','Oy maqsadlari va bonuslar')+'</div>'
-    +agFormRows(pre).slice(1).map(x=>row(x[0],x[1])).join('')+(pre==='sg'?agFocusSel(pre,id,a,dis):'')
-    +hintD('Бонус агент получает сверх процента, когда цель выполнена. Визит — «Был здесь» у самой точки, новая точка — после проверки.','Maqsad bajarilsa, agent foizdan tashqari bonus oladi. Tashrif — nuqtaning oʻzida «Shu yerda boʻldim», yangi nuqta — tekshiruvdan keyin.')
-    +'<div class="pyrow"><button type="button" class="btn sm" data-act="'+act+'" data-id="'+esc(id)+'"'+dis+'>'+L('Сохранить','Saqlash')+'</button></div>';
+  const inp=(f,lab)=>'<div><label for="'+pre+f+'-'+esc(id)+'">'+lab+'</label><input type="number" id="'+pre+f+'-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(Number(a[f])||'')+'" placeholder="—"'+dis+'></div>';
+  const cardH=c=>'<div class="agcard'+(Number(a[c[0]])>0?' on':'')+'"><div class="agt">'+c[2]+' '+esc(c[3])+'</div>'+(c[5]?'<div class="ags">'+esc(c[5])+'</div>':'')
+    +'<div class="agpair">'+inp(c[0],esc(c[4]))+inp(c[1],esc(L('Бонус, сум','Bonus, soʻm')))+'</div>'+(c[0]==='kf'?agFocusSel(pre,id,a,dis):'')+'</div>';
+  return '<div class="agfm">'+hintD('Поставьте цель и бонус. Пустая цель не действует. Бонус агент получает сверх процента, когда цель выполнена.','Maqsad va bonusni kiriting. Boʻsh maqsad ishlamaydi. Maqsad bajarilsa, agent foizdan tashqari bonus oladi.')
+    +'<div class="aggr">'+L('Процент агента','Agent foizi')+'</div>'
+    +'<div class="agcard'+(a.pct>0?' on':'')+'"><div class="agpair"><div><label for="'+pre+'c-'+esc(id)+'">'+L('С выданных заказов, %','Topshirilgan buyurtmalardan, %')+'</label><input type="text" id="'+pre+'c-'+esc(id)+'" inputmode="decimal" maxlength="5" value="'+(a.pct?fmtPct(a.pct):'')+'" placeholder="—"'+dis+'></div></div></div>'
+    +AG_CARDS().map(g=>{const cs=g[1].filter(c=>pre==='sg'||c[0]!=='kf');return '<div class="aggr">'+esc(g[0])+'</div>'+cs.map(cardH).join('')}).join('')
+    +'<div class="pyrow"><button type="button" class="btn sm" data-act="'+act+'" data-id="'+esc(id)+'"'+dis+'>'+L('Сохранить','Saqlash')+'</button></div></div>';
 }
 /* чтение полей: {plan,pct,bs,kn,bn,kv,bv,kp,bp} или строка ошибки */
 function agPlanRead(pre,id){

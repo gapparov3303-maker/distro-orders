@@ -13709,8 +13709,11 @@ await t('цели месяца на экране: поля целей и бон�
   const fn = n => { const i = html.indexOf('function ' + n + '('); assert.ok(i >= 0, n); return html.slice(i, html.indexOf('\n}', i)); };
   assert.ok(/\['kn',/.test(html) && /\['kv',/.test(html) && /\['kp',/.test(html) && /\['kd',/.test(html) && /\['bs',/.test(html) && /\['bd',/.test(html), 'в форме цели и бонусы');
   assert.ok(/x\.k==='rv'\?L\('оплата отменена '/.test(html), 'отменённая оплата у продавца в «Деньги у агентов»');
-  assert.ok(/function agFocusSel\(/.test(html) && /pre==='sg'\?agFocusSel\(pre,id,a,dis\)/.test(html), 'фокусный товар выбирает только продавец');
+  assert.ok(/function agFocusSel\(/.test(html) && /c\[0\]==='kf'\?agFocusSel\(pre,id,a,dis\)/.test(html) && /pre==='sg'\|\|c\[0\]!=='kf'/.test(html), 'фокусный товар выбирает только продавец');
   for (const f of ['ka', 'ba', 'kc', 'bc', 'km', 'bm', 'kq', 'bq', 'kr', 'br', 'kf', 'bf']) assert.ok(html.includes("['" + f + "',"), 'поле ' + f);
+  assert.ok(/function agPlanForm\(/.test(html) && /class="agpair"/.test(fn('agPlanForm')) && /placeholder="—"/.test(fn('agPlanForm')), 'цель и бонус рядом в одной карточке, пустое поле — цели нет');
+  for (const g of ['Продажи', 'Визиты и точки', 'Покупатели и долги']) assert.ok(html.includes("L('" + g + "'"), 'группа ' + g);
+  for (const f of ['plan', 'bs', 'kn', 'bn', 'km', 'bm', 'kf', 'bf', 'kv', 'bv', 'kc', 'bc', 'kp', 'bp', 'ka', 'ba', 'kq', 'bq', 'kd', 'bd', 'kr', 'br']) assert.ok(new RegExp("\\['" + f + "',|,'" + f + "',").test(html.slice(html.indexOf('const AG_CARDS'), html.indexOf('function agPlanForm('))), 'карточка поля ' + f);
   assert.ok(/Цель засчитывается от 10 визитов за месяц/.test(fn('agGoalHTML')) && /когда в среднем будет /.test(fn('agGoalHTML')), 'средние цели и порог визитов понятны агенту');
   assert.ok(/agPlanForm\('sg',c\.id,c,'sgplan',dis\)/.test(html) && /agPlanForm\('ow',a\.id,a,'agpsave',dis\)/.test(html), 'форма у продавца и у владельца');
   assert.ok(/До бонуса '\+money\(x\.b\)\+' осталось '/.test(fn('agGoalHTML')) && /Цель выполнена, бонус /.test(fn('agGoalHTML')), 'агент видит, сколько осталось до бонуса');
