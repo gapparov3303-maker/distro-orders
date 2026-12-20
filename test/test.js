@@ -13777,6 +13777,51 @@ await t('фокусные товары: до 5 отдельно (у каждог
   assert.deepEqual((await jsonOf(await put({ fx: [], fg: null }))).agent, Object.assign({}, (await jsonOf(await put({}))).agent, { fx: [], fg: null }), 'всё можно снять');
 });
 
+await t('«Дополнительно» у цели: сумма за цель, сверх цели, ступени 80/100/120 % и потолок бонуса', async () => {
+  const { sid, rec } = await fieldWorld();
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  const put = b => adm('PUT', '/agents/' + ag.id, b);
+  const bad = { error: 'bad_goal_opts' };
+  assert.deepEqual(await jsonOf(await put({ kx: { c: { bt: 'over', r: 5 } } })), bad, 'у доли визитов «сверх цели» нет');
+  assert.deepEqual(await jsonOf(await put({ kx: { s: { bt: 'step', st: [[100, 1], [80, 2]] } } })), bad, 'ступени по возрастанию');
+  assert.deepEqual(await jsonOf(await put({ kx: { s: { bt: 'step', st: Array.from({ length: 6 }, (_, i) => [i + 1, 1]) } } })), bad, 'не больше 5 ступеней');
+  assert.deepEqual(await jsonOf(await put({ kx: { s: { bt: 'over', r: 150 } } })), bad, 'процент сверх — до 100');
+  assert.deepEqual(await jsonOf(await put({ kx: { n: { bt: 'over', r: 1.5 } } })), bad, 'у штучной цели — целая сумма за штуку');
+  assert.deepEqual(await jsonOf(await put({ kx: { zz: { bt: 'fix' } } })), bad);
+  assert.deepEqual(await jsonOf(await put({ kx: { s: { bt: 'fix', mx: -1 } } })), bad);
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o2 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  const o3 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  for (const o of [o1, o2, o3]) await ordSet(sid, o.id, 'done');
+  const sum = o1.total + o2.total + o3.total, plan = Math.round(sum / 1.1);   // выполнено примерно на 110 %
+  const ps = await jsonOf(await put({ plan, bs: 1, kn: 1, bn: 20000, kx: { s: { bt: 'step', st: [[80, 50000], [100, 150000], [120, 250000]] }, n: { bt: 'over', r: 10000 }, F: { bt: 'fix' } } }));
+  assert.deepEqual(ps.agents.find(x => x.id === ag.id).kx, { s: { bt: 'step', st: [[80, 50000], [100, 150000], [120, 250000]] }, n: { bt: 'over', r: 10000 } }, 'простой вид бонуса без потолка не хранится');
+  let d = await agStats();
+  const g = c => d.goals.find(x => x.g === c);
+  assert.deepEqual([g('s').got, g('s').step, g('s').next, g('s').bt], [150000, 100, 120, 'step'], 'пройдена ступень 100 %, следующая 120 %');
+  assert.deepEqual([g('n').v, g('n').got], [3, 20000 + 2 * 10000], 'бонус за цель и 10 000 за каждый заказ сверх');
+  assert.equal(d.bonus, 150000 + 40000);
+  await put({ kx: { s: { bt: 'step', st: [[80, 50000], [100, 150000], [120, 250000]], mx: 100000 }, n: { bt: 'over', r: 10000, mx: 25000 } } });
+  d = await agStats();
+  assert.deepEqual([g('s').got, g('s').mx, g('n').got, d.bonus], [100000, 100000, 25000, 125000], 'бонус не больше потолка');
+  await put({ plan: sum * 2, kx: { s: { bt: 'over', r: 5 } } });
+  d = await agStats();
+  assert.deepEqual([g('s').ok, g('s').got], [false, 0], 'пока план не выполнен, сверх ничего нет');
+  await put({ plan: Math.round(sum / 2), bs: 30000 });
+  d = await agStats();
+  assert.equal(g('s').got, 30000 + Math.round((sum - Math.round(sum / 2)) * 5 / 100), '5 % от суммы сверх плана');
+  assert.deepEqual((await jsonOf(await put({ kx: null }))).agents.find(x => x.id === ag.id).kx, {}, 'настройки можно сбросить');
+  d = await agStats();
+  assert.equal(g('s').got, 30000, 'снова сумма за цель');
+});
+
+await t('«Дополнительно» в форме цели: вид бонуса, ступени, потолок; на экране агента — ступени и что осталось', () => {
+  const APP = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  for (const s of ['function agMoreHTML', 'data-agbt', "a==='agstadd'", 'function agKxRead', 'out.kx', 'bad_goal_opts', 'class="agmore"']) assert.ok(APP.includes(s), s);
+  for (const s of ['Ступень', 'осталось', 'Бонус не больше', 'Сверх цели']) assert.ok(APP.includes(s), s);
+  assert.ok(!/штраф|наказ|контрол/i.test(APP.slice(APP.indexOf('function agMoreHTML'), APP.indexOf('function agMoreHTML') + 4000)), 'без запугивания');
+});
+
 await t('цели месяца на экране: поля целей и бонусов в форме, полоски целей и «До бонуса … осталось …», тексты без запугивания', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); assert.ok(i >= 0, n); return html.slice(i, html.indexOf('\n}', i)); };

@@ -1446,7 +1446,65 @@ function agPlanPct(b, rec) {
     if (!Number.isInteger(v) || v < 0 || v > MAX_PAY) return 'bad_bonus';
     rec[f] = v;
   }
+  if (b.kx !== undefined) {
+    const kx = agKxClean(b.kx);
+    if (typeof kx === 'string') return kx;
+    rec.kx = kx;
+  }
   return '';
+}
+/* «Дополнительно» у цели: вид бонуса. fix — бонус за выполненную цель (как раньше); over — сверх цели: у денежных целей
+   r процентов от суммы сверх цели, у штучных r сум за каждую штуку сверх цели (плюс бонус за саму цель);
+   step — ступени [[процент цели, бонус]], агент получает бонус самой высокой пройденной ступени. mx — бонус не больше (0 — без потолка).
+   Доля визитов с заказом и товары в заказе — только fix и step: «сверх» у средних значений не имеет смысла. */
+const AG_KX = ['s', 'n', 'm', 'v', 'c', 'p', 'a', 'q', 'd', 'r', 'F'], AG_KX_MONEY = ['s', 'm', 'd', 'F'], AG_KX_NOOVER = ['c', 'q'], AG_STEP_MAX = 5;
+function agKxClean(v) {
+  if (v === null) return {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'bad_goal_opts';
+  const out = {};
+  for (const g of Object.keys(v)) {
+    const x = v[g];
+    if (!AG_KX.includes(g) || !x || typeof x !== 'object') return 'bad_goal_opts';
+    const bt = x.bt === undefined ? 'fix' : x.bt;
+    if (!['fix', 'over', 'step'].includes(bt) || (bt === 'over' && AG_KX_NOOVER.includes(g))) return 'bad_goal_opts';
+    const o = { bt }, mx = x.mx === undefined || x.mx === null || x.mx === '' ? 0 : Number(x.mx);
+    if (!Number.isInteger(mx) || mx < 0 || mx > MAX_PAY) return 'bad_goal_opts';
+    if (mx) o.mx = mx;
+    if (bt === 'over') {
+      const r = Number(x.r), money = AG_KX_MONEY.includes(g);
+      if (!Number.isFinite(r) || r <= 0 || (money ? r > 100 || Math.round(r * 10) !== r * 10 : !Number.isInteger(r) || r > MAX_PAY)) return 'bad_goal_opts';
+      o.r = r;
+    }
+    if (bt === 'step') {
+      if (!Array.isArray(x.st) || !x.st.length || x.st.length > AG_STEP_MAX) return 'bad_goal_opts';
+      const st = [];
+      for (const s of x.st) {
+        if (!Array.isArray(s) || s.length !== 2) return 'bad_goal_opts';
+        const pc = Number(s[0]), bb = Number(s[1]);
+        if (!Number.isInteger(pc) || pc < 1 || pc > 500 || !Number.isInteger(bb) || bb < 0 || bb > MAX_PAY) return 'bad_goal_opts';
+        if (st.length && pc <= st[st.length - 1][0]) return 'bad_goal_opts';   // ступени по возрастанию, без повторов
+        st.push([pc, bb]);
+      }
+      o.st = st;
+    }
+    if (bt !== 'fix' || mx) out[g] = o;
+  }
+  return out;
+}
+/* бонус по цели x {g, t, v, b} с настройкой o: {got заработано, step пройденная ступень, next следующая} */
+function agGoalBonus(x, o) {
+  const met = x.v >= x.t;
+  if (!o || o.bt === 'fix' || !o.bt) return { got: met ? x.b : 0 };
+  let got = 0, extra = {};
+  if (o.bt === 'over') {
+    got = met ? x.b : 0;
+    if (x.v > x.t) got += AG_KX_MONEY.includes(x.g) ? Math.round((x.v - x.t) * o.r / 100) : Math.floor(x.v - x.t) * o.r;
+  } else if (o.bt === 'step') {
+    const pc = x.t > 0 ? x.v * 100 / x.t : 0;
+    for (const s of o.st) if (pc >= s[0]) { got = s[1]; extra.step = s[0]; } else if (!extra.next) extra.next = s[0];
+  }
+  if (o.mx && got > o.mx) got = o.mx;
+  return Object.assign({ got }, extra);
 }
 /* KPI агента на месяц: кроме плана по выданной сумме — цели по числу выданных заказов (kn), визитам у самой точки (kv)
    новым точкам, которые прошли проверку (kp), и сумме долгов, которую агент собрал наличными (kd, отменённые продавцом оплаты не считаются);
@@ -1465,6 +1523,8 @@ function agKpi(rec) {
   const o = { plan: Math.max(0, Math.round(Number(rec && rec.plan) || 0)), pct: Math.min(AG_PCT_MAX, Math.max(0, Number(rec && rec.pct) || 0)) };
   for (const f of AG_TGT.concat(AG_BON)) o[f] = Math.max(0, Math.round(Number(rec && rec[f]) || 0));
   o.fx = agFx(rec); o.fg = agFg(rec);
+  const kx = rec && rec.kx ? agKxClean(rec.kx) : {};
+  o.kx = typeof kx === 'string' ? {} : kx;
   return o;
 }
 /* Сколько агент собрал долгов наличными за месяц mon по записям agc: принятые оплаты без тех, что продавец потом отменил. */
@@ -1494,7 +1554,14 @@ function agGoals(k, t, vis, pts, vo) {
     const v = k.fg.ps.reduce((a, id) => a + fv(id), 0);
     goals.push({ g: 'F', t: k.fg.t, v, b: k.fg.b, ok: v >= k.fg.t, n: k.fg.ps.map(id => cleanStr(String(fn[id] || ''), 80)).filter(Boolean).join(', ') });
   }
-  const pe = agEarn(t.ds, k.pct), bonus = goals.reduce((a, x) => a + (x.ok ? x.b : 0), 0);
+  const kx = k.kx || {};
+  for (const x of goals) {
+    const o = x.g === 'f' ? null : kx[x.g];
+    if (o) { x.bt = o.bt; if (o.st) x.st = o.st; if (o.r) x.r = o.r; if (o.mx) x.mx = o.mx; }
+    // доля визитов с заказом, пока визитов мало, бонуса не даёт ни при каком виде бонуса
+    Object.assign(x, x.wait ? { got: 0 } : agGoalBonus(x, o));
+  }
+  const pe = agEarn(t.ds, k.pct), bonus = goals.reduce((a, x) => a + (x.got || 0), 0);
   return { goals, pe, bonus, earn: pe + bonus };
 }
 /* Месяц для итогов агента: 'ГГГГ-ММ' не позже текущего, иначе текущий. */
