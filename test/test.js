@@ -13870,6 +13870,51 @@ await t('«Дополнительно» в форме: что считать и 
   for (const s of ['function agWhHTML', 'data-agwh=', 'data-agwhadd=', 'data-agwho=', 'bad_goal_wh', "pre==='sg'&&AG_WH.includes(g)", 'Считаются: ', 'только новые покупатели']) assert.ok(APP.includes(s), s);
 });
 
+await t('«Дополнительно»: где — районы покупателей для заказов и визитов', async () => {
+  const { sid, rec, terr, mk } = await fieldWorld();
+  const ag = (await jsonOf(await adm('GET', '/people'))).agents.find(x => x.name === 'Рустам');
+  const put = b => adm('PUT', '/agents/' + ag.id, b);
+  await put({ terr: [terr('Навои'), terr('Кармана')] });
+  assert.deepEqual(await jsonOf(await put({ kx: { p: { wr: [terr('Навои')] } } })), { error: 'bad_goal_opts' }, 'у новых точек «где» нет');
+  assert.deepEqual(await jsonOf(await put({ kx: { s: { wr: [] } } })), { error: 'bad_goal_opts' });
+  assert.deepEqual(await jsonOf(await put({ kx: { s: { wr: ['tzzzz'] } } })), { error: 'bad_terr' }, 'район только из списка площадки');
+  const kar = (await mk({ name: 'Анор', phone: '+998 90 222 33 44', terr: terr('Кармана') })).item;
+  const ps = await jsonOf(await put({ kn: 1, bn: 5000, kv: 1, bv: 3000, kx: { n: { wr: [terr('Кармана')] }, v: { wr: [terr('Кармана')] } } }));
+  assert.deepEqual(ps.agents.find(x => x.id === ag.id).kx, { n: { bt: 'fix', wr: [terr('Кармана')] }, v: { bt: 'fix', wr: [terr('Кармана')] } });
+  const o1 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id })))).order;
+  await ordSet(sid, o1.id, 'done');
+  let d = await agStats();
+  const g = c => d.goals.find(x => x.g === c);
+  assert.deepEqual([d.tot.dn, g('n').v, g('n').ok, g('n').wn], [1, 0, false, 'Кармана'], 'заказ в Навои в цель по Кармане не идёт');
+  const o2 = (await jsonOf(await agOrder(sid, ob(CART, { bid: kar.id })))).order;
+  await ordSet(sid, o2.id, 'done');
+  const day = d.cur + '-01';
+  await W.hubStorage.put('vz:' + ag.id + ':' + day, [{ b: rec.id, t: day + 'T09:00:00.000Z' }, { b: kar.id, t: day + 'T10:00:00.000Z', o: 1 }, { b: kar.id, t: day + 'T11:00:00.000Z', km: 3 }]);
+  d = await agStats();
+  assert.deepEqual([g('n').v, g('n').ok, d.vis, g('v').v, d.bonus], [1, true, 2, 1, 8000], 'заказ и визит у самой точки в Кармане');
+  assert.equal(d.tot.gt, undefined);
+  // свой агент продавца: районы считает магазин по ответу площадки
+  const made = await jsonOf(await sgAdmin(sid, 'POST', '', { name: 'Азиз', terr: [terr('Навои'), terr('Кармана')] }));
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  const id = made.agent.id;
+  await sgAdmin(sid, 'PUT', '/' + id, { plan: 1, bs: 1000, kv: 1, bv: 2000, kx: { s: { wr: [terr('Кармана')] }, v: { wr: [terr('Кармана')] } } });
+  const o3 = (await jsonOf(await agOrder(sid, ob(CART, { bid: rec.id }), iR2()))).order, o4 = (await jsonOf(await agOrder(sid, ob(CART, { bid: kar.id }), iR2()))).order;
+  await ordSet(sid, o3.id, 'done'); await ordSet(sid, o4.id, 'done');
+  await W.hubStorage.put('vz:u' + DRV2.id + ':' + day, [{ b: rec.id, t: day + 'T09:00:00.000Z' }]);
+  const sd = await jsonOf(await sgAdmin(sid, 'GET', '/' + id + '/stats'));
+  const sg = c => sd.goals.find(x => x.g === c);
+  assert.deepEqual([sd.ds, sg('s').v, sg('s').wn, sd.vis, sg('v').v, sg('v').ok, sd.bonus], [o3.total + o4.total, o4.total, 'Кармана', 1, 0, false, 1000], 'только заказ в Кармане; визит в Навои не идёт');
+  assert.equal(sd.gv, undefined);
+  const ad = await agStats(iR2());
+  assert.deepEqual(ad.rows[0].goals.map(x => [x.g, x.v, x.wn || '']), sd.goals.map(x => [x.g, x.v, x.wn || '']), 'агент видит то же');
+});
+
+await t('«Дополнительно» в форме: где — районы агента; у агента подпись с районами', () => {
+  const APP = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  for (const s of ['data-agwr=', 'data-agwradd=', 'bad_goal_wr', "AG_WR=['s','n','m','v','c','a','q','r']", 'районы: ', 'agMoreHTML(pre,id,AG_KEY[c[0]],kx[AG_KEY[c[0]]],dis,a.terr)']) assert.ok(APP.includes(s), s);
+});
+
 await t('цели месяца на экране: поля целей и бонусов в форме, полоски целей и «До бонуса … осталось …», тексты без запугивания', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); assert.ok(i >= 0, n); return html.slice(i, html.indexOf('\n}', i)); };
