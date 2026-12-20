@@ -5529,10 +5529,10 @@ async function prodLink(id){
 function vidHTML(p){
   const id=esc(p.id),has=vdOk(p.vd),st=S.vid&&S.vid.id===p.id?S.vid.st:'',busy=st==='busy',dis=busy?' disabled':'';
   let h='<div class="full pvidb" id="pvid-'+id+'"><div class="lab">'+L('Видео товара','Mahsulot videosi')+'</div>';
-  h+=hintD(has?'Покупатели увидят видео последним слайдом после фото. Новое видео заменит это.':'Покажите товар в деле: до 60 секунд и 20 МБ. Бот опубликует видео в канале с кнопкой «Заказать», можно со своим текстом.',has?'Xaridorlar videoni rasmlardan keyin oxirgi slayd sifatida koʻradi. Yangi video bunisini almashtiradi.':'Mahsulotni amalda koʻrsating: 60 soniya va 20 MB gacha. Bot videoni kanalga «Buyurtma berish» tugmasi bilan joylaydi, oʻz matningiz bilan ham boʻladi.');
+  h+=hintD(has?'Покупатели увидят видео последним слайдом после фото. Для поста с кнопкой «Заказать» пришлите боту видео с вашим текстом.':'Покажите товар в деле: до 60 секунд и 20 МБ. Бот опубликует видео в канале с кнопкой «Заказать», можно со своим текстом.',has?'Xaridorlar videoni rasmlardan keyin oxirgi slayd sifatida koʻradi. «Buyurtma berish» tugmali post uchun botga videoni oʻz matningiz bilan yuboring.':'Mahsulotni amalda koʻrsating: 60 soniya va 20 MB gacha. Bot videoni kanalga «Buyurtma berish» tugmasi bilan joylaydi, oʻz matningiz bilan ham boʻladi.');
   h+='<div class="row-btns">';
   if(has)h+='<button type="button" class="btn ghost sm" data-act="vidwatch" data-id="'+id+'">▶ '+L('Смотреть','Koʻrish')+'</button>';
-  h+='<button type="button" class="btn'+(has?' ghost':'')+' sm" data-act="vidadd" data-id="'+id+'"'+dis+'>'+(busy?L('Открываем бота…','Bot ochilmoqda…'):has?L('Заменить','Almashtirish'):'+ '+L('Добавить видео','Video qoʻshish'))+'</button>';
+  h+='<button type="button" class="btn'+(has?' ghost':'')+' sm" data-act="vidadd" data-id="'+id+'"'+dis+'>'+(busy?L('Открываем бота…','Bot ochilmoqda…'):has?'📢 '+L('Опубликовать в канал','Kanalga joylash'):'+ '+L('Добавить видео','Video qoʻshish'))+'</button>';
   if(has)h+='<button type="button" class="btn ghost sm" data-act="vidrm" data-id="'+id+'"'+dis+'>'+(st==='ask'?L('Точно убрать?','Aniq olib tashlansinmi?'):L('Убрать видео','Videoni olib tashlash'))+'</button>';
   h+='</div>';
   if(st==='error')h+='<div class="err" role="alert">'+L('Не получилось. Проверьте соединение и нажмите ещё раз.','Boʻlmadi. Ulanishni tekshiring va yana bosing.')+'</div>';

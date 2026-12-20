@@ -11524,14 +11524,14 @@ await t('видео товара на экране: блок в карточке
     return { S, log, opened, f: run(S, env.L, esc, env.hintD, env.toast, env.document, env.flushSave, env.api, env.setTimeout, env.clearTimeout, env.window) };
   };
   let w = mk(false);
-  // без видео — одна кнопка «Добавить видео»; с видео — «Смотреть», «Заменить», «Убрать видео»
+  // без видео — одна кнопка «Добавить видео»; с видео — «Смотреть», «Опубликовать в канал» (новое видео со своим текстом, старый пост уберётся), «Убрать видео»
   let h = w.f.vidHTML({ id: 'p1' });
   assert.ok(/\+ Добавить видео<\/button>/.test(h) && !/vidwatch|vidrm/.test(h) && /Покажите товар в деле/.test(h));
   h = w.f.vidHTML({ id: 'p2', vd: 'sarbon_video/17' });
-  assert.ok(/data-act="vidwatch"/.test(h) && />Заменить<\/button>/.test(h) && />Убрать видео<\/button>/.test(h) && /последним слайдом после фото/.test(h));
+  assert.ok(/data-act="vidwatch"/.test(h) && />📢 Опубликовать в канал<\/button>/.test(h) && /кнопкой «Заказать»/.test(h) && />Убрать видео<\/button>/.test(h) && /последним слайдом после фото/.test(h));
   assert.ok(!/vidwatch/.test(w.f.vidHTML({ id: 'p2', vd: 'javascript:alert(1)' })), 'подделанная ссылка не даёт кнопку');
   h = mk(true).f.vidHTML({ id: 'p2', vd: 'sarbon_video/17' });
-  assert.ok(/Koʻrish<\/button>/.test(h) && />Almashtirish</.test(h) && />Videoni olib tashlash</.test(h));
+  assert.ok(/Koʻrish<\/button>/.test(h) && />📢 Kanalga joylash</.test(h) && />Videoni olib tashlash</.test(h));
   assert.ok(/\+ Video qoʻshish/.test(mk(true).f.vidHTML({ id: 'p1' })));
   // проверка ссылки и открытие
   for (const ok of ['sarbon_video/1', 'Sarbon_Videolar/123456']) assert.ok(w.f.vdOk(ok), ok);
