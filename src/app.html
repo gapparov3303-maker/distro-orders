@@ -182,6 +182,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .hubr{appearance:none;display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 14px;border:1.5px solid var(--edge);border-radius:14px;background:var(--surface);color:var(--ink);font-size:15px;font-weight:600;text-align:left;cursor:pointer}
 .hubr .mic{flex:none;width:22px;height:22px;color:var(--ink-2)}
 .hubr>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hubr>span small{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:400;line-height:1.3;color:var(--ink-2)}
 .hubr .chev{flex:none;color:var(--ink-2)}
 .crseg i,.crsw i,.crn1 i{min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 11px/16px var(--f-body);text-align:center;font-style:normal;padding:0 4px}
 .crseg i.w,.crsw i.w,.crn1 i.w{background:var(--bad);color:#fff}
@@ -1493,9 +1494,9 @@ const navQuiet=f=>{S.navNo=true;try{return f()}finally{S.navNo=false}};   // о�
 /* главный экран: «Каталог» из меню. Продавцов несколько — первый экран со списком, одна компания — её каталог */
 const navHome=()=>canList()||!S.did?{v:'shops'}:{v:'shop',did:S.did,step:'list'};
 /* Куда ведёт «Назад» в панели продавца по структуре разделов: подраздел → первый подраздел своей группы, первый подраздел группы → экран компании
-   со списком разделов ('hub'), 'hub' → null (выход из панели). Состав берётся из SELL_GR и sellerSubs (нет «Комиссии» или «Корзины» — их и в цепочке нет); «Итоги» это «Отчёты». */
-function sellerUp(cur0){
-  const cur=SELL_ALIAS[cur0]||cur0,by={};
+   со списком разделов ('hub'), 'hub' → null (выход из панели). Состав берётся из SELL_GR и sellerSubs (нет «Комиссии» или «Корзины» — их и в цепочке нет). */
+function sellerUp(cur){
+  const by={};
   sellerSubs().forEach(x=>{by[x[0]]=x});
   if(cur==='hub')return null;
   const gs=SELL_GR.map(g=>g[2].filter(k=>by[k])).filter(g=>g.length),i=gs.findIndex(g=>g.includes(cur));
@@ -2034,7 +2035,7 @@ const menuTotal=()=>menuGroups().reduce((a,gr)=>a+gr[1].reduce((b,i)=>b+(i.k==='
 const badgeHTML=(n,c)=>n?' <span class="badge'+(c?' '+c:'')+'">'+n+'</span>':'';
 /* экран компании: разделы списком сверху вниз, по строке на раздел (значок, название, число, стрелка) */
 const HUB_CHEV='<svg class="chev" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const hubRowHTML=(act,data,ic,n,b,c)=>'<button type="button" class="hubr" data-act="'+act+'"'+data+'>'+micon(ic)+'<span>'+esc(n)+'</span>'+badgeHTML(b,c)+HUB_CHEV+'</button>';
+const hubRowHTML=(act,data,ic,n,b,c,sub)=>'<button type="button" class="hubr" data-act="'+act+'"'+data+'>'+micon(ic)+'<span>'+esc(n)+(sub?'<small>'+esc(sub)+'</small>':'')+'</span>'+badgeHTML(b,c)+HUB_CHEV+'</button>';
 const hubHTML=rows=>'<div class="hubl" role="list" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+rows.join('')+'</div>';
 const menuWide=()=>!!(window.matchMedia&&matchMedia('(min-width:1000px)').matches);
 const menuIsOpen=()=>document.documentElement.classList.contains('mn-open');
@@ -2060,22 +2061,24 @@ function ptsGo(){go('base');if(S.view!=='base')return;S.base.f='nw';loadBase(tru
 function inboxOpen(){const t=inboxTabs(),f=t.find(x=>Number(x[2])>0)||t[0];inboxGo(f[0])}
 /* Полоска разделов вверху экрана: что показывать и какой открыт. У компании продавца сверху ещё переключатель компаний, если их несколько */
 const inboxTab=x=>{if(x[0]==='pts')return {id:'pts',n:x[1],b:x[2],c:x[3],a:'ptsgo',d:{}};const ext=x[0]==='review'||x[0]==='comm';return {id:x[0],n:x[1],b:x[2],c:x[3],a:ext?'nav':'otab',d:ext?{v:x[0]}:{t:x[0]}}};
-/* Разделы продавца в два уровня: на экране компании пять групп списком сверху вниз (.hubl/.hubr, как у доставщика), внутри группы ряд её подразделов (если их больше одного).
+/* Разделы продавца в два уровня: на экране компании шесть групп списком сверху вниз (.hubl/.hubr, как у доставщика), внутри группы ряд её подразделов (если их больше одного).
+   Группы: «Заказы» (Все, По звонку), «Товары» (Каталог, Остатки), «Команда» (Агенты, Доставщики), «Деньги» (Долги, Комиссия), «Отчёты» (Продажи, Доставка), «Настройки» (у владельца ещё Корзина).
+   Под названием группы серым её подразделы через «·» (sub), чтобы было видно, что внутри, не открывая; если подпись совпала бы с названием (одни «Настройки»), её нет.
    sellerSubs остаётся плоским списком: по нему считаются числа и берётся заголовок экрана. Число на группе — сумма её подразделов; цвет: красный, если есть красное, иначе жёлтый, иначе обычный.
    «По звонку» в число группы не входит (как и в числе на ☰): это просто список записей доставщиков, а не то, что ждёт решения; своё число у самой кнопки «По звонку» остаётся.
    Нажатие на строку группы открывает её первый подраздел сверху; «Назад» из раздела ведёт обратно к списку. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
-const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','agents']],['gg',['Товары','Tovarlar'],['prod','stock']],['gd',['Доставка','Yetkazish'],['dlv']],['gm',['Деньги','Pul'],['debts','reports','comm']],['gx',['Ещё','Yana'],['settings','trash']]];
-const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq']};
-const SELL_IC={go:'clip',gg:'box',gd:'truck',gm:'coin',gx:'more'};   // значки групп (набор MIC): у кнопок вверху экрана слева значок, потом слово, справа число
-const SELL_ALIAS={dstat:'reports'};   // «Итоги доставки» — вторая половина «Отчётов» (переключатель «Продажи / Доставка» внутри экрана), своей кнопки в столбике у неё нет
+const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls']],['gg',['Товары','Tovarlar'],['prod','stock']],['gt',['Команда','Jamoa'],['agents','dlv']],['gm',['Деньги','Pul'],['debts','comm']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
+const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq'],reports:['Продажи','Sotuvlar'],dstat:['Доставка','Yetkazish']};
+const SELL_IC={go:'clip',gg:'box',gt:'team',gm:'coin',gr:'chart',gx:'sliders'};   // значки групп (набор MIC): у строки слева значок, потом слово, справа число
+const subName=x=>SELL_SHORT[x[0]]?L(SELL_SHORT[x[0]][0],SELL_SHORT[x[0]][1]):x[1];
 const subGo=x=>x[0]==='comm'?{a:'nav',d:{v:'comm'}}:{a:'stab',d:{t:x[0]}};
-function sellerBar(cur0){
-  const cur=SELL_ALIAS[cur0]||cur0,by={};
+function sellerBar(cur){
+  const by={};
   sellerSubs().forEach(x=>{by[x[0]]=x});
   const gs=SELL_GR.map(g=>({n:L(g[1][0],g[1][1]),id:g[0],s:g[2].filter(k=>by[k]).map(k=>by[k])})).filter(g=>g.s.length);
   const on=gs.find(g=>g.s.some(x=>x[0]===cur))||gs[0];
-  const groups=gs.map(g=>Object.assign({id:g.id,n:g.n,ic:SELL_IC[g.id],b:subSum(g.s.filter(x=>x[0]!=='calls')),c:['bad','warn',''].find(k=>g.s.some(x=>x[0]!=='calls'&&(Number(x[2])||0)>0&&(x[3]||'')===k))||'',on:g===on},subGo(g.s[0])));
-  const tabs=on.s.length>1?on.s.map(x=>Object.assign({id:x[0],n:SELL_SHORT[x[0]]?L(SELL_SHORT[x[0]][0],SELL_SHORT[x[0]][1]):x[1],b:x[2],c:x[3]},subGo(x))):[];
+  const groups=gs.map(g=>Object.assign({id:g.id,n:g.n,sub:(t=>t===g.n?'':t)(g.s.map(subName).join(' · ')),ic:SELL_IC[g.id],b:subSum(g.s.filter(x=>x[0]!=='calls')),c:['bad','warn',''].find(k=>g.s.some(x=>x[0]!=='calls'&&(Number(x[2])||0)>0&&(x[3]||'')===k))||'',on:g===on},subGo(g.s[0])));
+  const tabs=on.s.length>1?on.s.map(x=>Object.assign({id:x[0],n:subName(x),b:x[2],c:x[3]},subGo(x))):[];
   return {groups,tabs,cur};
 }
 function barSpec(){
@@ -2126,7 +2129,7 @@ function barHTML(){
       +'<div class="cobig'+(ch?' coin':'')+'" aria-live="polite">'+(cur?coBigHTML(coInfo(cur)):'')+'</div></div>';
   }
   // экран компании: разделы списком сверху вниз; внутри раздела ряда разделов нет, где вы — говорит заголовок, назад к списку — «Назад»
-  if(b.hub&&b.groups&&b.groups.length)h+=hubHTML(b.groups.map(x=>hubRowHTML(x.a,dataAttrs(x.d),x.ic,x.n,x.b,x.c)));
+  if(b.hub&&b.groups&&b.groups.length)h+=hubHTML(b.groups.map(x=>hubRowHTML(x.a,dataAttrs(x.d),x.ic,x.n,x.b,x.c,x.sub)));
   if(!b.tabs.length)return h;
   return h+'<div class="tbar" role="group" aria-label="'+esc(L('Разделы','Boʻlimlar'))+'">'+b.tabs.map(x=>'<button type="button" class="chip" data-act="'+x.a+'"'+dataAttrs(x.d)+' aria-pressed="'+(b.cur===x.id)+'">'+esc(x.n)+badgeHTML(x.b,x.c)+'</button>').join('')+'</div>';
 }
@@ -4718,7 +4721,7 @@ function crTurnHTML(){
 /* итоги доставки у продавца: оборот, ещё не в обороте, график, откуда продажи, по доставщикам, список */
 function crStatsHTML(){
   const s=S.cs,r=s.data,all=csScope()==='all';
-  let h=(S.view==='seller'?repSwitchHTML():'')+csChipsHTML();
+  let h=csChipsHTML();
   const w=csWaitHTML();
   if(w)return h+w;
   h+=csSinceHTML(r);
@@ -6134,11 +6137,10 @@ function buyHTML(r){
   }).join('')+'</div></div>';
   return h;
 }
-/* «Отчёты» в двух видах: «Продажи» (отчёт по заказам) и «Доставка» (итоги доставки); у обоих одно место в «Деньгах», переключатель стоит сверху экрана */
-const repSwitchHTML=()=>'<div class="crseg" style="--n:2" role="group" aria-label="'+esc(L('Вид отчёта','Hisobot turi'))+'">'+[['reports',L('Продажи','Sotuvlar')],['dstat',L('Доставка','Yetkazish')]].map(x=>'<button type="button" data-act="stab" data-t="'+x[0]+'" aria-pressed="'+(S.sellerTab===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
+/* «Отчёты» в двух видах: «Продажи» (отчёт по заказам, repHTML) и «Доставка» (итоги доставки, crStatsHTML); это два подраздела группы «Отчёты», переключаются рядом вверху экрана */
 function repHTML(){
   const R=S.rep,r=R.data;
-  let h=repSwitchHTML()+'<div class="filters">'+RP_DAYS.map(d=>'<button type="button" class="chip" data-act="rdays" data-v="'+d+'" aria-pressed="'+(R.days===d)+'">'+esc(rpRange(d))+'</button>').join('')+'</div>';
+  let h='<div class="filters">'+RP_DAYS.map(d=>'<button type="button" class="chip" data-act="rdays" data-v="'+d+'" aria-pressed="'+(R.days===d)+'">'+esc(rpRange(d))+'</button>').join('')+'</div>';
   if(!r||r.days!==R.days){
     if(R.err)return h+'<div class="empty"><b>'+L('Не удалось загрузить отчёт','Hisobotni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение.','Ulanishni tekshiring.')+'<div style="margin-top:10px"><button type="button" class="btn sm" data-act="rretry">'+L('Повторить','Qayta urinish')+'</button></div></div>';
     return h+'<div class="empty"><b>'+L('Считаем отчёт','Hisobot tayyorlanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
@@ -7391,7 +7393,7 @@ const ABOUT_ROLES=[
   ['Блок «За период» в «Деньгах»: выберите «Сегодня», 7 дней, 30 дней или год. В карточке оборот (сумма выданных заказов за период) и число заказов. Отменённая продажа или заказ в оборот не входят.','«Pul» boʻlimidagi «Davr uchun» bloki: «Bugun», 7 kun, 30 kun yoki yilni tanlang. Kartochkada aylanma (davr ichida topshirilgan buyurtmalar summasi) va buyurtmalar soni. Bekor qilingan sotuv yoki buyurtma aylanmaga kirmaydi.'],
   ['Кольцо «Продажи и заказы» показывает, сколько вы продали за период и на какую сумму записаны заказы во вкладке «По звонку» (их сумма примерная: по текущим ценам). В центре общая сумма, а в подписях число заказов и доля каждой части. Если записанных заказов нет, кольца нет.','«Sotuvlar va buyurtmalar» halqasi davr ichida nima sotganingizni va «Qoʻngʻiroq» sahifasida yozilgan buyurtmalar qancha summaga ekanini koʻrsatadi (ularning summasi taxminiy: joriy narxlarda). Markazda umumiy summa, yozuvlarda esa buyurtmalar soni va har bir qismning ulushi. Yozilgan buyurtmalar boʻlmasa, halqa chiqmaydi.'],
   ['В самом низу список «Продажи»: нажмите на строку, чтобы увидеть товары, телефон и адрес. Отменённая продажа или заказ помечены «Отменена».','Eng pastda «Sotuvlar» roʻyxati: tovarlar, telefon va manzilni koʻrish uchun qatorni bosing. Bekor qilingan sotuv yoki buyurtma «Bekor qilingan» deb belgilangan.'],
-  ['Доставщик видит только свои продажи. Продавец и владелец вверху переключают «Мои / Все доставщики»; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца полный разбор (оборот по дням, откуда продажи, по доставщикам) в «Деньги → Отчёты → Доставка».','Yetkazuvchi faqat oʻz sotuvlarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida toʻliq tahlil (kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha) «Pul → Hisobotlar → Yetkazish» boʻlimida.'],
+  ['Доставщик видит только свои продажи. Продавец и владелец вверху переключают «Мои / Все доставщики»; кнопка «Итоги в Excel» присылает файл в чат с ботом. У продавца полный разбор (оборот по дням, откуда продажи, по доставщикам) в «Отчёты → Доставка».','Yetkazuvchi faqat oʻz sotuvlarini koʻradi. Sotuvchi va egasi tepada «Meniki / Barcha yetkazuvchilar»ni almashtiradi; «Natijalar Excelda» tugmasi faylni bot chatiga yuboradi. Sotuvchida toʻliq tahlil (kunlar boʻyicha aylanma, sotuvlar qayerdan, yetkazuvchilar boʻyicha) «Hisobotlar → Yetkazish» boʻlimida.'],
   ['Если данных за весь период нет, вверху видна строка «Данные ведутся с …»: раньше этой даты приложение их не хранило.','Butun davr uchun maʼlumot boʻlmasa, tepada «Maʼlumotlar … dan yuritiladi» qatori koʻrinadi: bu sanadan oldin ilova ularni saqlamagan.']]},
  {h:['Продажа на месте','Joyida sotuv'],li:[
   ['Это для тех, кто и возит заказы, и сам ходит по точкам (вы доставщик и агент). На вкладке «Продажа» вверху кнопка «＋ Продажа на месте». Каталог берётся у той компании, где вы доставщик; если компаний несколько, меняйте её кнопкой «Сменить».','Bu ham buyurtma yetkazadigan, ham nuqtalarni oʻzi aylanadiganlar uchun (siz yetkazuvchi ham, agent ham). «Sotuv» sahifasining tepasida «＋ Joyida sotuv» tugmasi bor. Katalog siz yetkazuvchi boʻlgan kompaniyadan olinadi; kompaniya bir nechta boʻlsa, uni «Almashtirish» tugmasi bilan almashtiring.'],
