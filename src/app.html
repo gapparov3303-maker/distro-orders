@@ -455,6 +455,7 @@ button.lrow[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .odh .odn{flex:1 1 0;min-width:0;display:grid;gap:2px}
 .odh .odn b{font-weight:700;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
 .odh .odn small{font-size:12px;font-weight:400;color:var(--ink-2)}
+.odh .odn small.oag{font-weight:600;color:var(--tx)}
 .odh .ods{flex:none;display:grid;gap:3px;justify-items:end;max-width:50%}
 .odh .ods b{font-size:15px;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
 .odh[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
@@ -1891,11 +1892,15 @@ function hsAdd(){hsHide();try{S.tg.addToHomeScreen()}catch(e){}}
 /* разделы компании продавца: полоска вверху экрана; «Комиссия» только когда у компании есть комиссия и это не обзор владельца */
 const sellerSubs=()=>{
   const w=stockWarn(),rn=modRetN();
-  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['agents',L('Агенты','Agentlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length],['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]]
+  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['agents',L('Агенты','Agentlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat(agOrdOn()?[['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]:[]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
     .concat(commOn()&&!commOwn()?[['comm',L('Комиссия','Komissiya'),commBadge(),'bad']]:[])
     .concat(uiOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[])
     .concat([['settings',L('Настройки','Sozlamalar')]]);
 };
+/* «От агентов» у продавца (в число группы и ☰ не входит: это те же заказы, что уже посчитаны в «Заказах»): вкладка есть, когда у компании есть свои агенты или хоть один заказ принял агент; число — новые заказы от агентов */
+const agOrd=()=>S.allOrders.filter(o=>o.agn);
+const agOrdOn=()=>agOrd().length>0||!!(S.sg&&S.sg.list&&S.sg.list.length);
+const agNew=()=>agOrd().filter(o=>o.status==='new').length;
 /* Роли человека берутся с площадки (S.hub.me): владелец, агент, продавец и доставщик у каких-то дистрибьюторов. Кроме этого он всегда магазин-клиент. */
 function myRoles(){
   const me=S.auth&&S.hub&&S.hub.me;
@@ -2015,7 +2020,7 @@ function menuGroups(){
   const mine=S.auth&&S.hub.me&&S.hub.me.sells||[],open=!!(uiSeller()&&S.did);
   if((!as||as==='seller')&&(open||mine.length)){   // одна строка «Моя компания»; компаний несколько — «Мои компании (N)», переключатель компаний на самом экране
     const own=mine.some(x=>x.id===S.did),many=mine.length>1&&!(open&&!own);
-    work.push({k:'seller',n:many?L('Мои компании','Kompaniyalarim'):open&&!own?L('Эта компания','Bu kompaniya'):L('Моя компания','Kompaniyam'),i:'store',a:'coopen',d:{},b:open?subSum(sellerSubs().filter(x=>x[0]!=='calls')):0,c:'',cnt:many?mine.length:0,on:cur==='seller'||(cur==='comm'&&!commOwn())});
+    work.push({k:'seller',n:many?L('Мои компании','Kompaniyalarim'):open&&!own?L('Эта компания','Bu kompaniya'):L('Моя компания','Kompaniyam'),i:'store',a:'coopen',d:{},b:open?subSum(sellerSubs().filter(x=>x[0]!=='calls'&&x[0]!=='aord')):0,c:'',cnt:many?mine.length:0,on:cur==='seller'||(cur==='comm'&&!commOwn())});
   }
   if(uiCourier()&&S.did)work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:'hub'},b:subSum(crTabs().filter(x=>x[0]!=='calls')),c:'',on:cur==='courier'});
   if(canBase()&&(!as||as==='seller'||asAgView()))work.push(mk('base',L('Покупатели','Xaridorlar'),'users'));
@@ -2067,8 +2072,8 @@ const inboxTab=x=>{if(x[0]==='pts')return {id:'pts',n:x[1],b:x[2],c:x[3],a:'ptsg
    sellerSubs остаётся плоским списком: по нему считаются числа и берётся заголовок экрана. Число на группе — сумма её подразделов; цвет: красный, если есть красное, иначе жёлтый, иначе обычный.
    «По звонку» в число группы не входит (как и в числе на ☰): это просто список записей доставщиков, а не то, что ждёт решения; своё число у самой кнопки «По звонку» остаётся.
    Нажатие на строку группы открывает её первый подраздел сверху; «Назад» из раздела ведёт обратно к списку. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
-const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls']],['gg',['Товары','Tovarlar'],['prod','stock']],['gt',['Команда','Jamoa'],['agents','dlv']],['gm',['Деньги','Pul'],['debts','comm']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
-const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq'],reports:['Продажи','Sotuvlar'],dstat:['Доставка','Yetkazish']};
+const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','aord']],['gg',['Товары','Tovarlar'],['prod','stock']],['gt',['Команда','Jamoa'],['agents','dlv']],['gm',['Деньги','Pul'],['debts','comm']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
+const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq'],aord:['От агентов','Agentlardan'],reports:['Продажи','Sotuvlar'],dstat:['Доставка','Yetkazish']};
 const SELL_IC={go:'clip',gg:'box',gt:'team',gm:'coin',gr:'chart',gx:'sliders'};   // значки групп (набор MIC): у строки слева значок, потом слово, справа число
 const subName=x=>SELL_SHORT[x[0]]?L(SELL_SHORT[x[0]][0],SELL_SHORT[x[0]][1]):x[1];
 const subGo=x=>x[0]==='comm'?{a:'nav',d:{v:'comm'}}:{a:'stab',d:{t:x[0]}};
@@ -2077,7 +2082,7 @@ function sellerBar(cur){
   sellerSubs().forEach(x=>{by[x[0]]=x});
   const gs=SELL_GR.map(g=>({n:L(g[1][0],g[1][1]),id:g[0],s:g[2].filter(k=>by[k]).map(k=>by[k])})).filter(g=>g.s.length);
   const on=gs.find(g=>g.s.some(x=>x[0]===cur))||gs[0];
-  const groups=gs.map(g=>Object.assign({id:g.id,n:g.n,sub:(t=>t===g.n?'':t)(g.s.map(subName).join(' · ')),ic:SELL_IC[g.id],b:subSum(g.s.filter(x=>x[0]!=='calls')),c:['bad','warn',''].find(k=>g.s.some(x=>x[0]!=='calls'&&(Number(x[2])||0)>0&&(x[3]||'')===k))||'',on:g===on},subGo(g.s[0])));
+  const groups=gs.map(g=>Object.assign({id:g.id,n:g.n,sub:(t=>t===g.n?'':t)(g.s.map(subName).join(' · ')),ic:SELL_IC[g.id],b:subSum(g.s.filter(x=>x[0]!=='calls'&&x[0]!=='aord')),c:['bad','warn',''].find(k=>g.s.some(x=>x[0]!=='calls'&&x[0]!=='aord'&&(Number(x[2])||0)>0&&(x[3]||'')===k))||'',on:g===on},subGo(g.s[0])));
   const tabs=on.s.length>1?on.s.map(x=>Object.assign({id:x[0],n:subName(x),b:x[2],c:x[3]},subGo(x))):[];
   return {groups,tabs,cur};
 }
@@ -2894,7 +2899,7 @@ function orderCard(o,m){
   // hp: в свёрнутой карточке остаётся одна главная кнопка (или окно оплаты/выбора доставщика), остальные кнопки и детали показываются после раскрытия
   const id=esc(o.id),hp=/class="btn\s+sm"|class="payb"/.test(acts);
   return '<article class="ord sc'+(o.status==='new'?' is-new':'')+(fold?' fold'+(open?' open':''):'')+(ex?' ex':'')+(hp?' hp':'')+'" data-st="'+esc(o.status)+'">'
-    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small></span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
+    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small>'+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')+'</span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
     +'<div class="ob"><div class="odet" id="od-'+id+'"'+(ex?'':' hidden')+'><div class="otop">'+orderThumbs(o,od)+'</div>'+inner+'</div>'+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
 }
 /* раскрыть или свернуть карточку заказа без перерисовки: список не прыгает, поля оплаты не теряют ввод */
@@ -3006,7 +3011,7 @@ function paintTabs(){
 /* открыть раздел продавца из меню: из любого места приложения. still: нажатие в столбике разделов или на переключатель «Продажи / Доставка»: экран не двигается (иначе из меню, «Назад», входа в компанию — сверху) */
 function sellerOpen(tab,still){
   S.sellerTab=tab;S.sc=null;S.spanel='';S.op='';S.pay=null;S.cp=null;S.pcat='';
-  if(tab==='orders')S.filter='all';   // «Заказы» всегда открываются с пунктом «Все»: вход в компанию, смена компании, возврат на вкладку
+  if(tab==='orders'||tab==='aord'){S.filter='all';S.oag=''}   // «Заказы» всегда открываются с пунктом «Все»: вход в компанию, смена компании, возврат на вкладку
   if(tab==='debts')S.dbt.open=null;
   if(S.view!=='seller')go('seller',still?{keep:true}:undefined);
   else{paintTabs();paintSeller();if(!still)window.scrollTo(0,0)}   // нажатие на кнопку раздела: экран плавно едет к ней, а не прыгает наверх
@@ -3022,7 +3027,7 @@ function sellerOpen(tab,still){
 function paintSeller(){
   const b=$('#sbody');if(!b)return;
   if(S.sellerTab==='hub'){b.innerHTML='';return}   // список разделов рисует полоска сверху (paintBar), чтобы числа не отставали
-  if(S.sellerTab==='orders')b.innerHTML=ordersHTML();
+  if(ordTab())b.innerHTML=ordersHTML();
   else if(S.sellerTab==='prod')b.innerHTML=prodHTML();
   else if(S.sellerTab==='stock')b.innerHTML=stockHTML();
   else if(S.sellerTab==='debts')b.innerHTML=debtsHTML();
@@ -3037,26 +3042,42 @@ function paintSeller(){
 }
 /* верхняя строка «Заказов»: «Фильтр: …» и «Ещё»; под ней открывается список статусов с числом заказов, а в «Ещё» сборочный лист и выгрузка в Excel */
 const ordAct=o=>o.status==='new'||o.status==='accepted'||o.status==='ready';
+/* «Все» и «От агентов» — один экран заказов: у второго в списке только заказы, которые принял агент */
+const ordTab=()=>S.sellerTab==='orders'||S.sellerTab==='aord';
+const ordTabBase=()=>S.sellerTab==='aord'?agOrd():S.allOrders;
+/* агенты, чьи заказы есть на этой вкладке: ключ, имя и число заказов (по имени, если ключа нет) */
+function ordAgents(){
+  const m=new Map();
+  ordTabBase().forEach(o=>{if(!o.agn)return;const k=o.agk||o.agn,x=m.get(k)||{k,n:o.agn,c:0};x.c++;m.set(k,x)});
+  return [...m.values()].sort((a,b)=>a.n.localeCompare(b.n));
+}
+const ordAgentOf=o=>o.agn?(o.agk||o.agn):'';
+/* заказы вкладки с учётом выбранного агента (S.oag); статус фильтрует ordersHTML */
+const ordBase=()=>{const k=S.oag||'';return k?ordTabBase().filter(o=>ordAgentOf(o)===k):ordTabBase()};
 function ordCounts(){
-  const all=S.allOrders;
+  const all=ordBase();
   return {active:all.filter(ordAct).length,done:all.filter(o=>o.status==='done').length,cancelled:all.filter(o=>o.status==='cancelled').length,all:all.length};
 }
 const ordFilters=()=>[['active',L('Активные','Faol')],['done',L('Завершены','Yakunlangan')],['cancelled',L('Отменены','Bekor qilingan')],['all',L('Все','Hammasi')]];
 function ordBarHTML(){
-  const c=ordCounts(),fl=ordFilters(),cur=fl.find(f=>f[0]===S.filter)||fl[0];
+  const c=ordCounts(),fl=ordFilters(),cur=fl.find(f=>f[0]===S.filter)||fl[0],ag=S.oag&&ordAgents().find(a=>a.k===S.oag);
   return '<div class="sfbar">'
-    +'<button type="button" class="sfbtn sfcat on" data-act="opanel" data-v="st" aria-expanded="'+(S.op==='st')+'" aria-controls="opanel"><span class="ofl">'+ICO.filt+'<span class="oft">'+L('Фильтр: ','Filtr: ')+cur[1]+'</span></span><span class="ofr"><span class="sbdg">'+c[cur[0]]+'</span>'+ICO.chev+'</span></button>'
+    +'<button type="button" class="sfbtn sfcat on" data-act="opanel" data-v="st" aria-expanded="'+(S.op==='st')+'" aria-controls="opanel"><span class="ofl">'+ICO.filt+'<span class="oft">'+L('Фильтр: ','Filtr: ')+cur[1]+(ag?' · '+esc(ag.n):'')+'</span></span><span class="ofr"><span class="sbdg">'+c[cur[0]]+'</span>'+ICO.chev+'</span></button>'
     +'<button type="button" class="sfbtn" data-act="opanel" data-v="more" aria-expanded="'+(S.op==='more')+'" aria-controls="opanel"><span class="ofd" aria-hidden="true">⋯</span><span>'+L('Ещё','Yana')+'</span></button>'
     +'</div><div class="spanel" id="opanel"'+(S.op?'':' hidden')+'>'+ordPanelHTML(c,fl)+'</div>';
 }
 function ordPanelHTML(c,fl){
-  if(S.op==='st')return '<h4>'+L('Статус','Holati')+'</h4>'+fl.map(f=>'<button type="button" class="sopt" data-act="filter" data-v="'+f[0]+'" aria-pressed="'+(S.filter===f[0])+'"><span>'+f[1]+'</span><b>'+c[f[0]]+'</b></button>').join('');
+  if(S.op==='st'){
+    const ags=ordAgents(),opt=(k,n,cnt)=>'<button type="button" class="sopt" data-act="oagf" data-v="'+esc(k)+'" aria-pressed="'+((S.oag||'')===k)+'"><span>'+esc(n)+'</span><b>'+cnt+'</b></button>';
+    return '<h4>'+L('Статус','Holati')+'</h4>'+fl.map(f=>'<button type="button" class="sopt" data-act="filter" data-v="'+f[0]+'" aria-pressed="'+(S.filter===f[0])+'"><span>'+f[1]+'</span><b>'+c[f[0]]+'</b></button>').join('')
+      +(ags.length?'<h4>'+L('Агент','Agent')+'</h4>'+opt('',S.sellerTab==='aord'?L('Все агенты','Barcha agentlar'):L('Все заказы','Barcha buyurtmalar'),ordTabBase().length)+ags.map(a=>opt(a.k,a.n,a.c)).join(''):'');
+  }
   if(S.op==='more')return '<h4>'+L('Сборка и выгрузка','Yigʻish va yuklash')+'</h4>'+xtoolsHTML();
   return '';
 }
 const paintObar=()=>{const b=$('#obar');if(b)b.innerHTML=ordBarHTML();else paintSeller()};
 function ordersHTML(){
-  const all=S.allOrders,today=ymd(shopNow()),act=ordAct;
+  const all=ordBase(),today=ymd(shopNow()),act=ordAct;
   const nNew=all.filter(o=>o.status==='new').length;
   const nWork=all.filter(o=>o.status==='accepted').length;
   const nToday=all.filter(o=>act(o)&&String(o.pickupAt).slice(0,10)===today).length;
@@ -3069,7 +3090,7 @@ function ordersHTML(){
   let list=all.filter(o=>S.filter==='all'?true:S.filter==='active'?act(o):o.status===S.filter);
   if(S.filter==='active')list.sort((a,b)=>String(a.pickupAt).localeCompare(String(b.pickupAt))||String(a.createdAt).localeCompare(String(b.createdAt)));
   else list.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
-  if(!list.length)h+='<div class="empty"><b>'+(all.length?L('В этом списке пусто','Bu roʻyxat boʻsh'):L('Заказов пока нет','Hozircha buyurtma yoʻq'))+'</b>'+(all.length?L('Выберите другой фильтр.','Boshqa filtrni tanlang.'):L('Когда покупатель оформит заказ, он появится здесь с составом, адресом и телефоном.','Xaridor buyurtma berganda, u shu yerda tarkibi, manzili va telefoni bilan paydo boʻladi.'))+'</div>';
+  if(!list.length)h+='<div class="empty"><b>'+(all.length?L('В этом списке пусто','Bu roʻyxat boʻsh'):S.sellerTab==='aord'?L('Заказов от агентов пока нет','Agentlardan hozircha buyurtma yoʻq'):L('Заказов пока нет','Hozircha buyurtma yoʻq'))+'</b>'+(all.length?L('Выберите другой фильтр.','Boshqa filtrni tanlang.'):L('Когда покупатель оформит заказ, он появится здесь с составом, адресом и телефоном.','Xaridor buyurtma berganda, u shu yerda tarkibi, manzili va telefoni bilan paydo boʻladi.'))+'</div>';
   else h+='<div class="ordlist">'+list.map(o=>orderCard(o,'seller')).join('')+'</div>';
   return h;
 }
@@ -3897,7 +3918,7 @@ async function svGo(){
     toast(erased?(v.plain?L('Заказ в корзине','Buyurtma oʻchirilganlarda'):L('Продажа в корзине','Sotuv oʻchirilganlarda')):L('Продажа отменена','Sotuv bekor qilindi'));
     if(via==='courier')await loadCourier();
     else{
-      if(erased){S.allOrders=S.allOrders.filter(x=>x.id!==id);renderNav();if(S.view==='seller'&&S.sellerTab==='orders')paintSeller()}
+      if(erased){S.allOrders=S.allOrders.filter(x=>x.id!==id);renderNav();if(S.view==='seller'&&ordTab())paintSeller()}
       else applyOrder(r.data.order);
       loadAdmin();loadStock();loadDebts();
     }
@@ -6759,7 +6780,7 @@ function applyOrder(o,stats,did){
   if(did===S.did){S.allOrders=upd(S.allOrders,false);if(stats)S.stats=stats}
   S.myOrders=upd(S.myOrders,true);
   renderNav();
-  if(S.view==='seller'&&S.sellerTab==='orders')paintSeller();
+  if(S.view==='seller'&&ordTab())paintSeller();
   else if(S.view==='mine')renderMine();
 }
 async function setStatus(id,to,pay){
@@ -10495,6 +10516,7 @@ document.addEventListener('click',e=>{
     markAddr();
   }
   else if(a==='filter'){S.filter=t.dataset.v;S.op='';paintSeller()}
+  else if(a==='oagf'){S.oag=t.dataset.v||'';S.op='';paintSeller()}
   else if(a==='opanel'){S.op=S.op===t.dataset.v?'':t.dataset.v;paintObar()}
   else if(a==='otog'){
     const k=okey(t.dataset.id,t.dataset.d||S.did),on=!S.oo[k];
@@ -10909,7 +10931,7 @@ async function loadAdmin(){
   if(JSON.stringify(r.data.orders)===JSON.stringify(S.allOrders)&&JSON.stringify(r.data.stats)===JSON.stringify(S.stats)&&JSON.stringify(crs)===JSON.stringify(S.crs))return;
   S.allOrders=r.data.orders;S.stats=r.data.stats;S.crs=crs;renderNav();
   const ae=document.activeElement;
-  if(S.view==='seller'&&S.sellerTab==='orders'&&!(S.pay&&ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)))paintSeller();
+  if(S.view==='seller'&&(ordTab()||S.sellerTab==='agents')&&!(S.pay&&ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)))paintSeller();
 }
 async function loadCfg(){
   if(!S.did||S.dirty||S.saving||!S.ready)return;

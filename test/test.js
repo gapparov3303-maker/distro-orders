@@ -8210,7 +8210,7 @@ await t('меню: значки по одному правилу: пункт —
   assert.ok(/\['orders',L\('Заказы','Buyurtmalar'\),newCount\(\)\]/.test(subs), 'у «Продавец → Заказы» число новых заказов (раньше значка не было, хотя у группы он был)');
   assert.ok(/const subSum=subs=>subs\.reduce\(\(a,x\)=>a\+\(Number\(x\[2\]\)\|\|0\),0\)/.test(html), 'сумма пунктов считается одним местом');
   const mg = fn('menuGroups');
-  assert.ok(/k:'seller'[^\n]*b:open\?subSum\(sellerSubs\(\)\.filter\(x=>x\[0\]!=='calls'\)\):0/.test(mg), 'число строки «Моя компания» — сумма её вкладок, кроме «Новых заказов» (там просто список, не тревога)');
+  assert.ok(/k:'seller'[^\n]*b:open\?subSum\(sellerSubs\(\)\.filter\(x=>x\[0\]!=='calls'&&x\[0\]!=='aord'\)\):0/.test(mg), 'число строки «Моя компания» — сумма её вкладок, кроме «По звонку» (там просто список, не тревога) и «От агентов» (те же заказы уже в «Заказах»)');
   assert.ok(/k:'courier'[^\n]*b:subSum\(crTabs\(\)\.filter\(x=>x\[0\]!=='calls'\)\)/.test(mg), 'число строки «Доставка» — сумма её вкладок, кроме «Новых заказов»');
   assert.ok(/k:'inbox'[^\n]*b:subSum\(inboxTabs\(\)\)/.test(mg), 'число строки «Входящие» — сумма её вкладок');
   assert.ok(!/k:'seller'[^\n]*newCount\(\)/.test(mg) && !/k:'courier'[^\n]*crFree\(\)/.test(mg), 'у строк больше нет своих отдельных формул');
@@ -9235,8 +9235,8 @@ await t('вкладки на экране: «Входящие», группы в
   // страж: каждый подраздел из настоящего списка sellerSubs входит ровно в одну группу, и в таблице нет лишних
   const real = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека')), gr = html.slice(html.indexOf('const SELL_GR='), html.indexOf('const SELL_SHORT='));
   const inGr = [...gr.matchAll(/\['g[a-z]',\['[^\]]*'\],\[([^\]]*)\]\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z]+)'/g)].map(x => x[1]));
-  for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length, 1, 'подраздел ' + id + ' ровно в одной группе'); }
-  assert.equal(inGr.length, 12, 'в группах все двенадцать подразделов'); assert.ok(!html.includes('SELL_ALIAS') && !html.includes('repSwitchHTML'), 'таблицы замен и переключателя отчётов нет');
+  for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'calls', 'aord', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length, 1, 'подраздел ' + id + ' ровно в одной группе'); }
+  assert.equal(inGr.length, 13, 'в группах все тринадцать подразделов'); assert.ok(!html.includes('SELL_ALIAS') && !html.includes('repSwitchHTML'), 'таблицы замен и переключателя отчётов нет');
   // тексты: README и «О нас» называют новую структуру и новые имена подразделов
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), userPart = rd.split('## Для разработчика')[0];
   for (const x of ['Разделы продавца списком сверху вниз', 'Компания продавца открывается на списке разделов', 'Внутри раздела ряда вкладок больше нет', '«Заказы» (Все, «По звонку»)', '«Товары» (Каталог, Остатки)', '«Команда» (Агенты, Доставщики', '«Деньги» (Долги и «Комиссия»', '«Отчёты» (Продажи, Доставка)', '«Настройки» (у владельца площадки ещё «Корзина»)', 'кроме «По звонку» (это просто список записей доставщиков', 'Названия по-узбекски: Buyurtma, Tovarlar, Jamoa, Pul, Hisobotlar, Sozlamalar; подразделы «Hammasi», «Qoʻngʻiroq»; «Sotuvlar», «Yetkazish»', 'под ним серым что внутри (например «Агенты · Доставщики»)', 'Нажатие на подраздел экран не двигает', '☰ → «Моя компания» → «Команда» → «Агенты»', 'Карточка «Что пора закупать» переехала из «Отчётов» в «Остатки»', 'Продавец → Настройки']) assert.ok(userPart.includes(x), 'README: ' + x);
@@ -12599,11 +12599,50 @@ await t('владелец: «Люди» (Все · Агенты · Склад) �
   assert.ok(/Sotuvchilar xaridorlarini oʻtkazish/.test(draw('clients', {}, true)) && /<h3>Tuman va shaharlar<\/h3>/.test(draw('terr', {}, true)), 'узбекский');
 });
 
+await t('заказы от агентов: вкладка «От агентов» рядом с «Все» и «По звонку», имя агента в строке заказа, выбор агента в «Фильтре»', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i >= 0, 'есть ' + a); const j = html.indexOf(b, i); assert.ok(j > i, 'есть конец ' + b); return html.slice(i, j); };
+  const agSrc = cut('const agOrd=', '/* Роли человека');
+  const ordSrc = cut('const ordAct=', 'const paintObar=');
+  const mk = (S, uz) => new Function('S', 'L', 'esc', 'ICO', 'xtoolsHTML', agSrc + ordSrc + '\nreturn {agOrd,agOrdOn,agNew,ordTab,ordTabBase,ordAgents,ordBase,ordCounts,ordBarHTML,ordPanelHTML,ordFilters};')(S, (ru, u) => uz ? u : ru, x => String(x), { filt: '', chev: '' }, () => 'X');
+  const orders = [
+    { id: 'A1', status: 'new', agk: 'k1', agn: 'Азиз' }, { id: 'A2', status: 'done', agk: 'k1', agn: 'Азиз' }, { id: 'B1', status: 'new', agk: 'k2', agn: 'Бобур' },
+    { id: 'C1', status: 'new' }, { id: 'C2', status: 'cancelled' }];
+  const S = { allOrders: orders, sellerTab: 'orders', filter: 'all', oag: '', op: '', sg: { list: [] } };
+  let f = mk(S);
+  assert.ok(f.agOrdOn() && f.agNew() === 2, 'вкладка есть, число — новые заказы от агентов');
+  assert.equal(f.ordBase().length, 5, '«Все»: все заказы');
+  assert.deepEqual(f.ordAgents().map(a => [a.k, a.n, a.c]), [['k1', 'Азиз', 2], ['k2', 'Бобур', 1]], 'агенты с числом заказов, по алфавиту');
+  S.sellerTab = 'aord';
+  assert.ok(f.ordTab(), '«От агентов» — тот же экран заказов');
+  assert.deepEqual(f.ordBase().map(o => o.id), ['A1', 'A2', 'B1'], '«От агентов»: только заказы, которые принял агент');
+  S.oag = 'k1';
+  assert.deepEqual(f.ordBase().map(o => o.id), ['A1', 'A2'], 'выбран агент: только его заказы');
+  assert.deepEqual(f.ordCounts(), { active: 1, done: 1, cancelled: 0, all: 2 }, 'числа статусов считаются по выбранному агенту');
+  assert.ok(f.ordBarHTML().includes('Фильтр: Все · Азиз'), 'на кнопке фильтра видно выбранного агента');
+  S.op = 'st';
+  const p = f.ordPanelHTML(f.ordCounts(), f.ordFilters());
+  assert.ok(p.includes('<h4>Агент</h4>') && p.includes('data-act="oagf" data-v="" aria-pressed="false"><span>Все агенты</span><b>3</b>') && p.includes('data-act="oagf" data-v="k1" aria-pressed="true"><span>Азиз</span><b>2</b>') && p.includes('data-v="k2" aria-pressed="false"><span>Бобур</span><b>1</b>'), 'в панели фильтра раздел «Агент»');
+  S.sellerTab = 'orders'; S.oag = '';
+  assert.ok(f.ordPanelHTML(f.ordCounts(), f.ordFilters()).includes('<span>Все заказы</span><b>5</b>'), 'во «Все» первый пункт — «Все заказы»');
+  S.allOrders = orders.filter(o => !o.agn);
+  assert.ok(!f.ordPanelHTML(f.ordCounts(), f.ordFilters()).includes('Агент') && !f.agOrdOn(), 'без агентов нет ни раздела в фильтре, ни вкладки');
+  S.sg.list = [{ id: 'x' }];
+  assert.ok(f.agOrdOn(), 'есть свои агенты — вкладка есть, даже пока их заказов нет');
+  assert.ok(mk(Object.assign({}, S, { allOrders: orders, sellerTab: 'aord', op: 'st' }), true).ordPanelHTML({ active: 0, done: 0, cancelled: 0, all: 0 }, []).includes('Barcha agentlar'), 'по-узбекски');
+  // строка заказа, вкладка в группе «Заказы», переходы и перерисовка
+  assert.ok(html.includes(`<small>'+id+' · '+esc(whenText(o))+'</small>'+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')`), 'в свёрнутой строке заказа имя агента');
+  assert.ok(/\n\.odh \.odn small\.oag\{font-weight:600;color:var\(--tx\)\}/.test(html), 'имя агента выделено цветом');
+  assert.ok(html.includes("['go',['Заказы','Buyurtma'],['orders','calls','aord']]") && html.includes("aord:['От агентов','Agentlardan']"), '«Заказы»: Все · По звонку · От агентов');
+  assert.ok(html.includes("if(tab==='orders'||tab==='aord'){S.filter='all';S.oag=''}") && html.includes('  if(ordTab())b.innerHTML=ordersHTML();') && html.includes("else if(a==='oagf'){S.oag=t.dataset.v||'';S.op='';paintSeller()}"), 'открытие вкладки сбрасывает фильтры, рисует заказы, выбор агента работает');
+  assert.ok(!/sellerTab==='orders'/.test(html.replace("S.sellerTab==='orders'||S.sellerTab==='aord'", '')), 'везде, где перерисовывались «Заказы», перерисовывается и «От агентов»');
+});
+
 await t('вкладки компании: Заказы · Каталог · Остатки · Долги · Доставщики · Новые заказы · Итоги доставки · Отчёты · (Комиссия) · (Корзина, владелец) · Настройки', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const subs = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'));
   const ids = [...subs.matchAll(/\['(\w+)',L\('/g)].map(m => m[1]);
-  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'calls', 'dstat', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
+  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'calls', 'aord', 'dstat', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
   assert.ok(/\['prod',L\('Каталог','Katalog'\)/.test(subs) && !/Товары/.test(subs), 'вкладка называется «Каталог»');
 });
 
