@@ -161,6 +161,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 /* план агента: полоска выполнения */
 .agbar{height:8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--edge);overflow:hidden;margin:6px 0 2px}
 .agbar i{display:block;height:100%;background:var(--accent)}
+.aggoal{margin-top:8px}
 .agmon{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
 .agmon b{font:700 15px/1.3 var(--f-display)}
 .payb{display:grid;gap:8px;background:var(--surface-2);border:1px solid var(--edge);border-radius:12px;padding:10px 12px;margin-top:4px}
@@ -5050,12 +5051,12 @@ function sgCardHTML(c){
     +dvRow(L('Ссылка для входа','Kirish havolasi'),L('прежняя перестанет работать','eskisi ishlamay qoladi'),btn('sglink',c.joined?L('Новая ссылка','Yangi havola'):L('Обновить ссылку','Havolani yangilash')))
     +dvRow(L('Удалить агента','Agentni oʻchirish'),L('покупатели и заказы останутся','xaridorlar va buyurtmalar qoladi'),trashBtn('sgdel',c.id,L('Удалить агента','Agentni oʻchirish'),dis));
   const sst=g.st[c.id],sd=sst&&sst.d;
-  const plan=agPlanForm('sg',c.id,c.plan,c.pct,'sgplan',dis)
+  const plan=agPlanForm('sg',c.id,c,'sgplan',dis)
     +'<div class="pt" style="margin-top:10px">'+L('Итоги за месяц','Oy natijalari')+'</div>'
-    +(sd?agMonBar(sd,'sgmon',c.id)+agSumHTML(sd,Number(sd.plan)||0,Number(sd.pct)||0,sd.earn||0)+(sd.err?'<div class="dmeta">'+L('Итоги сейчас не загрузились, попробуйте позже.','Natijalar hozir yuklanmadi, keyinroq urinib koʻring.')+'</div>':'')
+    +(sd?agMonBar(sd,'sgmon',c.id)+agSumHTML(sd,Number(sd.plan)||0,Number(sd.pct)||0,sd.earn||0,sd)+(sd.err?'<div class="dmeta">'+L('Итоги сейчас не загрузились, попробуйте позже.','Natijalar hozir yuklanmadi, keyinroq urinib koʻring.')+'</div>':'')
       :'<div class="dmeta">'+(sst&&sst.err?L('Не удалось загрузить итоги.','Natijalarni yuklab boʻlmadi.'):L('Загружаем…','Yuklanmoqda…'))+'</div>');
   h+='<div class="dvblks">'+sgBlkHTML(c,'terr',L('Районы','Tumanlar'),sgTerrSum(c.terr),sgTerrChips(c.terr||[],'sgterr',c.id,dis))
-    +sgBlkHTML(c,'plan',L('План и итоги','Reja va natijalar'),agPlanSum(c.plan,c.pct),plan)
+    +sgBlkHTML(c,'plan',L('План и итоги','Reja va natijalar'),agPlanSum(c.plan,c.pct,c),plan)
     +sgBlkHTML(c,'access',L('Доступ','Kirish'),st[1].toLowerCase(),acc)+'</div>';
   return h+'</div>';
 }
@@ -8324,37 +8325,69 @@ function agMonBar(d,act,id){
     +'<b>'+esc(mFull(d.mon))+'</b>'
     +'<button type="button" class="btn ghost sm" data-act="'+act+'"'+at+' data-v="'+agMonStep(d.mon,1)+'" aria-label="'+esc(L('Следующий месяц','Keyingi oy'))+'"'+(d.mon>=d.cur?' disabled':'')+'>›</button></div>';
 }
-function agSumHTML(t,plan,pct,earn){
+/* цели месяца: s — план по выданной сумме, n — выданные заказы, v — визиты у точки, p — новые точки после проверки */
+const agVisTxt=n=>LANG==='uz'?n+' ta tashrif':n+' '+ruPl(n,['визит','визита','визитов']);
+const agPtTxt=n=>LANG==='uz'?n+' ta yangi nuqta':n+' '+ruPl(n,['новая точка','новые точки','новых точек']);
+const AG_GOAL={s:[()=>L('План по выданным','Topshirilgan boʻyicha reja'),money],n:[()=>L('Выданные заказы','Topshirilgan buyurtmalar'),ordTxt],v:[()=>L('Визиты','Tashriflar'),agVisTxt],p:[()=>L('Новые точки','Yangi nuqtalar'),agPtTxt]};
+function agGoalHTML(x,past){
+  const G=AG_GOAL[x.g];if(!G||!(x.t>0))return '';
+  const p=Math.round(x.v*100/x.t),w=Math.min(100,p),num=v=>x.g==='s'?money(v):String(v);
+  let note='';
+  if(x.ok)note='✓ '+(x.b>0?L('Цель выполнена, бонус ','Maqsad bajarildi, bonus ')+money(x.b):L('Цель выполнена','Maqsad bajarildi'));
+  else if(past)note=x.b>0?L('Бонус за цель: ','Maqsad uchun bonus: ')+money(x.b):'';
+  else{const left=G[1](x.t-x.v);note=x.b>0?L('До бонуса '+money(x.b)+' осталось '+left,money(x.b)+' bonusgacha yana '+left):L('Осталось '+left,'Yana '+left)}
+  return '<div class="aggoal"><div class="dmeta"><b>'+esc(G[0]())+'</b> · '+esc(num(x.v)+L(' из ',' / ')+num(x.t))+' · '+p+'%</div>'
+    +'<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+w+'" aria-label="'+esc(G[0]())+'"><i style="width:'+w+'%"></i></div>'
+    +(note?'<div class="dmeta">'+esc(note)+'</div>':'')+'</div>';
+}
+/* k — ответ с целями ({goals, pe, bonus, mon, cur}); без него виден только план по сумме */
+function agSumHTML(t,plan,pct,earn,k){
+  k=k||{};
+  const goals=Array.isArray(k.goals)?k.goals:[],bon=goals.some(x=>x.b>0),past=!!(k.mon&&k.cur&&k.mon<k.cur);
   const tile=(lab,v,sub,hot)=>'<div class="stat'+(hot?' hot':'')+'"><small>'+lab+'</small><b>'+v+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div>';
+  const esub=bon?(pct>0?fmtPct(pct)+'% '+L('и бонусы','va bonuslar'):L('бонусы за цели','maqsadlar uchun bonus')):fmtPct(pct)+'% '+L('от выданных','topshirilganlardan');
   let h='<div class="stats">'+tile(L('Выдано','Topshirildi'),esc(money(t.ds)),esc(ordTxt(t.dn)),true)
     +tile(L('В работе','Jarayonda'),esc(money(t.ws)),esc(ordTxt(t.wn)))
     +tile(L('Отменено','Bekor qilindi'),esc(ordTxt(t.cn)))
-    +(pct>0?tile(L('Заработок','Daromad'),esc(money(earn)),esc(fmtPct(pct)+'% '+L('от выданных','topshirilganlardan'))):'')+'</div>';
-  if(plan>0){
+    +(pct>0||bon?tile(L('Заработок','Daromad'),esc(money(earn)),esc(esub)):'')+'</div>';
+  if(goals.length)h+='<div class="pt" style="margin-top:10px">'+L('Цели месяца','Oy maqsadlari')+'</div>'+goals.map(x=>agGoalHTML(x,past)).join('');
+  else if(plan>0){
     const p=Math.round(t.ds*100/plan);
     h+='<div class="dmeta">'+esc(L('План: ','Reja: ')+money(t.ds)+L(' из ',' / ')+money(plan)+' · '+p+'%')+'</div>'
       +'<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.min(100,p)+'" aria-label="'+esc(L('Выполнение плана','Reja bajarilishi'))+'"><i style="width:'+Math.min(100,p)+'%"></i></div>';
-  }else h+='<div class="dmeta">'+L('План на месяц не задан.','Oylik reja belgilanmagan.')+'</div>';
+  }else h+='<div class="dmeta">'+L('План и цели на месяц пока не заданы.','Oylik reja va maqsadlar hali belgilanmagan.')+'</div>';
   return h;
 }
-/* поля плана и процента: id — у кого (агент площадки или свой агент), act — кнопка «Сохранить» */
-function agPlanForm(pre,id,plan,pct,act,dis){
-  return '<div class="pyrow"><label for="'+pre+'p-'+esc(id)+'">'+L('План на месяц, сум','Oylik reja, soʻm')+'</label><input type="number" id="'+pre+'p-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(plan||'')+'" placeholder="0"'+dis+'></div>'
-    +'<div class="pyrow"><label for="'+pre+'c-'+esc(id)+'">'+L('Процент агента','Agent foizi')+'</label><input type="text" id="'+pre+'c-'+esc(id)+'" inputmode="decimal" maxlength="5" value="'+(pct?fmtPct(pct):'')+'" placeholder="0"'+dis+'><span class="rnote" style="margin:0">%</span></div>'
+/* поля плана, процента и целей: id — у кого (агент площадки или свой агент), a — его запись, act — кнопка «Сохранить» */
+const AG_FORM=[['plan',()=>L('План на месяц, сум','Oylik reja, soʻm')],['bs',()=>L('Бонус за план, сум','Reja uchun bonus, soʻm')],['kn',()=>L('Выданных заказов за месяц','Oyiga topshirilgan buyurtmalar')],['bn',()=>L('Бонус за заказы, сум','Buyurtmalar uchun bonus, soʻm')],['kv',()=>L('Визитов за месяц','Oyiga tashriflar')],['bv',()=>L('Бонус за визиты, сум','Tashriflar uchun bonus, soʻm')],['kp',()=>L('Новых точек за месяц','Oyiga yangi nuqtalar')],['bp',()=>L('Бонус за новые точки, сум','Yangi nuqtalar uchun bonus, soʻm')]];
+function agPlanForm(pre,id,a,act,dis){
+  a=a||{};
+  const row=(f,lab)=>'<div class="pyrow"><label for="'+pre+f+'-'+esc(id)+'">'+lab()+'</label><input type="number" id="'+pre+f+'-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(Number(a[f])||'')+'" placeholder="0"'+dis+'></div>';
+  return row(AG_FORM[0][0],AG_FORM[0][1])
+    +'<div class="pyrow"><label for="'+pre+'c-'+esc(id)+'">'+L('Процент агента','Agent foizi')+'</label><input type="text" id="'+pre+'c-'+esc(id)+'" inputmode="decimal" maxlength="5" value="'+(a.pct?fmtPct(a.pct):'')+'" placeholder="0"'+dis+'><span class="rnote" style="margin:0">%</span></div>'
     +hintD('План — сумма выданных заказов за месяц. Процент считается только с выданных заказов. Пусто или 0 — без плана или без процента.','Reja — oy davomida topshirilgan buyurtmalar summasi. Foiz faqat topshirilgan buyurtmalardan hisoblanadi. Boʻsh yoki 0 — rejasiz yoki foizsiz.')
+    +'<div class="pt" style="margin-top:10px">'+L('Цели месяца и бонусы','Oy maqsadlari va bonuslar')+'</div>'
+    +AG_FORM.slice(1).map(x=>row(x[0],x[1])).join('')
+    +hintD('Бонус агент получает сверх процента, когда цель выполнена. Визит — «Был здесь» у самой точки, новая точка — после проверки.','Maqsad bajarilsa, agent foizdan tashqari bonus oladi. Tashrif — nuqtaning oʻzida «Shu yerda boʻldim», yangi nuqta — tekshiruvdan keyin.')
     +'<div class="pyrow"><button type="button" class="btn sm" data-act="'+act+'" data-id="'+esc(id)+'"'+dis+'>'+L('Сохранить','Saqlash')+'</button></div>';
 }
-/* чтение полей: {plan,pct} или строка ошибки */
+/* чтение полей: {plan,pct,bs,kn,bn,kv,bv,kp,bp} или строка ошибки */
 function agPlanRead(pre,id){
-  const pe=$('#'+pre+'p-'+id),ce=$('#'+pre+'c-'+id);
-  const pr=String(pe?pe.value:'').replace(/\s/g,''),cr=String(ce?ce.value:'').replace(/\s/g,'').replace(',','.');
-  const plan=pr===''?0:Number(pr),pct=cr===''?0:Number(cr);
-  if(!Number.isInteger(plan)||plan<0)return 'bad_plan';
+  const val=f=>{const e=$('#'+pre+f+'-'+id);return String(e?e.value:'').replace(/\s/g,'')};
+  const out={};
+  for(const [f] of AG_FORM){
+    const r=val(f),v=r===''?0:Number(r);
+    if(!Number.isInteger(v)||v<0)return f==='plan'?'bad_plan':f[0]==='b'?'bad_bonus':'bad_goal';
+    if(f[0]==='k'&&v>100000)return 'bad_goal';
+    out[f]=v;
+  }
+  const cr=val('c').replace(',','.'),pct=cr===''?0:Number(cr);
   if(!Number.isFinite(pct)||pct<0||pct>50||Math.round(pct*10)!==pct*10)return 'bad_pct';
-  return {plan,pct};
+  out.pct=pct;
+  return out;
 }
-const agPlanErr=e=>e==='bad_plan'?L('План — целое число сум, без копеек','Reja — butun son, soʻmda'):e==='bad_pct'?L('Процент — от 0 до 50, например 2,5','Foiz — 0 dan 50 gacha, masalan 2,5'):'';
-const agPlanSum=(plan,pct)=>(plan?L('план ','reja ')+money(plan):L('без плана','rejasiz'))+' · '+(pct?fmtPct(pct)+'%':L('без процента','foizsiz'));
+const agPlanErr=e=>e==='bad_plan'?L('План — целое число сум, без копеек','Reja — butun son, soʻmda'):e==='bad_pct'?L('Процент — от 0 до 50, например 2,5','Foiz — 0 dan 50 gacha, masalan 2,5'):e==='bad_goal'?L('Цель — целое число, не больше 100 000','Maqsad — butun son, 100 000 dan oshmasin'):e==='bad_bonus'?L('Бонус — целое число сум, без копеек','Bonus — butun son, soʻmda'):'';
+const agPlanSum=(plan,pct,a)=>{const n=a?['kn','kv','kp'].filter(f=>Number(a[f])>0).length:0;return (plan?L('план ','reja ')+money(plan):L('без плана','rejasiz'))+' · '+(pct?fmtPct(pct)+'%':L('без процента','foizsiz'))+(n?' · '+L('целей ещё '+n,'yana '+n+' ta maqsad'):'')};
 async function loadAgPlan(){
   const A=S.ap,seq=++A.seq;
   const r=await api('GET','/api/hub/agent/stats'+(A.mon?'?mon='+encodeURIComponent(A.mon):''));
@@ -8373,15 +8406,15 @@ function renderAgPlan(){
     const bad='<div class="dmeta">'+L('Компания сейчас не ответила: суммы показаны по заказам, как вы их приняли.','Kompaniya hozir javob bermadi: summalar siz qabul qilgan buyurtmalar boʻyicha koʻrsatilgan.')+'</div>';
     if(d.own){   // свой агент продавца: план и процент у каждой компании свои
       if(!d.rows.length)h+='<div class="empty"><b>'+L('Пока пусто','Hozircha boʻsh')+'</b>'+L('Здесь появятся заказы, которые вы приняли у покупателей.','Bu yerda xaridorlardan qabul qilgan buyurtmalaringiz chiqadi.')+'</div>';
-      h+=d.rows.map(x=>'<div class="card"><h3>'+esc(x.name||L('Компания','Kompaniya'))+'</h3>'+agSumHTML(x,Number(x.plan)||0,Number(x.pct)||0,x.earn||0)+(x.cash>0?'<div class="note">'+esc(L('У вас на руках: ','Qoʻlingizda: ')+money(x.cash)+L('. Отдайте продавцу.','. Sotuvchiga topshiring.'))+'</div>':'')+(x.err?bad:'')+'</div>').join('');
+      h+=d.rows.map(x=>'<div class="card"><h3>'+esc(x.name||L('Компания','Kompaniya'))+'</h3>'+agSumHTML(x,Number(x.plan)||0,Number(x.pct)||0,x.earn||0,Object.assign({},x,{mon:d.mon,cur:d.cur}))+(x.cash>0?'<div class="note">'+esc(L('У вас на руках: ','Qoʻlingizda: ')+money(x.cash)+L('. Отдайте продавцу.','. Sotuvchiga topshiring.'))+'</div>':'')+(x.err?bad:'')+'</div>').join('');
       if(d.rows.length>1&&d.earn>0)h+='<div class="note">'+esc(L('Заработок за месяц всего: ','Oy boʻyicha jami daromad: ')+money(d.earn))+'</div>';
     }else{
-      h+='<div class="card">'+agSumHTML(d.tot,Number(d.plan)||0,Number(d.pct)||0,d.earn||0)+'</div>';
+      h+='<div class="card">'+agSumHTML(d.tot,Number(d.plan)||0,Number(d.pct)||0,d.earn||0,d)+'</div>';
       if(d.tot.cash>0)h+='<div class="note">'+esc(L('У вас на руках: ','Qoʻlingizda: ')+money(d.tot.cash)+L('. Отдайте каждой компании её деньги: ','. Har bir kompaniyaga oʻz pulini topshiring: ')+d.rows.filter(x=>x.cash>0).map(x=>(x.name||L('компания','kompaniya'))+' '+money(x.cash)).join(', ')+'.')+'</div>';
       if(d.rows.some(x=>x.n))h+='<div class="card"><h3>'+L('По компаниям','Kompaniyalar boʻyicha')+'</h3>'+d.rows.filter(x=>x.n).map(x=>'<div class="dvr"><div class="dvrt"><b>'+esc(x.name||L('Компания','Kompaniya'))+'</b><small>'+esc(L('выдано ','topshirildi ')+money(x.ds)+' · '+L('в работе ','jarayonda ')+money(x.ws))+'</small>'+(x.err?'<small>'+L('компания не ответила','kompaniya javob bermadi')+'</small>':'')+'</div></div>').join('')+'</div>';
       else h+='<div class="empty"><b>'+L('Заказов за этот месяц нет','Bu oy buyurtmalar yoʻq')+'</b>'+L('Здесь появятся заказы, которые вы приняли у покупателей.','Bu yerda xaridorlardan qabul qilgan buyurtmalaringiz chiqadi.')+'</div>';
     }
-    h+='<p class="lead dvlead">'+L('Выдано — заказы, которые покупатель уже получил. Процент считается только с них. Отменённые заказы не считаются. План и процент ставит тот, на кого вы работаете.','Topshirildi — xaridor allaqachon olgan buyurtmalar. Foiz faqat ulardan hisoblanadi. Bekor qilinganlar hisoblanmaydi. Reja va foizni siz ishlaydigan kishi belgilaydi.')+'</p>';
+    h+='<p class="lead dvlead">'+L('Выдано — заказы, которые покупатель уже получил. Процент считается только с них. Отменённые заказы не считаются. За каждую выполненную цель месяца вы получаете бонус сверх процента. Визит засчитывается, когда вы нажимаете «Был здесь» у самой точки, новая точка — после проверки. План, процент и цели ставит тот, на кого вы работаете.','Topshirildi — xaridor allaqachon olgan buyurtmalar. Foiz faqat ulardan hisoblanadi. Bekor qilinganlar hisoblanmaydi. Oylik har bir bajarilgan maqsad uchun foizdan tashqari bonus olasiz. Tashrif nuqtaning oʻzida «Shu yerda boʻldim»ni bossangiz hisoblanadi, yangi nuqta — tekshiruvdan keyin. Reja, foiz va maqsadlarni siz ishlaydigan kishi belgilaydi.')+'</p>';
   }
   view.innerHTML=h+'</div>';
 }
@@ -9856,12 +9889,12 @@ function ownPeopleHTML(part){
 /* план, процент и итоги агента площадки на его карточке у владельца */
 function agOwnPlanHTML(a,dis){
   const o=S.own,open=!!(o.agp&&o.agp[a.id]);
-  if(!open)return '<div class="tline"><div class="t"><small>'+esc(L('План и итоги','Reja va natijalar'))+'</small><b>'+esc(agPlanSum(a.plan,a.pct))+'</b></div><button type="button" class="btn ghost sm" data-act="agpopen" data-id="'+esc(a.id)+'">'+L('Открыть','Ochish')+'</button></div>';
+  if(!open)return '<div class="tline"><div class="t"><small>'+esc(L('План и итоги','Reja va natijalar'))+'</small><b>'+esc(agPlanSum(a.plan,a.pct,a))+'</b></div><button type="button" class="btn ghost sm" data-act="agpopen" data-id="'+esc(a.id)+'">'+L('Открыть','Ochish')+'</button></div>';
   const st=o.agst&&o.agst[a.id],d=st&&st.d;
   return '<div class="tline"><div class="t"><small>'+esc(L('План и итоги','Reja va natijalar'))+'</small></div><button type="button" class="btn sm" data-act="agpopen" data-id="'+esc(a.id)+'">'+L('Скрыть','Yashirish')+'</button></div>'
-    +agPlanForm('ow',a.id,a.plan,a.pct,'agpsave',dis)
+    +agPlanForm('ow',a.id,a,'agpsave',dis)
     +'<div class="pt" style="margin-top:10px">'+L('Итоги за месяц','Oy natijalari')+'</div>'
-    +(d?agMonBar(d,'agpmon',a.id)+agSumHTML(d.tot,Number(d.plan)||0,Number(d.pct)||0,d.earn||0)
+    +(d?agMonBar(d,'agpmon',a.id)+agSumHTML(d.tot,Number(d.plan)||0,Number(d.pct)||0,d.earn||0,d)
       +(d.rows.some(x=>x.err)?'<div class="dmeta">'+L('Часть компаний сейчас не ответила: их суммы показаны по заказам, как агент их принял.','Ayrim kompaniyalar hozir javob bermadi: ularning summalari agent qabul qilgan buyurtmalar boʻyicha.')+'</div>':'')
       :'<div class="dmeta">'+(st&&st.err?L('Не удалось загрузить итоги.','Natijalarni yuklab boʻlmadi.'):L('Загружаем…','Yuklanmoqda…'))+'</div>');
 }
