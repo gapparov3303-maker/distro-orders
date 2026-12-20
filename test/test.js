@@ -11221,6 +11221,21 @@ await t('карточка товара: большая кнопка «Сохра
   assert.equal(w.S.psv, null, 'удалённый товар не оставляет отметку');
 });
 
+await t('ссылка на товар для рекламы: продавец получает t.me/<бот>/app?startapp=p_<компания>_<товар>, приложение по ней открывает товар', async () => {
+  const { sid } = await shopWorld('Ссылка Трейд');
+  const r = await callS(sid, 'POST', '/api/admin/prodlink', { init: iD(), body: { id: 'p1' } });
+  assert.equal(r.status, 200);
+  const url = (await jsonOf(r)).url;
+  assert.equal(url, 'https://t.me/distro_test_bot/app?startapp=p_' + sid + '_p1');
+  assert.equal((await callS(sid, 'POST', '/api/admin/prodlink', { init: iD(), body: { id: 'zz' } })).status, 404, 'нет такого товара');
+  assert.equal((await callS(sid, 'POST', '/api/admin/prodlink', { init: iA(), body: { id: 'p1' } })).status, 403, 'покупатель ссылку не делает');
+  const APP = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  for (const s of ['function plinkHTML', "a==='plink'", '/api/admin/prodlink', '+plinkHTML(p)', 'Скопировать ссылку']) assert.ok(APP.includes(s), s);
+  // формат ссылки совпадает с тем, что разбирает приложение (startProd)
+  const re = new RegExp(APP.match(/s\.match\(\/(\^p_[^/]+)\/\)/)[1]);
+  assert.ok(re.test(url.split('startapp=')[1]), 'приложение узнаёт товар по ссылке');
+});
+
 await t('видео товара: продавец жмёт «Добавить видео», бот публикует ролик в канале и привязывает к товару; покупатель видит ссылку, клиент подделать её не может', async () => {
   const { sid } = await shopWorld('Видео Трейд');
   const vmsg = (from, over, mid) => send({ update_id: 9000 + (mid || 1), message: Object.assign({ message_id: mid || 500, from, chat: { id: from.id, type: 'private' }, video: { file_id: VID_ID, duration: 20, file_size: 5e6, mime_type: 'video/mp4', thumbnail: { file_id: THM_ID, width: 90, height: 160 } } }, over || {}) });

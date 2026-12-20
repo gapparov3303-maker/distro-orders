@@ -1357,7 +1357,7 @@ const S={
   tg:null,initData:'',uid:null,admin:false,auth:false,ready:false,authErr:'',
   busy:false,dirty:false,saving:false,again:false,saveState:'',cc:null,ox:{},
   prod:{cats:[],items:[]},cart:{},shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
-  pcat:'',medit:{},pxo:{},psv:null,vid:null,upl:{},dirtyC:false,dirtyP:false,cd:null,
+  pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,cd:null,
   stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,
   profile:null,blocked:false,pfBusy:false,
   pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,
@@ -1657,7 +1657,7 @@ function resetShopState(){
   Object.assign(S,{
     cfg:clone(DEFAULT),prod:{cats:[],items:[]},cart:{},otherCart:null,shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
     admin:false,off:false,profile:null,blocked:false,fav:[],allOrders:[],stats:{doneSum:0,doneCount:0},
-    sellerTab:'hub',pcat:'',medit:{},pxo:{},psv:null,vid:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
+    sellerTab:'hub',pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
     stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
     pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,imp:null,impBusy:false,regOnly:null,
     rep:{days:30,data:null,busy:false,err:false,sel:-1,hov:-1,allP:false,tab:false,seq:0,drag:false,skip:0}
@@ -5498,6 +5498,34 @@ function openVideo(vd){
   try{if(S.tg&&S.tg.openTelegramLink){S.tg.openTelegramLink(url);return}}catch(e){}
   try{window.open(url,'_blank','noopener')}catch(e){}
 }
+/* «Ссылка на товар» для рекламы: t.me/<бот>/app?startapp=p_<продавец>_<товар> открывает приложение сразу на товаре.
+   S.plink: {id, st: 'busy'|'error'|'', url} */
+function plinkHTML(p){
+  const id=esc(p.id),x=S.plink&&S.plink.id===p.id?S.plink:null,busy=x&&x.st==='busy';
+  let h='<div class="full" id="plink-'+id+'"><div class="lab">'+L('Ссылка на товар','Mahsulot havolasi')+'</div>';
+  h+=hintD('Для рекламы в Instagram и Telegram: по ссылке покупатель сразу попадает на этот товар.','Instagram va Telegramdagi reklama uchun: havola xaridorni toʻgʻridan-toʻgʻri shu mahsulotga olib boradi.');
+  if(x&&x.url)h+='<input type="text" readonly value="'+esc(x.url)+'" aria-label="'+esc(L('Ссылка на товар','Mahsulot havolasi'))+'" onfocus="this.select()">';
+  h+='<div class="row-btns"><button type="button" class="btn ghost sm" data-act="plink" data-id="'+id+'"'+(busy?' disabled':'')+'>🔗 '+(busy?L('Готовим ссылку…','Havola tayyorlanmoqda…'):L('Скопировать ссылку','Havolani nusxalash'))+'</button></div>';
+  if(x&&x.st==='error')h+='<div class="err" role="alert">'+L('Не получилось. Проверьте соединение и нажмите ещё раз.','Boʻlmadi. Ulanishni tekshiring va yana bosing.')+'</div>';
+  return h+'</div>';
+}
+function paintPlink(id){
+  const el=document.getElementById('plink-'+id),p=S.prod.items.find(x=>x.id===id);
+  if(el&&p)el.outerHTML=plinkHTML(p);
+}
+async function prodLink(id){
+  if(!S.prod.items.some(x=>x.id===id)||(S.plink&&S.plink.st==='busy'))return;
+  S.plink={id,st:'busy'};paintPlink(id);
+  clearTimeout(psvT);
+  if(S.auth&&S.admin){S.dirtyP=true;S.dirty=true;await flushSave()}   // товар должен быть записан, иначе ссылке не на что вести
+  const r=await api('POST','/api/admin/prodlink',{id});
+  const url=r.ok&&r.data?r.data.url:'';
+  if(!/^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}\/app\?startapp=p_[A-Za-z0-9_-]{3,40}$/.test(url||'')){S.plink={id,st:'error'};paintPlink(id);return}
+  S.plink={id,st:'',url};paintPlink(id);
+  const ok=L('Ссылка скопирована','Havola nusxalandi');
+  try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(url);toast(ok);return}}catch(e){}
+  toast(L('Выделите ссылку и скопируйте','Havolani belgilab nusxalang'));
+}
 function vidHTML(p){
   const id=esc(p.id),has=vdOk(p.vd),st=S.vid&&S.vid.id===p.id?S.vid.st:'',busy=st==='busy',dis=busy?' disabled':'';
   let h='<div class="full pvidb" id="pvid-'+id+'"><div class="lab">'+L('Видео товара','Mahsulot videosi')+'</div>';
@@ -5761,6 +5789,7 @@ function prodBody(p){
     +'<div class="full unit" style="margin:0">'+L('Блок и коробка — для удобства: цена и остаток всегда считаются в штуках. Если указать, у покупателя появятся кнопки «+ блок» и «+ коробка», а в заказах будет видно, сколько это коробок. Допустимо от 2 до 10 000 штук. Галочка «Продаётся только…» — покупатель сможет взять товар лишь целыми упаковками (10, 20, 30 '+pcsWord(p)+').','Blok va quti — qulaylik uchun: narx va qoldiq doim donada hisoblanadi. Koʻrsatilsa, xaridorda «+ blok» va «+ quti» tugmalari paydo boʻladi, buyurtmalarda esa necha quti ekani koʻrinadi. 2 dan 10 000 donagacha. «Faqat … sotiladi» belgisi — xaridor mahsulotni faqat butun qadoqda oladi (10, 20, 30 '+pcsWord(p)+').')+'</div>'
     +(S.stk[p.id]?'<div class="full unit" style="margin:0">'+L('Ведётся учёт остатка: доступно '+num(stkAvail(S.stk[p.id]))+' '+pcsWord(p)+'. Меняется на вкладке «Остатки». Когда доступного нет, товар закрывается сам.','Qoldiq hisobi yuritiladi: mavjud '+num(stkAvail(S.stk[p.id]))+' '+pcsWord(p)+'. «Qoldiq» boʻlimida oʻzgartiriladi. Mavjud qoldiq boʻlmasa, mahsulot oʻzi yopiladi.')+'</div>':'')
     +vidHTML(p)
+    +plinkHTML(p)
     +psvHTML(p)
     +'<div class="full pact">'
     +(S.cd===p.id?pdelAsk(id):trashBtn('pdel',id,L('Удалить товар','Mahsulotni oʻchirish')))
@@ -10658,6 +10687,7 @@ document.addEventListener('click',e=>{
   else if(a==='lbplay')lbPlay(t);
   else if(a==='lbkeep'){}
   else if(a==='lbtg'){openVideo(t.dataset.vd)}
+  else if(a==='plink')prodLink(t.dataset.id)
   else if(a==='copy'){
     const v=t.dataset.v||'';
     const ok=t.dataset.ok||L('Номер скопирован','Raqam nusxalandi');

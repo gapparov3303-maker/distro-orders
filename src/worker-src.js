@@ -3755,6 +3755,15 @@ export class Shop {
         const bot = await this.botUser();
         return json({ url: bot ? 'https://t.me/' + bot + '?start=v_' + this.did + '_' + id : '' });
       }
+      // ссылка на товар для рекламы (Instagram, Telegram): открывает приложение сразу на этом товаре
+      if (path === '/api/admin/prodlink' && method === 'POST') {
+        const r = await this.readBody(request, 400);
+        const id = r.body && typeof r.body === 'object' ? r.body.id : '';
+        if (r.err || !validId(id)) return json({ error: 'bad_request' }, 400);
+        if (!(await this.getProd()).items.some(x => x.id === id)) return json({ error: 'not_found' }, 404);
+        const bot = await this.botUser();
+        return json({ url: bot ? miniLink(bot, this.did, id) : '' });
+      }
       if (path === '/api/admin/video/remove' && method === 'POST') {
         const r = await this.readBody(request, 400);
         const id = r.body && typeof r.body === 'object' ? r.body.id : '';
