@@ -7405,9 +7405,12 @@ await t('«Товары»: «Отправить на проверку» с не�
 await t('недоступный товар: покупатель видит «Скоро будет» / «Tez orada», продавец в строке товара — «Нет в наличии»', async () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 4000); };
-  const mk = lang => new Function('soldOut', 'soonTxt', fn('productCtl') + '\nreturn productCtl;')(() => true, new Function('L', 'return ' + html.match(/const soonTxt=(\(\)=>[^\n]*);\n/)[1])((ru, uz) => lang === 'ru' ? ru : uz));
-  assert.equal(mk('ru')({ id: 'a' }), '<button type="button" class="btn ghost sm padd" disabled>Скоро будет</button>', 'серая кнопка по-русски');
+  const mk = (lang, auth, wait) => { const Lf = (ru, uz) => lang === 'ru' ? ru : uz;
+    return new Function('soldOut', 'soonTxt', 'S', 'apr', 'esc', 'L', fn('waitBtn') + '\n' + fn('productCtl') + '\nreturn productCtl;')(() => true, new Function('L', 'return ' + html.match(/const soonTxt=(\(\)=>[^\n]*);\n/)[1])(Lf), { auth, wait: wait || [], waitBusy: {} }, () => true, x => x, Lf); };
+  assert.equal(mk('ru')({ id: 'a' }), '<button type="button" class="btn ghost sm padd" disabled>Скоро будет</button>', 'серая кнопка по-русски (без входа)');
   assert.equal(mk('uz')({ id: 'a' }), '<button type="button" class="btn ghost sm padd" disabled>Tez orada</button>', 'и по-узбекски');
+  assert.ok(mk('uz', true)({ id: 'a' }).includes('data-act="wait"') && mk('uz', true)({ id: 'a' }).includes('🔔 Kelganda ayting'), 'вошедший покупатель: «Kelganda ayting»');
+  assert.ok(mk('uz', true, ['a'])({ id: 'a' }).includes('✓ Kelganda yozamiz') && mk('ru', true, ['a'])({ id: 'a' }).includes('aria-pressed="true"'), 'уже ждёт: кнопка нажата');
   // значок на фото карточки
   assert.ok(/\(off\?'<span class="tag">'\+soonTxt\(\)\+'<\/span>'/.test(fn('productCard')), 'значок на фото карточки покупателя');
   // повтор заказа
@@ -17928,6 +17931,263 @@ await t('меню ☰: «Профиль» и «Доставка» — при о�
   assert.ok(mg.includes("if(S.auth&&S.did)top.push(mk('profile'") && mg.includes("if(uiCourier()&&S.did)work.push({k:'courier'"), '«Профиль» и «Доставка» показываются при открытой компании');
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser] = rd.split('## Для разработчика');
   assert.ok(rdUser.includes('- В меню ☰ «Профиль» и «Доставка» видны, когда открыта компания'), 'README');
+});
+
+/* ---------- «Kelganda ayting»: сообщить о поступлении ---------- */
+const waitReq = (c, id, on, lang) => call('PUT', '/api/wait', { init: c.init(), body: { id, on, lang } });
+const bootOf = async init => jsonOf(await call('GET', '/api/bootstrap', { init }));
+const waitMsgs = uid => tgAll('sendMessage', p => p.chat_id === uid && /Siz kutgan|Товар, который вы ждали/.test(String(p.text)));
+
+await t('«Kelganda ayting»: магазин ждёт товар, продавец видит сколько, бот пишет, когда товар появился', async () => {
+  await stockWorld();
+  const A = newUser(), B = newUser(), C = newUser();
+  assert.equal((await call('PUT', '/api/wait', { body: { id: 'p2', on: true } })).status, 401, 'без входа нельзя');
+  // товар в продаже: ждать нечего
+  let r = await waitReq(A, 'p2', true, 'ru');
+  assert.equal(r.status, 409);
+  assert.equal((await jsonOf(r)).error, 'in_stock');
+  assert.equal((await waitReq(A, 'zz9', true)).status, 404, 'нет такого товара');
+  assert.equal((await waitReq(A, '../x', true)).status, 400);
+  await setSt('p2', 0);
+  r = await waitReq(A, 'p2', true, 'ru');
+  assert.equal(r.status, 200);
+  assert.deepEqual((await jsonOf(r)).wait, ['p2']);
+  assert.deepEqual((await jsonOf(await waitReq(A, 'p2', true, 'ru'))).wait, ['p2'], 'повтор не дублирует');
+  assert.equal((await waitReq(B, 'p2', true, 'uz')).status, 200);
+  assert.equal((await waitReq(C, 'p2', true, 'uz')).status, 200);
+  assert.deepEqual((await jsonOf(await waitReq(C, 'p2', false))).wait, [], 'передумал');
+  assert.deepEqual((await bootOf(A.init())).me.wait, ['p2'], 'покупатель видит свою кнопку нажатой');
+  // продавец видит число ждущих, покупатели — нет
+  assert.equal((await bootOf(iS())).prod.items.find(x => x.id === 'p2').wq, 2);
+  assert.equal((await bootOf(A.init())).prod.items.find(x => x.id === 'p2').wq, undefined);
+  assert.equal((await pubItem('p2')).wq, undefined);
+  // число не сохраняется в каталог
+  const sp = (await bootOf(iS())).prod;
+  assert.equal((await putProd(sp)).status, 200);
+  tgLog = [];
+  // мало пришло — меньше нуля не бывает, сообщений нет, пока товар нельзя заказать
+  assert.equal(waitMsgs(A.u.id).length, 0);
+  // приход: оба получают сообщение на своём языке, с кнопкой на товар
+  await stockOp({ id: 'p2', op: 'in', n: 10 });
+  const ma = waitMsgs(A.u.id), mb = waitMsgs(B.u.id);
+  assert.equal(ma.length, 1); assert.equal(mb.length, 1);
+  assert.equal(waitMsgs(C.u.id).length, 0, 'кто передумал — не получает');
+  assert.ok(ma[0].payload.text.startsWith('✅ Товар, который вы ждали, снова в продаже!') && ma[0].payload.text.includes('Цена: '), ma[0].payload.text);
+  assert.ok(mb[0].payload.text.startsWith('✅ Siz kutgan mahsulot yana sotuvda!') && mb[0].payload.text.includes('Narxi: ') && mb[0].payload.text.includes('Sotuvchi: '), mb[0].payload.text);
+  const btn = mb[0].payload.reply_markup.inline_keyboard[0][0];
+  assert.equal(btn.text, '🛒 Buyurtma berish');
+  assert.ok(/^https:\/\/t\.me\/distro_test_bot\/\w+\?startapp=p_[a-z0-9]+_p2$/.test(btn.url), btn.url);
+  // ожидание снято: повторный приход сообщений не шлёт, кнопка у покупателя отжата, у продавца пометки нет
+  assert.deepEqual((await bootOf(A.init())).me.wait, []);
+  assert.equal((await bootOf(iS())).prod.items.find(x => x.id === 'p2').wq, undefined);
+  tgLog = [];
+  await setSt('p2', 0); await stockOp({ id: 'p2', op: 'in', n: 5 });
+  assert.equal(waitMsgs(A.u.id).length + waitMsgs(B.u.id).length, 0);
+});
+
+await t('«Kelganda ayting»: галочка «В наличии», скрытый товар, удалённый товар, пределы', async () => {
+  await stockWorld();
+  const A = newUser(), B = newUser();
+  let prod = SAMPLE_PROD();
+  prod.items.find(x => x.id === 'p1').on = false;
+  assert.equal((await putProd(prod)).status, 200);
+  assert.equal((await waitReq(A, 'p1', true, 'uz')).status, 200);
+  assert.equal((await waitReq(B, 'p1', true, 'uz')).status, 200);
+  tgLog = [];
+  // продавец скрыл товар: всё ещё нельзя заказать, сообщений нет
+  prod = SAMPLE_PROD(); prod.items.find(x => x.id === 'p1').on = false; prod.items.find(x => x.id === 'p1').hid = true;
+  assert.equal((await putProd(prod)).status, 200);
+  assert.equal(waitMsgs(A.u.id).length, 0);
+  assert.equal((await waitReq(newUser(), 'p1', true)).status, 404, 'скрытый товар ждать нельзя');
+  // вернул галочку и показал: сообщения уходят
+  assert.equal((await putProd(SAMPLE_PROD())).status, 200);
+  assert.equal(waitMsgs(A.u.id).length, 1);
+  assert.equal(waitMsgs(B.u.id).length, 1);
+  // удалённый товар: ожидание тихо снимается
+  await setSt('p2', 0);
+  assert.equal((await waitReq(A, 'p2', true)).status, 200);
+  tgLog = [];
+  prod = SAMPLE_PROD(); prod.items = prod.items.filter(x => x.id !== 'p2');
+  assert.equal((await putProd(prod)).status, 200);
+  assert.equal(waitMsgs(A.u.id).length, 0);
+  assert.deepEqual((await bootOf(A.init())).me.wait, []);
+  // отмена заказа возвращает отложенное — товар снова можно заказать
+  assert.equal((await putProd(SAMPLE_PROD())).status, 200);
+  await setSt('p4', 3);
+  const O = newUser();
+  const pr = await place(O, [{ id: 'p4', qty: 3 }]);
+  assert.equal(pr.status, 200);
+  const oid = (await jsonOf(pr)).order.id;
+  assert.equal((await waitReq(A, 'p4', true, 'ru')).status, 200, 'всё отложено под заказ — товара нет');
+  tgLog = [];
+  assert.equal((await setStatus(oid, 'cancelled')).status, 200);
+  assert.equal(waitMsgs(A.u.id).length, 1, 'после отмены заказа ждавший получает сообщение');
+  // сам код: кнопка у покупателя и пометка у продавца
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("if(soldOut(p))return waitBtn(p);") && html.includes("'Kelganda ayting'") && html.includes("api('PUT','/api/wait',{id,on,lang:LANG})"));
+  assert.ok(html.includes("p.wq+' ta xaridor kutmoqda'"));
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rd.includes('«🔔 Сообщить о поступлении» («Kelganda ayting»)') && rd.includes('`waitCheck()`'), 'README');
+});
+
+/* ---------- оценка доставки ---------- */
+await t('оценка доставки: магазин ставит звёзды, продавец видит сводку, при низкой оценке ему сообщение, за 5 звёзд — спасибо доставщику', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  await hire(DRV, 'Рустам', sid);
+  const rate = (u, id, body, did) => call('POST', '/api/hub/orders/rate', { init: u.init(), body: Object.assign({ did: did || sid, id }, body) });
+  const deliver = async u => { const o = await readyDelivery(u, CART, sid); assert.equal((await drvTake(o.id, iR(), sid)).status, 200); assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200); return o; };
+  const A = newUser(), B = newUser(), C = newUser();
+  const oA = await deliver(A), oB = await deliver(B);
+  // ещё не выданный заказ оценить нельзя
+  const oC = await readyDelivery(C, CART, sid);
+  let r = await rate(C, oC.id, { s: 5 });
+  assert.equal(r.status, 409); assert.equal((await jsonOf(r)).error, 'not_rateable');
+  // чужой заказ, без входа, мусор
+  assert.equal((await rate(B, oA.id, { s: 5 })).status, 404);
+  assert.equal((await call('POST', '/api/hub/orders/rate', { body: { did: sid, id: oA.id, s: 5 } })).status, 401);
+  for (const bad of [{ s: 0 }, { s: 6 }, { s: 4.5 }, { s: '5' }, {}]) assert.equal((await rate(A, oA.id, bad)).status, 400, JSON.stringify(bad));
+  // 5 звёзд: доставщику спасибо (только хорошие пометки), продавцу ничего
+  tgLog = [];
+  r = await rate(A, oA.id, { s: 5, k: ['ontime', 'polite', 'late', 'zzz', 'ontime'], c: '  Спасибо, быстро  ' });
+  assert.equal(r.status, 200);
+  const rt = (await jsonOf(r)).order.rt;
+  assert.deepEqual([rt.s, rt.k, rt.c], [5, ['ontime', 'polite', 'late'], 'Спасибо, быстро']);
+  const thx = tgAll('sendMessage', p => p.chat_id === DRV.id);
+  assert.equal(thx.length, 1);
+  assert.ok(thx[0].payload.text.includes('sizga yetkazib berish uchun 5 yulduz qoʻydi: «Oʻz vaqtida, Xushmuomala»') && thx[0].payload.text.includes('поставил вам 5 звёзд'), thx[0].payload.text);
+  assert.ok(!thx[0].payload.text.includes('Kechikdi') && !thx[0].payload.text.includes('Спасибо, быстро'), 'доставщику — только хорошее');
+  assert.equal(tgAll('sendMessage', p => p.chat_id === DIL.id).length, 0);
+  // повторно нельзя
+  r = await rate(A, oA.id, { s: 1 });
+  assert.equal(r.status, 409); assert.equal((await jsonOf(r)).error, 'rated');
+  // 2 звезды: продавцу сообщение, доставщику ничего
+  tgLog = [];
+  assert.equal((await rate(B, oB.id, { s: 2, k: ['late', 'miss'], c: 'Две коробки не довезли' })).status, 200);
+  const low = tgAll('sendMessage', p => p.chat_id === DIL.id);
+  assert.equal(low.length, 1);
+  assert.ok(low[0].payload.text.includes('yetkazib berishni baholadi: ★★☆☆☆') && low[0].payload.text.includes('Пометки: Опоздал, Чего-то не хватало') && low[0].payload.text.includes('«Две коробки не довезли»') && low[0].payload.text.includes('доставщик Рустам'), low[0].payload.text);
+  assert.equal(tgAll('sendMessage', p => p.chat_id === DRV.id).length, 0, 'за низкую оценку доставщику не пишем');
+  // сводка у продавца
+  const sm = (await jsonOf(await callS(sid, 'GET', '/api/admin/couriers', { init: iD() }))).rt;
+  assert.equal(sm.n, 2); assert.equal(sm.avg, 3.5); assert.equal(sm.ontime, 50);
+  assert.equal(sm.cr.length, 1); assert.deepEqual([sm.cr[0].name, sm.cr[0].n, sm.cr[0].avg, sm.cr[0].good], ['Рустам', 2, 3.5, ['ontime', 'polite']]);
+  assert.equal(sm.low.length, 1); assert.equal(sm.low[0].id, oB.id);
+  // в «Моих заказах» покупатель видит свою оценку
+  const mine = (await jsonOf(await call('GET', '/api/hub/orders', { init: A.init() }))).orders.find(o => o.id === oA.id);
+  assert.equal(mine.rt.s, 5);
+  // самовывоз без доставщика не оценивается; старый заказ тоже
+  const P = newUser();
+  const op = (await jsonOf(await callS(sid, 'POST', '/api/order', { init: P.init(), body: ob(CART, {}, 'pickup') }))).order;
+  for (const to of ['accepted', 'ready', 'done']) await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id: op.id, to } });
+  assert.equal((await rate(P, op.id, { s: 4 })).status, 409);
+  const st = W.getShop(sid).storage, old = await st.get('o:' + oC.id);
+  assert.equal((await drvTake(oC.id, iR(), sid)).status, 200); assert.equal((await drvDone(oC.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const oc2 = await st.get('o:' + oC.id); oc2.statusAt = new Date(Date.now() - 15 * 86400000).toISOString(); await st.put('o:' + oC.id, oc2);
+  assert.equal((await rate(C, oC.id, { s: 4 })).status, 409, 'через 15 дней уже нельзя');
+  assert.ok(old);
+});
+
+await t('оценка доставки: экраны покупателя и продавца, README', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("+(m==='mine'?rateHTML(o,od):'')"), 'блок оценки в карточке заказа покупателя');
+  assert.ok(html.includes("'Yetkazib berish qanday boʻldi?'") && html.includes("'Bahoni faqat sotuvchi koʻradi.'") && html.includes("api('POST','/api/hub/orders/rate'"));
+  assert.ok(html.includes('if(d.rt)h+=rtSumHTML(d.rt);'), 'сводка в разделе «Доставщики»');
+  assert.ok(html.includes('rtg:{},rtgHide:{},rtgBusy:false') && !html.includes('S.rt[key]'), 'черновик оценки хранится отдельно от «Маршрута на день» (S.rt)');
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rd.includes('Оценка доставки') && rd.includes('POST /api/hub/orders/rate'), 'README');
+});
+
+/* ---------- «Покупатель приглашает покупателя» (ссылка, скидки) ---------- */
+await t('приглашение: ссылка покупателя, новый получает скидку на первый заказ, пригласивший — после первой выдачи; отмена возвращает скидку; предел в месяц', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const cfgOf = async () => (await jsonOf(await callS(sid, 'GET', '/api/config'))).cfg;
+  const setRef = async ref => { const c = await cfgOf(); c.shop.ref = ref; assert.equal((await callS(sid, 'PUT', '/api/admin/config', { init: iD(), body: { cfg: c } })).status, 200); };
+  const refOf = async u => jsonOf(await callS(sid, 'GET', '/api/ref', { init: u.init() }));
+  const boot = async u => (await jsonOf(await callS(sid, 'GET', '/api/bootstrap', { init: u.init() }))).me;
+  const order = async (u, expect) => callS(sid, 'POST', '/api/order', { init: u.init(), body: ob(CART, { expectTotal: expect }) });
+  const finish = async id => { for (const to of ['accepted', 'ready']) assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id, to } })).status, 200); assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id, to: 'done', pay: { m: 'cash' } } })).status, 200); };
+  const A = newUser(), B = newUser(), C = newUser(), D = newUser();
+  // выключено: ссылки нет
+  assert.deepEqual(await refOf(A), { on: false });
+  // мусор в настройках чистится
+  await setRef({ on: true, p: 99, np: -1, mx: 'x' });
+  assert.deepEqual((await cfgOf()).shop.ref, { on: true, p: 3, np: 0, mx: 5 });
+  await setRef({ on: true, p: 3, np: 2, mx: 1 });
+  const ra = await refOf(A);
+  assert.equal(ra.on, true); assert.equal(ra.p, 3); assert.equal(ra.np, 2);
+  const m = String(ra.link).match(/^https:\/\/t\.me\/distro_test_bot\?start=(r_([a-z0-9]+)_([a-z0-9]+))$/);
+  assert.ok(m && m[2] === sid, ra.link);
+  assert.equal((await refOf(A)).link, ra.link, 'ссылка постоянная');
+  // свою ссылку открыть — ничего не даёт
+  await startMsg(A.u, m[1]);
+  assert.equal((await boot(A)).rcr, 0);
+  // C уже покупал: по ссылке скидки не получает
+  assert.equal((await order(C, 1394000)).status, 200);
+  await startMsg(C.u, m[1]);
+  assert.equal(await W.getShop(sid).storage.get('rj:' + C.u.id), undefined);
+  // B новый: открыл ссылку — бот открывает каталог этого продавца, у B скидка 2% на первый заказ
+  tgLog = [];
+  await startMsg(B.u, m[1]);
+  const wel = lastTg('sendMessage', p => p.chat_id === B.u.id);
+  assert.ok(wel.payload.reply_markup.inline_keyboard[0][0].web_app.url.endsWith('/?d=' + sid), JSON.stringify(wel.payload.reply_markup));
+  assert.equal((await boot(B)).rcr, 2);
+  assert.equal((await refOf(A)).list[0].st, 'join');
+  // цена без скидки уже не та
+  assert.equal((await order(B, 1394000)).status, 409);
+  let r = await order(B, 1394000 - 27880);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  let d = await jsonOf(r);
+  assert.deepEqual([d.order.disc, d.order.dpct, d.order.rfp, d.order.rfc, d.rcr], [27880, 2, 2, undefined, 0]);
+  assert.equal((await boot(B)).rcr, 0, 'скидка израсходована');
+  assert.equal((await refOf(A)).list[0].st, 'ord');
+  // выдали: A получает сообщение и скидку 3%
+  tgLog = [];
+  await finish(d.order.id);
+  const thx = tgAll('sendMessage', p => p.chat_id === A.u.id);
+  assert.equal(thx.length, 1);
+  assert.ok(thx[0].payload.text.includes('birinchi buyurtmasini oldi') && thx[0].payload.text.includes('3% chegirma') && thx[0].payload.text.includes('скидка 3%'), thx[0].payload.text);
+  assert.equal((await boot(A)).rcr, 3);
+  const la = (await refOf(A)).list[0];
+  assert.equal(la.st, 'ok');
+  // вторая выдача того же покупателя второй награды не даёт
+  r = await order(B, 1394000); assert.equal(r.status, 200); tgLog = [];
+  await finish((await jsonOf(r)).order.id);
+  assert.equal(tgAll('sendMessage', p => p.chat_id === A.u.id).length, 0);
+  // A тратит скидку, отменяет заказ — скидка возвращается
+  r = await order(A, 1394000 - 41820); assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  d = await jsonOf(r);
+  assert.equal(d.order.rfp, 3); assert.equal((await boot(A)).rcr, 0);
+  assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id: d.order.id, to: 'cancelled' } })).status, 200);
+  assert.equal((await boot(A)).rcr, 3, 'отмена вернула скидку');
+  // предел 1 в месяц: следующий приглашённый засчитан как «предел исчерпан», скидки и сообщения нет
+  await startMsg(D.u, m[1]);
+  r = await order(D, 1394000 - 27880); assert.equal(r.status, 200);
+  tgLog = [];
+  await finish((await jsonOf(r)).order.id);
+  assert.equal(tgAll('sendMessage', p => p.chat_id === A.u.id).length, 0);
+  assert.equal((await refOf(A)).list[0].st, 'lim');
+  assert.equal((await refOf(A)).cr.length, 1, 'у A по-прежнему одна скидка');
+  // агент пригласившего получает и нового покупателя (если у того своего агента нет)
+  const E = newUser(), Fu = newUser();
+  await W.hubStorage.put({ 'a:aqwe1': { id: 'aqwe1', on: true, name: 'Азиз' }, ['bu:' + A.u.id]: 'bA1', 'b:bA1': { id: 'bA1', agent: 'aqwe1' } });
+  await startMsg(E.u, m[1]);
+  assert.equal(await W.hubStorage.get('ref:' + E.u.id), 'aqwe1');
+  await W.hubStorage.put('ref:' + Fu.u.id, 'azzz9');
+  await startMsg(Fu.u, m[1]);
+  assert.equal(await W.hubStorage.get('ref:' + Fu.u.id), 'azzz9', 'свой агент остаётся');
+  // заказ агента за покупателя скидку за приглашение не тратит: проверяем в коде
+  const src = fs.readFileSync(path.join(root, 'src/worker-src.js'), 'utf8');
+  assert.ok(src.includes('const rw = ao ? [] : await this.refCredits(u.id);'));
+});
+
+await t('приглашение: экраны покупателя и продавца, README', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("const search=refCardHTML()+("), 'карточка в каталоге');
+  assert.ok(html.includes("L('Пригласите знакомого покупателя','Tanish xaridorni taklif qiling')") && html.includes("api('GET','/api/ref')") && html.includes('https://t.me/share/url?url='));
+  assert.ok(html.includes("const cartDisc=()=>orderDiscountRef(S.cfg,cartTotal(),S.ao?0:S.rcr);"), 'корзина считает так же, как сервер');
+  assert.ok(html.includes("'+refEditHTML();") && html.includes('data-sref="on"'), 'настройки продавца');
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rd.includes('**Покупатель приглашает покупателя.**') && rd.includes('`refReward`'), 'README');
 });
 
 /* ---------- итог ---------- */
