@@ -3280,10 +3280,12 @@ function ordRows(){
     {k:'mode',n:L('Доставка или самовывоз','Yetkazish yoki olib ketish'),o:[['',L('Все','Hammasi')],['delivery',L('Доставка','Yetkazib berish')],['pickup',L('Самовывоз','Olib ketish')]]},
     {k:'pay',n:L('Оплата','Toʻlov'),o:[['',L('Любая','Istalgan')]].concat(['cash','card','bank','credit'].map(m=>[m,L(PAYN[m][0],PAYN[m][1])])).concat([['open',L('Неоплаченные','Toʻlanmagan')]])}
   ];
+  // «Район или город» есть всегда: все районы площадки (у кого заказов нет, число 0), районы из заказов и «Без района»
   const lt=inSt('terr'),tm=new Map();
+  ((S.hub&&S.hub.terrs)||[]).forEach(t=>{if(t&&t.name)tm.set(t.name,0)});
   lt.forEach(o=>{const t=ordTerr(o);if(t)tm.set(t,(tm.get(t)||0)+1)});
   const nt=cnt(lt,o=>!ordTerr(o));
-  if(tm.size||(S.of||{}).terr)rows.push({k:'terr',n:L('Район или город','Tuman yoki shahar'),list:true,o:[['',L('Все районы','Barcha tumanlar'),lt.length]].concat([...tm].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>[x[0],x[0],x[1]])).concat((S.of||{}).terr&&(S.of||{}).terr!=='-'&&!tm.has((S.of||{}).terr)?[[(S.of||{}).terr,(S.of||{}).terr,0]]:[]).concat(nt||(S.of||{}).terr==='-'?[['-',L('Без района','Tumansiz'),nt]]:[])});
+  rows.push({k:'terr',n:L('Район или город','Tuman yoki shahar'),list:true,o:[['',L('Все районы','Barcha tumanlar'),lt.length]].concat([...tm].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>[x[0],x[0],x[1]])).concat((S.of||{}).terr&&(S.of||{}).terr!=='-'&&!tm.has((S.of||{}).terr)?[[(S.of||{}).terr,(S.of||{}).terr,0]]:[]).concat([['-',L('Без района','Tumansiz'),nt]])});
   const ags=ordAgents();
   if(ags.length){const la=ordTabBase().filter(o=>ordStOf(o)===st&&ordPass(o));rows.push({k:'ag',n:L('Агент','Agent'),list:true,o:[['',S.sellerTab==='aord'?L('Все агенты','Barcha agentlar'):L('Все заказы','Barcha buyurtmalar'),la.length]].concat(ags.map(a=>[a.k,a.n,cnt(la,o=>ordAgentOf(o)===a.k)]))})}
   const lc=inSt('cr'),cm=new Map();

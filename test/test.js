@@ -13113,6 +13113,10 @@ await t('заказы продавца: этапы сверху, «Фильтр 
   assert.ok(h.includes('data-v="pay" aria-expanded="true"') && h.includes('data-act="ofset" data-k="pay" data-v="cash" aria-pressed="false">Наличные</button>') && h.includes('data-v="open" aria-pressed="false">Неоплаченные</button>') && !h.includes('data-k="day"'), 'раскрыта только «Оплата»: чипы способов и «Неоплаченные»');
   h = make(S1({ op: 'st', filter: 'closed', opo: 'terr' })).ordPanelHTML();
   assert.ok(h.includes('data-k="terr" data-v="" aria-pressed="true"><span>Все районы</span><b>3</b>') && h.includes('data-k="terr" data-v="Кармана" aria-pressed="false"><span>Кармана</span><b>1</b>') && h.includes('data-k="terr" data-v="-" aria-pressed="false"><span>Без района</span><b>2</b>'), 'районы строками с числами по этапу');
+  // «Район или город» виден всегда, даже когда на этапе нет заказов: все районы площадки с числом 0 и «Без района»
+  h = make(S1({ op: 'st', filter: 'new', opo: 'terr', allOrders: all().filter(o => o.status !== 'new'), hub: { terrs: [{ id: 't1', name: 'Хатырчи' }, { id: 't2', name: 'Кармана' }] } })).ordPanelHTML();
+  assert.ok(h.includes('data-act="ofrow" data-v="terr" aria-expanded="true"><span>Район или город</span><b>Все районы</b>') && h.includes('data-k="terr" data-v="Кармана" aria-pressed="false"><span>Кармана</span><b>0</b>') && h.includes('data-k="terr" data-v="Хатырчи" aria-pressed="false"><span>Хатырчи</span><b>0</b>') && h.includes('data-k="terr" data-v="-" aria-pressed="false"><span>Без района</span><b>0</b>'), 'на пустом этапе пункт района есть со всеми районами площадки');
+  assert.ok(make(S1({ op: 'st', allOrders: [] })).ordPanelHTML().includes('data-v="terr"'), 'и совсем без заказов');
   // фильтры
   const F = of => make(S1({ of, filter: '' }));
   assert.deepEqual(F({ day: 'today' }).ordList().map(o => o.id), ['1'], '«Сегодня»: только заказ на сегодня');
