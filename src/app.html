@@ -1967,11 +1967,11 @@ function hsInit(){
 }
 function hsAdd(){hsHide();try{S.tg.addToHomeScreen()}catch(e){}}
 
-/* разделы компании продавца: полоска вверху экрана; «Комиссия» только когда у компании есть комиссия и это не обзор владельца */
+/* разделы компании продавца: полоска вверху экрана; «Комиссия» у каждого продавца (и при нуле), кроме обзора владельца */
 const sellerSubs=()=>{
   const w=stockWarn(),rn=modRetN();
-  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['people',L('Люди','Odamlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['goals',L('Цели','Maqsadlar'),0],['tmoney',L('Деньги','Pul'),dvAlerts(),'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat([['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
-    .concat(commOn()&&!commOwn()?[['comm',L('Комиссия','Komissiya'),commBadge(),'bad']]:[])
+  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['people',L('Люди','Odamlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['goals',L('Цели','Maqsadlar'),0],['tmoney',L('Наличные','Naqd pul'),dvAlerts(),'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat([['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
+    .concat(!commOwn()?[['comm',L('Комиссия','Komissiya'),commBadge(),'bad']]:[])   // «Комиссия» видна всегда, и при нуле: тогда на экране «Комиссии нет»
     .concat(uiOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[])
     .concat([['settings',L('Настройки','Sozlamalar')]]);
 };
@@ -2145,13 +2145,15 @@ function inboxOpen(){const t=inboxTabs(),f=t.find(x=>Number(x[2])>0)||t[0];inbox
 /* Полоска разделов вверху экрана: что показывать и какой открыт. У компании продавца сверху ещё переключатель компаний, если их несколько */
 const inboxTab=x=>{if(x[0]==='pts')return {id:'pts',n:x[1],b:x[2],c:x[3],a:'ptsgo',d:{}};const ext=x[0]==='review'||x[0]==='comm';return {id:x[0],n:x[1],b:x[2],c:x[3],a:ext?'nav':'otab',d:ext?{v:x[0]}:{t:x[0]}}};
 /* Разделы продавца в два уровня: на экране компании шесть групп списком сверху вниз (.hubl/.hubr, как у доставщика), внутри группы ряд её подразделов (если их больше одного).
-   Группы: «Заказы» (Все, По звонку), «Товары» (Каталог, Остатки), «Команда» (Агенты, Доставщики), «Деньги» (Долги, Комиссия), «Отчёты» (Продажи, Доставка), «Настройки» (у владельца ещё Корзина).
-   Под названием группы серым её подразделы через «·» (sub), чтобы было видно, что внутри, не открывая; если подпись совпала бы с названием (одни «Настройки»), её нет.
+   Группы: «Заказы» (Все, По звонку, От агентов), «Товары» (Каталог, Остатки), «Деньги» (Долги, Наличные, Комиссия), «Команда» (Люди, Цели), «Отчёты» (Продажи, Доставка), «Настройки» (у владельца ещё Корзина).
+   Под названием группы серым её подразделы через «·» (sub), чтобы было видно, что внутри, не открывая; у «Настроек» своя подпись (SELL_GSUB): что лежит в настройках.
    sellerSubs остаётся плоским списком: по нему считаются числа и берётся заголовок экрана. Число на группе — сумма её подразделов; цвет: красный, если есть красное, иначе жёлтый, иначе обычный.
    «По звонку» в число группы не входит (как и в числе на ☰): это просто список записей доставщиков, а не то, что ждёт решения; своё число у самой кнопки «По звонку» остаётся.
    Нажатие на строку группы открывает её первый подраздел сверху; «Назад» из раздела ведёт обратно к списку. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
-const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','aord']],['gg',['Товары','Tovarlar'],['prod','stock']],['gt',['Команда','Jamoa'],['people','goals','tmoney']],['gm',['Деньги','Pul'],['debts','comm']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
+const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','aord']],['gg',['Товары','Tovarlar'],['prod','stock']],['gm',['Деньги','Pul'],['debts','tmoney','comm']],['gt',['Команда','Jamoa'],['people','goals']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
 const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq'],aord:['От агентов','Agentlardan'],reports:['Продажи','Sotuvlar'],dstat:['Доставка','Yetkazish']};
+/* «Деньги» один раздел: долги покупателей, наличные на руках у команды и комиссия площадки. У «Настроек» своя подпись: что лежит внутри */
+const SELL_GSUB={gx:['О компании · Условия заказа · Доставка','Kompaniya · Buyurtma shartlari · Yetkazish']};
 const SELL_IC={go:'clip',gg:'box',gt:'team',gm:'coin',gr:'chart',gx:'sliders'};   // значки групп (набор MIC): у строки слева значок, потом слово, справа число
 const subName=x=>SELL_SHORT[x[0]]?L(SELL_SHORT[x[0]][0],SELL_SHORT[x[0]][1]):x[1];
 const subGo=x=>x[0]==='comm'?{a:'nav',d:{v:'comm'}}:{a:'stab',d:{t:x[0]}};
@@ -2160,7 +2162,7 @@ function sellerBar(cur){
   sellerSubs().forEach(x=>{by[x[0]]=x});
   const gs=SELL_GR.map(g=>({n:L(g[1][0],g[1][1]),id:g[0],s:g[2].filter(k=>by[k]).map(k=>by[k])})).filter(g=>g.s.length);
   const on=gs.find(g=>g.s.some(x=>x[0]===cur))||gs[0];
-  const groups=gs.map(g=>Object.assign({id:g.id,n:g.n,sub:(t=>t===g.n?'':t)(g.s.map(subName).join(' · ')),ic:SELL_IC[g.id],b:subSum(g.s.filter(x=>x[0]!=='calls'&&x[0]!=='aord')),c:['bad','warn',''].find(k=>g.s.some(x=>x[0]!=='calls'&&x[0]!=='aord'&&(Number(x[2])||0)>0&&(x[3]||'')===k))||'',on:g===on},subGo(g.s[0])));
+  const groups=gs.map(g=>Object.assign({id:g.id,n:g.n,sub:SELL_GSUB[g.id]?L(SELL_GSUB[g.id][0],SELL_GSUB[g.id][1]):(t=>t===g.n?'':t)(g.s.map(subName).join(' · ')),ic:SELL_IC[g.id],b:subSum(g.s.filter(x=>x[0]!=='calls'&&x[0]!=='aord')),c:['bad','warn',''].find(k=>g.s.some(x=>x[0]!=='calls'&&x[0]!=='aord'&&(Number(x[2])||0)>0&&(x[3]||'')===k))||'',on:g===on},subGo(g.s[0])));
   const tabs=on.s.length>1?on.s.map(x=>Object.assign({id:x[0],n:subName(x),b:x[2],c:x[3]},subGo(x))):[];
   return {groups,tabs,cur};
 }
@@ -5711,10 +5713,10 @@ async function tmSave(){
   if(f.k==='cr')loadCouriers();else loadSagents();
   await loadTeamGoals();paintSeller();window.scrollTo(0,0);
 }
-/* ---------- «Команда»: Люди · Цели · Деньги ----------
+/* ---------- «Команда»: Люди · Цели; «Деньги» → «Наличные» ----------
    «Люди»: блок «Ждут вас» (новые точки агентов, сдачи денег без ответа, просрочка сдачи, низкие оценки доставки; нули тоже видны),
    фильтр Все · Агенты · Доставщики и все свои люди короткими строками; нажатие открывает страницу человека (S.pp.open).
-   «Цели» — общий экран целей (teamGoalsHTML). «Деньги» — наличные всей команды: у агентов и у доставщиков. */
+   «Цели» — общий экран целей (teamGoalsHTML). «Наличные» (вкладка tmoney в разделе «Деньги») — наличные всей команды: у агентов и у доставщиков. */
 function newPp(){return {f:'all',open:null,sub:'',add:''}}
 const ppAg=()=>S.sg.ok?S.sg.list:[],ppCr=()=>S.dv.ok?S.dv.list:[];
 const ppRole=k=>k==='ag'?L('Агент','Agent'):L('Доставщик','Yetkazuvchi');
@@ -5761,7 +5763,7 @@ function peopleHTML(){
     +'<p class="lead dvlead">'+L('Добавьте человека, отправьте ему ссылку, и он войдёт в приложение.','Odam qoʻshing, unga havolani yuboring, u ilovaga kiradi.')+'</p></details>';
   return h;
 }
-/* «Ждут вас» → список: новые точки агентов или оценки доставки; сдачи и просрочка — во вкладке «Деньги» */
+/* «Ждут вас» → список: новые точки агентов или оценки доставки; сдачи и просрочка — во вкладке «Наличные» */
 function ppSubHTML(){
   const v=S.pp.sub;
   const back='<button type="button" class="btn ghost sm" data-act="ppback">‹ '+L('К людям','Odamlarga')+'</button>';
@@ -5782,7 +5784,7 @@ function ppGoalsBlk(k,c){
   return (x&&x.goals.length?x.goals.map(g=>k==='cr'?crGoalHTML(g,past):agGoalHTML(g,past)).join(''):'<div class="dmeta">'+(x?L('Целей на этот месяц пока нет.','Bu oyga hozircha maqsad yoʻq.'):L('Загружаем…','Yuklanmoqda…'))+'</div>')
     +'<div class="pyrow"><button type="button" class="btn sm" data-act="ppgoal" data-k="'+k+'" data-id="'+esc(c.id)+'">'+(x&&x.goals.length?L('Изменить цели','Maqsadlarni oʻzgartirish'):'+ '+L('Поставить цели','Maqsad qoʻyish'))+'</button></div>';
 }
-/* «Деньги»: наличные у всей команды; у доставщика «Принял деньги» и «Не сверено» открывают его страницу на нужной форме */
+/* «Наличные»: наличные у всей команды; у доставщика «Принял деньги» и «Не сверено» открывают его страницу на нужной форме */
 function teamMoneyHTML(){
   const cr=ppCr(),nv=ppNv();
   let h='<div class="card tmhead"><div class="dmeta">'+L('На руках у команды','Jamoa qoʻlida')+'</div><div class="tmbig">'+esc(money(ppCash()))+'</div>'
@@ -5803,13 +5805,13 @@ function teamMoneyHTML(){
 }
 function ppOpen(k,id){S.pp.open={k,id};S.pp.sub='';if(k==='cr'){S.dv.open=null;S.dv.mode='';S.dv.det=null}paintSeller();window.scrollTo(0,0)}
 function ppBack(){S.pp.open=null;S.pp.sub='';S.dv.open=null;S.dv.mode='';paintSeller();window.scrollTo(0,0)}
-/* из «Ждут вас»: сдачи и просрочка — во вкладку «Деньги», остальное — список здесь */
+/* из «Ждут вас»: сдачи и просрочка — во вкладку «Наличные», остальное — список здесь */
 function ppSub(v){
   if(v==='hf'||v==='late'){sellerOpen('tmoney');return}
   S.pp.sub=v;if(v==='pts')loadSagents();
   paintSeller();window.scrollTo(0,0);
 }
-/* «Деньги» → страница доставщика с открытой формой («Принял деньги», «Не сверено», «История») */
+/* «Наличные» → страница доставщика с открытой формой («Принял деньги», «Не сверено», «История») */
 function ppMoney(id,m){
   S.sellerTab='people';S.pp.open={k:'cr',id};S.pp.sub='';S.dv.open=null;S.dv.mode='';
   paintTabs();window.scrollTo(0,0);
@@ -10043,7 +10045,8 @@ const cmErrHTML=()=>'<div class="empty"><b>'+L('Не удалось загруз
 function commSellerHTML(){
   const c=S.cm,d=c.d;
   if(!d)return c.err?cmErrHTML():loadingHTML();
-  let h='<p class="lead">'+L('Площадка берёт '+fmtPct(d.pct)+'% от суммы выданных заказов (товары после скидки, без доставки). Заплатите владельцу любым удобным способом, впишите сумму ниже и нажмите «Оплатил». Когда владелец подтвердит, сумма «К оплате» уменьшится.','Platforma berilgan buyurtmalar summasidan '+fmtPct(d.pct)+'% oladi (chegirmadan keyingi mahsulotlar, yetkazib berishsiz). Egasiga istalgan qulay usulda toʻlang, quyiga summani yozing va «Toʻladim» tugmasini bosing. Egasi tasdiqlagach, «Toʻlanishi kerak» summasi kamayadi.')+'</p>';
+  const none=!(d.pct>0||d.acc>0||d.pays.length);   // комиссии нет: экран тот же, с нулями, и наверху об этом сказано
+  let h=none?'<p class="lead">'+L('Комиссии нет: площадка не берёт процент с ваших заказов. Если это изменится, здесь появятся сумма к оплате и история платежей.','Komissiya yoʻq: platforma buyurtmalaringizdan foiz olmaydi. Bu oʻzgarsa, shu yerda toʻlanadigan summa va toʻlovlar tarixi chiqadi.')+'</p>':'<p class="lead">'+L('Площадка берёт '+fmtPct(d.pct)+'% от суммы выданных заказов (товары после скидки, без доставки). Заплатите владельцу любым удобным способом, впишите сумму ниже и нажмите «Оплатил». Когда владелец подтвердит, сумма «К оплате» уменьшится.','Platforma berilgan buyurtmalar summasidan '+fmtPct(d.pct)+'% oladi (chegirmadan keyingi mahsulotlar, yetkazib berishsiz). Egasiga istalgan qulay usulda toʻlang, quyiga summani yozing va «Toʻladim» tugmasini bosing. Egasi tasdiqlagach, «Toʻlanishi kerak» summasi kamayadi.')+'</p>';
   if(c.nb>0)h+='<div class="bannerbad" role="alert" style="margin-bottom:8px">'+esc(L('Владелец не подтвердил или отменил платежей: '+c.nb+'. Они в истории ниже. Проверьте сумму и отметьте оплату заново.','Egasi tasdiqlamagan yoki bekor qilgan toʻlovlar: '+c.nb+'. Ular quyidagi tarixda. Summani tekshirib, toʻlovni qaytadan belgilang.'))+'</div>';
   h+=cmStats(d);
   if(d.due<0)h+='<div class="note" style="margin-bottom:8px">'+L('Вы заплатили больше, чем начислено. Эта сумма зачтётся в счёт будущей комиссии.','Siz hisoblanganidan koʻp toʻladingiz. Bu summa kelgusi komissiyaga hisoblanadi.')+'</div>';
