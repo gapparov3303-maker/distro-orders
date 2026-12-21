@@ -162,6 +162,13 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .agbar{height:8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--edge);overflow:hidden;margin:6px 0 2px}
 .agbar i{display:block;height:100%;background:var(--accent)}
 .aggoal{margin-top:8px}
+.tmhead .tmbig{font-size:19px;font-weight:800;color:var(--accent);margin:2px 0}
+.tmtop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tmtop>b:first-child{font-size:15px}
+.tmrole{font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--surface-2);color:var(--ink-2)}
+.tmbon{margin-left:auto;color:var(--accent);white-space:nowrap}
+.tmrow .pyrow{margin-top:8px}
+.tmnew{display:grid;gap:8px;margin:12px 0}
+.tmst{margin-top:6px}
 .agfm .aggr{font-weight:700;font-size:14px;margin:14px 0 6px}
 .agcard{background:var(--bg);border:1.5px solid var(--edge);border-radius:12px;padding:10px 12px;margin-bottom:8px}
 .agcard.on{border-color:var(--accent)}
@@ -1381,7 +1388,7 @@ div.lgd{cursor:default}
 const $=(s,r)=>(r||document).querySelector(s);
 const MAX_QTY=10000,MAX_LINES=30,MAX_CATS=40,MAX_ITEMS=300;
 const S={
-  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'hub',filter:'',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
+  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'hub',filter:'',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),tmg:newTmg(),sca:newSca(),cs:newCs(),tr:newTr(),
   cfg:clone(DEFAULT),
   form:{name:'',phone:'',mode:'pickup',address:'',date:'',time:'',comment:'',region:'',terr:'',loc:null,fp:'in'},
   region:'',showFar:false,regSent:false,regOnly:null,
@@ -1605,6 +1612,7 @@ function navOver(){
   if(S.view==='seller'&&(S.pay||S.cp))return ()=>{S.pay=null;S.cp=null;paintSeller()};   // «Как оплатил покупатель?», «Кто повезёт?»
   if(S.view==='courier'&&S.cr.pay)return ()=>{S.cr.pay=null;paintCourier()};
   if(S.view==='seller'&&S.sellerTab==='prod'&&S.pcat)return ()=>pcatSet('');
+  if(S.view==='seller'&&S.sellerTab==='goals'&&S.tmg.form)return ()=>{S.tmg.form=null;paintSeller();window.scrollTo(0,0)};   // форма целей → список команды
   if(S.view==='courier'&&S.ons.open)return onsBack;   // продажа на месте: «Назад» возвращает на шаг раньше
   if(S.view==='seller'&&S.pm)return ()=>{S.pm=false;paintObar()};   // открытое меню «⋯» в «Заказах»
   if(S.view==='seller'&&S.op)return ()=>{S.op='';paintObar()};   // открытая панель «Фильтры» / «Ещё» в «Заказах»
@@ -1690,7 +1698,7 @@ function resetShopState(){
     cfg:clone(DEFAULT),prod:{cats:[],items:[]},cart:{},otherCart:null,shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
     admin:false,off:false,profile:null,blocked:false,fav:[],wait:[],rcr:0,rf:null,allOrders:[],stats:{doneSum:0,doneCount:0},
     sellerTab:'hub',pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
-    stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
+    stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),tmg:newTmg(),sca:newSca(),cs:newCs(),tr:newTr(),
     pm:false,op:'',oo:{},of:{},oq:'',osq:false,opo:'',otm:false,xbusy:'',pick:null,pickBusy:false,imp:null,impBusy:false,regOnly:null,
     rep:{days:30,data:null,busy:false,err:false,sel:-1,hov:-1,allP:false,tab:false,seq:0,drag:false,skip:0}
   });
@@ -1952,7 +1960,7 @@ function hsAdd(){hsHide();try{S.tg.addToHomeScreen()}catch(e){}}
 /* разделы компании продавца: полоска вверху экрана; «Комиссия» только когда у компании есть комиссия и это не обзор владельца */
 const sellerSubs=()=>{
   const w=stockWarn(),rn=modRetN();
-  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['agents',L('Агенты','Agentlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat([['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
+  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['agents',L('Агенты','Agentlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['goals',L('Цели','Maqsadlar'),0],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat([['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
     .concat(commOn()&&!commOwn()?[['comm',L('Комиссия','Komissiya'),commBadge(),'bad']]:[])
     .concat(uiOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[])
     .concat([['settings',L('Настройки','Sozlamalar')]]);
@@ -2036,6 +2044,7 @@ function viewAsListHTML(){
 const subSum=subs=>subs.reduce((a,x)=>a+(Number(x[2])||0),0);
 /* значки меню: линейные, один набор; рисуются по ключу */
 const MIC={
+  target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
   grid:'<rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8"/>',
   box:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
   coin:'<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.7 0-2.8.9-2.8 2.1 0 3 5.8 1.5 5.8 4.4 0 1.2-1.2 2.1-3 2.1-1.3 0-2.4-.5-3-1.4M12 6v2M12 16v2"/>',
@@ -2131,7 +2140,7 @@ const inboxTab=x=>{if(x[0]==='pts')return {id:'pts',n:x[1],b:x[2],c:x[3],a:'ptsg
    sellerSubs остаётся плоским списком: по нему считаются числа и берётся заголовок экрана. Число на группе — сумма её подразделов; цвет: красный, если есть красное, иначе жёлтый, иначе обычный.
    «По звонку» в число группы не входит (как и в числе на ☰): это просто список записей доставщиков, а не то, что ждёт решения; своё число у самой кнопки «По звонку» остаётся.
    Нажатие на строку группы открывает её первый подраздел сверху; «Назад» из раздела ведёт обратно к списку. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
-const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','aord']],['gg',['Товары','Tovarlar'],['prod','stock']],['gt',['Команда','Jamoa'],['agents','dlv']],['gm',['Деньги','Pul'],['debts','comm']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
+const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','aord']],['gg',['Товары','Tovarlar'],['prod','stock']],['gt',['Команда','Jamoa'],['agents','dlv','goals']],['gm',['Деньги','Pul'],['debts','comm']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
 const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq'],aord:['От агентов','Agentlardan'],reports:['Продажи','Sotuvlar'],dstat:['Доставка','Yetkazish']};
 const SELL_IC={go:'clip',gg:'box',gt:'team',gm:'coin',gr:'chart',gx:'sliders'};   // значки групп (набор MIC): у строки слева значок, потом слово, справа число
 const subName=x=>SELL_SHORT[x[0]]?L(SELL_SHORT[x[0]][0],SELL_SHORT[x[0]][1]):x[1];
@@ -3187,6 +3196,7 @@ function sellerOpen(tab,still){
   if(tab==='debts')loadDebts();
   if(tab==='dlv'){S.dv.open=null;S.dv.det=null;S.dv.blk={};S.dv.add=false;loadCouriers()}
   if(tab==='agents'){S.sg.blk={};S.sg.add=false;loadSagents()}
+  if(tab==='goals'){S.tmg.form=null;S.tmg.err2='';loadTeamGoals();loadSagents();loadCouriers()}   // список людей нужен форме целей
   if(tab==='trash'){S.tr.open='';loadTrash()}
   if(tab==='calls')loadSellerCalls();
   if(tab==='dstat')loadCrStats();
@@ -3200,6 +3210,7 @@ function paintSeller(){
   else if(S.sellerTab==='debts')b.innerHTML=debtsHTML();
   else if(S.sellerTab==='dlv')b.innerHTML=couriersHTML();
   else if(S.sellerTab==='agents')b.innerHTML=sagentsHTML();
+  else if(S.sellerTab==='goals')b.innerHTML=teamGoalsHTML();
   else if(S.sellerTab==='calls')b.innerHTML=sellerCallsHTML();
   else if(S.sellerTab==='dstat')b.innerHTML=crStatsHTML();
   else if(S.sellerTab==='reports')b.innerHTML=repHTML();
@@ -3869,23 +3880,24 @@ const crLimErr=r=>{
 const dlName=dl=>dl<0?L('без срока','muddatsiz'):dl===0?L('в тот же день','shu kuni'):dl+L(' дн.',' kun');
 const crLateTxt=c=>L('Деньги не сданы в срок: просрочка '+c.late+' дн.'+(c.cs?' Самые старые деньги на руках с '+jrDate(c.cs)+'.':'')+' Сдайте их продавцу: пока не сдадите, новые заказы и наличные оплаты долга брать нельзя. Карту и перечисление принять можно.',
   'Pul muddatida topshirilmadi: '+c.late+' kun kechikish.'+(c.cs?' Eng eski pul '+jrDate(c.cs)+' dan beri qoʻlingizda.':'')+' Uni sotuvchiga topshiring: topshirmaguncha yangi buyurtma va qarzning naqd toʻlovini olib boʻlmaydi. Karta va oʻtkazmani qabul qilsa boʻladi.');
-function newCour(){return {tab:'hub',mt:'turn',dx:{},oth:false,calls:[],callsOk:false,today:'',ok:false,orders:[],soon:0,cash:0,lim:0,dl:0,late:0,ask:0,cs:'',nvn:0,nv:[],rows:[],cashOk:false,dbt:newDebts(),pay:null,busy:''}}
+function newCour(){return {gl:{d:null,mon:'',seq:0,err:false},tab:'hub',mt:'turn',dx:{},oth:false,calls:[],callsOk:false,today:'',ok:false,orders:[],soon:0,cash:0,lim:0,dl:0,late:0,ask:0,cs:'',nvn:0,nv:[],rows:[],cashOk:false,dbt:newDebts(),pay:null,busy:''}}
 const crFree=()=>S.cr.orders.filter(o=>o.status==='ready'&&!o.crn).length;
-const CR_IC={today:'store',calls:'clip',money:'coin'};   // значки трёх вкладок доставщика: магазин, список, монета
+const CR_IC={today:'store',calls:'clip',money:'coin',goals:'target'};   // значки вкладок доставщика: магазин, список, монета, мишень («Мои цели»)
 /* вкладки раздела «Доставка»: «Продажа» (что везти и продажа на месте), «По звонку» (записи по звонку) и «Деньги» (оборот, касса, должники); «По звонку» — тем, кто может записывать заказы по звонку или у кого записи уже есть; число на «Деньги» — что требует внимания (сдача, подтверждение, должники с просрочкой) */
 const crTabs=()=>[['today',L('Продажа','Sotuv'),crFree()]]
   .concat(onsCan()||S.cr.calls.length?[['calls',L('По звонку','Qoʻngʻiroq'),S.cr.calls.length]]:[])
-  .concat([['money',L('Деньги','Pul'),(S.cr.ask||0)+(S.cr.late>0?1:0)+(S.cr.dbt.late||0),'warn']]);
+  .concat([['money',L('Деньги','Pul'),(S.cr.ask||0)+(S.cr.late>0?1:0)+(S.cr.dbt.late||0),'warn'],['goals',L('Мои цели','Maqsadlarim'),0]]);   // «Мои цели» есть всегда, даже пока целей нет
 function courierOpen(tab){
   if(S.ons.open){clearTimeout(S.ons.qt);S.ons=newOns()}
   if(tab==='cash'||tab==='debts'||tab==='turn'){S.cr.mt=tab;tab='money'}   // кнопки внутри «Денег» и прежние названия вкладок (старые ссылки, шаги «Назад»)
   else if(tab==='stats'){S.cr.mt='turn';tab='money'}   // бывшая вкладка «Итоги» теперь кнопка «Оборот» внутри «Денег»
-  if(!['hub','today','calls','money'].includes(tab))tab='hub';
+  if(!['hub','today','calls','money','goals'].includes(tab))tab='hub';
   S.cr.tab=tab;S.cr.pay=null;S.cr.dbt.open=null;S.cr.dbt.det=null;
   if(S.view!=='courier')go('courier');
   else{paintCrTabs();paintCourier();window.scrollTo(0,0)}
   if(tab==='money'){loadCrDebts();loadCrCash();loadCrStats();loadCrCalls()}   // «Сейчас»: наличные на руках и долги; «За период»: оборот и записанные заказы для кольца
   if(tab==='calls'){loadCfg();loadCrCalls()}
+  if(tab==='goals')loadCrGoals();
 }
 /* переключатель «Оборот / Касса / Должники» на вкладке «Деньги» */
 function crMt(v){
@@ -3910,7 +3922,7 @@ function paintCrTabs(){
 }
 function paintCourier(){
   const b=$('#cbody');if(!b)return;
-  b.innerHTML=S.ons.open?onsHTML():S.cr.tab==='hub'?'':S.cr.tab==='today'?crTodayHTML():S.cr.tab==='calls'?crCallsHTML():S.cr.tab==='money'?crMoneyHTML():crTodayHTML();
+  b.innerHTML=S.ons.open?onsHTML():S.cr.tab==='hub'?'':S.cr.tab==='today'?crTodayHTML():S.cr.tab==='calls'?crCallsHTML():S.cr.tab==='money'?crMoneyHTML():S.cr.tab==='goals'?crGoalsHTML():crTodayHTML();
 }
 const loadingHTML=()=>'<div class="empty"><b>'+L('Загружаем','Yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
 const payShort=m=>PAYN[m]?L(PAYN[m][0],PAYN[m][1]):'';
@@ -5487,6 +5499,223 @@ async function sgPut(id,body){
   g.busy=false;
   if(!r.ok)toast(sgErr(r.data&&r.data.error));
   await loadSagents();paintSeller();
+}
+/* ---------- цели команды: «Команда → Цели» у продавца и «Мои цели» у доставщика ----------
+   Цели доставщика на месяц (сервер: crGoals): n — доставленные заказы, s — выданная сумма (доставка и продажа на месте), f — продажи на месте,
+   d — собранные долги, r — средняя оценка покупателей (×10: 47 = 4,7), o — доставлено вовремя: оценки без пометки «Опоздал», %.
+   Оценки засчитываются от CR_RATE_MIN оценок за месяц. Бонус считает приложение, выплачивает продавец. */
+const CR_GOALS=['n','s','f','d','r','o'],CR_STEPG=['n','s','f','d'],CR_RATE_MIN=5;
+const crRtTxt=v=>(v/10).toFixed(1).replace('.',LANG==='uz'?'.':',');
+const crDlvTxt=n=>LANG==='uz'?n+' ta yetkazish':n+' '+ruPl(n,['доставка','доставки','доставок']);
+const CR_GOAL={n:[()=>L('Доставленные заказы','Yetkazilgan buyurtmalar'),crDlvTxt],s:[()=>L('Выданная сумма','Topshirilgan summa'),money],f:[()=>L('Продажи на месте','Joyida sotuv'),money],
+  d:[()=>L('Собранные долги','Undirilgan qarzlar'),money],r:[()=>L('Средняя оценка','Oʻrtacha baho'),crRtTxt],o:[()=>L('Доставлено вовремя','Oʻz vaqtida yetkazilgan'),v=>v+'%']};
+const CR_FORM={n:[()=>L('Доставленных заказов за месяц','Oyiga yetkazilgan buyurtmalar'),''],s:[()=>L('Выдать на сумму за месяц, сум','Oyiga topshirish summasi, soʻm'),()=>L('доставка и продажи на месте вместе','yetkazish va joyida sotuv birga')],
+  f:[()=>L('Продажи на месте за месяц, сум','Oyiga joyida sotuv, soʻm'),''],d:[()=>L('Собрать долгов за месяц, сум','Oyiga qarz undirish, soʻm'),()=>L('оплаты долга, которые принял доставщик','yetkazuvchi qabul qilgan qarz toʻlovlari')],
+  r:[()=>L('Средняя оценка, например 4,7','Oʻrtacha baho, masalan 4,7'),()=>L('от 5 оценок покупателей за месяц','oyiga xaridorlarning 5 ta bahosidan')],o:[()=>L('Доставлено вовремя, %','Oʻz vaqtida yetkazilgan, %'),()=>L('оценки без пометки «Опоздал», от 5 оценок','«Kechikdi» belgisisiz baholar, 5 ta bahodan')]};
+const crGoalNum=(g,v)=>CR_GOAL[g][1](v);
+function crGoalHTML(x,past){
+  const G=CR_GOAL[x.g];if(!G||!(x.t>0))return '';
+  const p=Math.round(x.v*100/x.t),w=Math.min(100,p),pc=x.g==='r'||x.g==='o';
+  const val=v=>x.g==='n'?String(v):crGoalNum(x.g,v);
+  let note='',ex='';
+  if(x.bt==='step'){
+    ex=(x.st||[]).map(s=>'<div class="agst'+(x.step>=s[0]?' on':'')+'"><span>'+(x.step>=s[0]?'✓ ':'')+esc(s[0]+'% '+L('цели','maqsad'))+'</span><b>'+esc(money(s[1]))+'</b></div>').join('');
+    note=(x.step?L('Ступень '+x.step+'% пройдена: бонус '+money(x.got)+'. ',x.step+'% bosqich oʻtildi: bonus '+money(x.got)+'. '):'')
+      +(x.next&&!past?L('До ступени '+x.next+'% осталось '+G[1](Math.max(0,Math.ceil(x.t*x.next/100-x.v)))+'.',x.next+'% bosqichgacha yana '+G[1](Math.max(0,Math.ceil(x.t*x.next/100-x.v)))+'.'):'');
+  }
+  else if(x.ok)note='✓ '+(x.b>0?L('Цель выполнена, бонус ','Maqsad bajarildi, bonus ')+money(x.b):L('Цель выполнена','Maqsad bajarildi'));
+  else if(x.wait&&!past)note=L('Цель засчитывается от 5 оценок за месяц, сейчас '+(x.rn||0)+'.','Maqsad oyiga 5 ta bahodan boshlab hisoblanadi, hozir '+(x.rn||0)+' ta.')+(x.b>0?' '+L('Бонус ','Bonus ')+money(x.b)+'.':'');
+  else if(past)note=x.b>0?L('Бонус за цель: ','Maqsad uchun bonus: ')+money(x.b):'';
+  else if(pc)note=x.b>0?L('Бонус '+money(x.b)+', когда будет '+val(x.t),money(x.b)+' bonus — '+val(x.t)+' boʻlganda'):L('Цель: '+val(x.t),'Maqsad: '+val(x.t));
+  else{const left=G[1](x.t-x.v);note=x.b>0?L('До бонуса '+money(x.b)+' осталось '+left,money(x.b)+' bonusgacha yana '+left):L('Осталось '+left,'Yana '+left)}
+  return '<div class="aggoal"><div class="dmeta"><b>'+esc(G[0]())+'</b> · '+esc((x.wait?'—':val(x.v))+L(' из ',' / ')+val(x.t)+(x.wait?'':' · '+p+'%'))+'</div>'
+    +'<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+(x.wait?0:w)+'" aria-label="'+esc(G[0]())+'"><i style="width:'+(x.wait?0:w)+'%"></i></div>'
+    +ex+(note?'<div class="dmeta">'+esc(note)+'</div>':'')+'</div>';
+}
+/* сколько ещё можно получить по невыполненным целям (у ступеней — до верхней ступени) */
+const tmLeft=goals=>goals.reduce((a,x)=>a+Math.max(0,(x.bt==='step'?Math.max(0,...(x.st||[]).map(s=>s[1])):x.ok?0:Number(x.b)||0)-(x.bt==='step'?Number(x.got)||0:0)),0);
+/* средняя доля выполнения целей человека, 0–100 */
+const tmPct=goals=>goals.length?Math.round(goals.reduce((a,x)=>a+(x.wait||!(x.t>0)?0:Math.min(100,x.v*100/x.t)),0)/goals.length):0;
+
+/* «Мои цели» у доставщика: раздел «Доставка» → «Мои цели» */
+function crGoalsHTML(){
+  const c=S.cr.gl,d=c.d;
+  if(!d)return c.err?'<div class="empty"><b>'+L('Не удалось загрузить цели','Maqsadlarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и откройте раздел ещё раз.','Ulanishni tekshiring va boʻlimni qayta oching.')+'</div>':loadingHTML();
+  const past=d.mon<d.cur,left=tmLeft(d.goals);
+  let h=agMonBar(d,'crglmon');
+  h+='<div class="card tmhead"><div class="dmeta">'+esc(mFull(d.mon)+' · '+(S.cfg.shop.name||DEFAULT.shop.name))+'</div><div class="tmbig">'+esc((past?L('Бонус за месяц: ','Oylik bonus: '):L('Ваш бонус: ','Sizning bonusingiz: '))+money(d.bonus||0))+'</div>'
+    +(!past&&left>0?'<div class="dmeta">'+esc(L('Ещё можно получить ','Yana olish mumkin ')+money(left))+'</div>':'')+'</div>';
+  if(!d.goals.length)return h+'<div class="empty"><b>'+L('Целей пока нет','Hozircha maqsadlar yoʻq')+'</b>'+L('Когда продавец поставит вам цели с бонусом, здесь будет видно, сколько осталось до бонуса.','Sotuvchi sizga bonusli maqsad qoʻysa, bonusgacha qancha qolgani shu yerda koʻrinadi.')+'</div>';
+  h+=d.goals.map(x=>'<div class="card">'+crGoalHTML(x,past)+'</div>').join('');
+  return h+hintD('Бонус считает приложение, выплачивает продавец.','Bonusni ilova hisoblaydi, sotuvchi toʻlaydi.');
+}
+async function loadCrGoals(mon){
+  const c=S.cr.gl,seq=++c.seq;
+  if(mon!==undefined)c.mon=mon;
+  const r=await api('GET','/api/courier/goals'+(c.mon?'?mon='+encodeURIComponent(c.mon):''));
+  if(seq!==c.seq)return;
+  if(r.ok&&r.data&&Array.isArray(r.data.goals)){c.d=r.data;c.err=false}else if(!c.d)c.err=true;else toast(L('Не удалось загрузить. Проверьте соединение.','Yuklab boʻlmadi. Ulanishni tekshiring.'));
+  if(S.view==='courier'&&S.cr.tab==='goals')paintCourier();
+}
+
+/* «Команда → Цели» у продавца: все свои агенты и доставщики, их цели и бонусы за месяц; цель ставится всей роли сразу или одному человеку */
+function newTmg(){return {ok:false,err:false,d:null,mon:'',seq:0,f:'all',open:{},form:null,busy:false}}
+async function loadTeamGoals(mon){
+  const T=S.tmg,seq=++T.seq;
+  if(mon!==undefined)T.mon=mon;
+  const r=await api('GET','/api/admin/team-goals'+(T.mon?'?mon='+encodeURIComponent(T.mon):''));
+  if(seq!==T.seq)return;
+  if(r.ok&&r.data&&Array.isArray(r.data.ag)&&Array.isArray(r.data.cr)){T.d=r.data;T.err=false}else if(!T.d)T.err=true;else toast(L('Не удалось загрузить. Проверьте соединение.','Yuklab boʻlmadi. Ulanishni tekshiring.'));
+  if(S.view!=='seller'||S.sellerTab!=='goals'||T.form)return;
+  const ae=document.activeElement;
+  if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))paintSeller();
+}
+const tmRole=k=>k==='ag'?L('Агент','Agent'):L('Доставщик','Yetkazuvchi');
+function tmRowHTML(x,past){
+  const T=S.tmg,key=x.k+':'+x.id,open=!!T.open[key],n=x.goals.length,ok=x.goals.filter(g=>g.ok).length;
+  const sub=n?L('Целей: '+n+' · выполнено: '+ok,'Maqsadlar: '+n+' · bajarildi: '+ok):L('Целей пока нет','Hozircha maqsadlar yoʻq');
+  const st=!x.joined?' · '+L('ждёт входа по ссылке','havola orqali kirishini kutmoqda'):x.on===false?' · '+L('отключён','oʻchirilgan'):'';
+  let h='<div class="card tmrow"><div class="tmtop"><b>'+esc(x.name)+'</b><span class="tmrole '+x.k+'">'+esc(tmRole(x.k))+'</span><b class="tmbon">'+esc(money(x.bonus||0))+'</b></div>'
+    +'<div class="dmeta">'+esc(sub+st)+'</div>';
+  if(n)h+='<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+tmPct(x.goals)+'" aria-label="'+esc(L('Выполнение целей','Maqsadlar bajarilishi'))+'"><i style="width:'+tmPct(x.goals)+'%"></i></div>';
+  if(x.err)h+='<div class="dmeta">'+L('Итоги агента сейчас не загрузились.','Agent natijalari hozir yuklanmadi.')+'</div>';
+  if(open&&n)h+=x.goals.map(g=>x.k==='cr'?crGoalHTML(g,past):agGoalHTML(g,past)).join('');
+  h+='<div class="pyrow">'+(n?'<button type="button" class="btn ghost sm" data-act="tmopen" data-k="'+x.k+'" data-id="'+esc(x.id)+'" aria-expanded="'+open+'">'+(open?L('Свернуть','Yigʻish'):L('Подробнее','Batafsil'))+'</button>':'')
+    +'<button type="button" class="btn '+(n?'ghost ':'')+'sm" data-act="tmedit" data-k="'+x.k+'" data-id="'+esc(x.id)+'">'+(n?L('Изменить цели','Maqsadlarni oʻzgartirish'):'+ '+L('Поставить цели','Maqsad qoʻyish'))+'</button></div>';
+  return h+'</div>';
+}
+function teamGoalsHTML(){
+  const T=S.tmg;
+  if(T.form)return tmFormHTML();
+  if(!T.d)return T.err?'<div class="empty"><b>'+L('Не удалось загрузить цели','Maqsadlarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и откройте раздел ещё раз.','Ulanishni tekshiring va boʻlimni qayta oching.')+'</div>':loadingHTML();
+  const d=T.d,past=d.mon<d.cur;
+  const rows=d.ag.map(x=>Object.assign({k:'ag'},x)).concat(d.cr.map(x=>Object.assign({k:'cr'},x)));
+  const tot=rows.reduce((a,x)=>a+(Number(x.bonus)||0),0),gn=rows.reduce((a,x)=>a+x.goals.length,0),gok=rows.reduce((a,x)=>a+x.goals.filter(g=>g.ok).length,0);
+  let h=hintD('Цели и бонусы всей команды на месяц. Приложение считает, бонус выплачиваете вы.','Butun jamoaning oylik maqsad va bonuslari. Ilova hisoblaydi, bonusni siz toʻlaysiz.');
+  h+=agMonBar(d,'tmmon')+'<div class="card tmhead"><div class="tmbig">'+esc((past?L('Бонусы команды за месяц: ','Jamoaning oylik bonuslari: '):L('Бонусы команды: ','Jamoa bonuslari: '))+money(tot))+'</div><div class="dmeta">'+esc(L('Выполнено целей: '+gok+' из '+gn,'Bajarilgan maqsadlar: '+gn+' tadan '+gok))+'</div></div>';
+  h+='<div class="pchips" role="group" aria-label="'+esc(L('Кого показать','Kimni koʻrsatish'))+'">'+[['all',L('Все','Barchasi'),rows.length],['ag',L('Агенты','Agentlar'),d.ag.length],['cr',L('Доставщики','Yetkazuvchilar'),d.cr.length]]
+    .map(c=>'<button type="button" class="chip" data-act="tmf" data-v="'+c[0]+'" aria-pressed="'+(T.f===c[0])+'">'+esc(c[1])+' '+c[2]+'</button>').join('')+'</div>';
+  const list=rows.filter(x=>T.f==='all'||x.k===T.f);
+  if(!list.length)h+='<div class="empty"><b>'+(T.f==='cr'?L('Доставщиков пока нет','Hozircha yetkazuvchilar yoʻq'):T.f==='ag'?L('Агентов пока нет','Hozircha agentlar yoʻq'):L('В команде пока никого','Jamoada hozircha hech kim yoʻq'))+'</b>'
+    +L('Добавьте людей в «Агенты» и «Доставщики», и здесь можно будет поставить им цели.','«Agentlar» va «Yetkazuvchilar»ga odam qoʻshing, shunda bu yerda ularga maqsad qoʻyish mumkin.')+'</div>';
+  else h+=list.map(x=>tmRowHTML(x,past)).join('');
+  h+='<div class="tmnew"><button type="button" class="btn" data-act="tmnew" data-k="cr">+ '+L('Цели всем доставщикам','Barcha yetkazuvchilarga maqsad')+'</button>'
+    +'<button type="button" class="btn ghost" data-act="tmnew" data-k="ag">+ '+L('Цели всем агентам','Barcha agentlarga maqsad')+'</button></div>';
+  return h;
+}
+/* люди роли: из итогов месяца; запись агента для формы — из списка агентов (там все поля целей) */
+const tmPeople=k=>S.tmg.d?(k==='ag'?S.tmg.d.ag:S.tmg.d.cr):[];
+const tmCrRec=id=>(S.dv.list||[]).find(x=>x.id===id);
+const tmAgRec=id=>(S.sg.list||[]).find(x=>x.id===id);
+/* у «всех» в форме — общие цели, если они у всех одинаковые; иначе форма пустая */
+function tmAllVals(k){
+  const ps=tmPeople(k).map(p=>k==='cr'?tmCrRec(p.id):tmAgRec(p.id)).filter(Boolean);
+  if(!ps.length)return {same:true,v:{}};
+  const pick=a=>k==='cr'?(a.kg||{}):Object.fromEntries(agFormRows('sg').map(f=>[f[0],a[f[0]]]).concat([['kx',a.kx||{}],['fx',a.fx||[]],['fg',a.fg||null]]));
+  const first=JSON.stringify(pick(ps[0])),same=ps.every(a=>JSON.stringify(pick(a))===first);
+  return {same,v:same?(k==='cr'?{kg:ps[0].kg||{}}:pick(ps[0])):{}};
+}
+function crKgCard(g,x,dis){
+  const F=CR_FORM[g],id='tmk'+g,on=x&&x.t>0,step=!!(x&&x.bt==='step');
+  const tv=!x||!x.t?'':g==='r'?crRtTxt(x.t):String(x.t);
+  const sub=typeof F[1]==='function'?F[1]():'';
+  let h='<div class="agcard'+(on?' on':'')+'" data-g="'+g+'"><div class="agt">'+esc(CR_GOAL[g][0]())+'</div>'+(sub?'<div class="ags">'+esc(sub)+'</div>':'')
+    +'<div class="agpair"><div><label for="'+id+'t">'+esc(F[0]())+'</label><input type="text" id="'+id+'t" inputmode="decimal" maxlength="14" value="'+esc(tv)+'" placeholder="—"'+dis+'></div>'
+    +'<div'+(step?' hidden':'')+' id="'+id+'bw"><label for="'+id+'b">'+L('Бонус, сум','Bonus, soʻm')+'</label><input type="number" id="'+id+'b" inputmode="numeric" min="0" step="1" value="'+(x&&!step&&x.b?x.b:'')+'" placeholder="—"'+dis+'></div></div>';
+  if(CR_STEPG.includes(g)){
+    const st=step?x.st:[[80,''],[100,''],[120,'']];
+    h+='<button type="button" class="btn ghost sm" data-act="tmstep" data-g="'+g+'" aria-pressed="'+step+'"'+dis+'>'+(step?L('Без ступеней','Bosqichsiz'):L('Ступени: часть бонуса за часть цели','Bosqichlar: maqsadning bir qismi uchun bonus qismi'))+'</button>'
+      +'<div class="tmst" id="'+id+'st"'+(step?'':' hidden')+'>'+st.map((s,i)=>'<div class="agpair"><div><label for="'+id+'p'+i+'">'+L('% цели','maqsad %')+'</label><input type="number" id="'+id+'p'+i+'" inputmode="numeric" min="1" value="'+esc(String(s[0]))+'" placeholder="—"'+dis+'></div>'
+      +'<div><label for="'+id+'q'+i+'">'+L('Бонус, сум','Bonus, soʻm')+'</label><input type="number" id="'+id+'q'+i+'" inputmode="numeric" min="0" step="1" value="'+esc(String(s[1]))+'" placeholder="—"'+dis+'></div></div>').join('')
+      +'<div class="ags">'+L('Пустая строка не действует.','Boʻsh qator ishlamaydi.')+'</div></div>';
+  }
+  return h+'</div>';
+}
+function tmStep(t){
+  const g=t.dataset.g,box=$('#tmk'+g+'st'),bw=$('#tmk'+g+'bw');if(!box)return;
+  const on=box.hidden;box.hidden=!on;if(bw)bw.hidden=on;
+  t.setAttribute('aria-pressed',String(on));
+  t.textContent=on?L('Без ступеней','Bosqichsiz'):L('Ступени: часть бонуса за часть цели','Bosqichlar: maqsadning bir qismi uchun bonus qismi');
+}
+/* поля целей доставщика → {kg} или строка ошибки */
+function crKgRead(){
+  const val=id=>{const e=$('#'+id);return String(e?e.value:'').replace(/\s/g,'')},kg={};
+  for(const g of CR_GOALS){
+    const raw=val('tmk'+g+'t').replace(',','.');
+    let t=raw===''?0:Number(raw);
+    if(g==='r'){if(!Number.isFinite(t)||t<0||t>5||(t>0&&t<1))return 'bad_rate';t=Math.round(t*10)}
+    else if(!Number.isInteger(t)||t<0||(g==='o'&&t>100))return 'bad_goal';
+    if(!t)continue;
+    const box=$('#tmk'+g+'st');
+    if(box&&!box.hidden){
+      const st=[];
+      for(let i=0;i<3;i++){
+        const p=val('tmk'+g+'p'+i),q=val('tmk'+g+'q'+i);
+        if(p===''&&q==='')continue;
+        const pc=Number(p),bb=q===''?0:Number(q);
+        if(!Number.isInteger(pc)||pc<1||pc>500||!Number.isInteger(bb)||bb<0)return 'bad_step';
+        st.push([pc,bb]);
+      }
+      st.sort((a,b)=>a[0]-b[0]);
+      if(!st.length||st.some((s,i)=>i&&s[0]===st[i-1][0]))return 'bad_step';
+      kg[g]={t,bt:'step',st};
+    }else{
+      const b=val('tmk'+g+'b'),bb=b===''?0:Number(b);
+      if(!Number.isInteger(bb)||bb<0)return 'bad_bonus';
+      kg[g]={t,b:bb};
+    }
+  }
+  return {kg};
+}
+const tmErr=e=>e==='bad_rate'?L('Оценка — от 1 до 5, например 4,7','Baho — 1 dan 5 gacha, masalan 4,7'):e==='bad_step'?L('Ступени: % цели от 1 до 500 и бонус целым числом, без повторов','Bosqichlar: maqsad % 1 dan 500 gacha va bonus butun son, takrorsiz'):e==='bad_goal'?L('Цель — целое число; «вовремя» — не больше 100 %','Maqsad — butun son; «oʻz vaqtida» — 100 % dan oshmasin'):e==='bad_bonus'?L('Бонус — целое число сум, без копеек','Bonus — butun son, soʻmda'):sgErr(e);
+function tmFormHTML(){
+  const T=S.tmg,f=T.form,k=f.k,ps=tmPeople(k),all=f.id==='all',dis=T.busy?' disabled':'';
+  const who=all?(k==='cr'?L('Всем доставщикам','Barcha yetkazuvchilarga'):L('Всем агентам','Barcha agentlarga')):(ps.find(p=>p.id===f.id)||{}).name||'';
+  let h='<button type="button" class="btn ghost sm" data-act="tmback">‹ '+L('К команде','Jamoaga')+'</button>'
+    +'<h3 class="dsub">'+esc(L('Цели на месяц','Oylik maqsadlar')+' · '+(k==='cr'?L('доставщики','yetkazuvchilar'):L('агенты','agentlar')))+'</h3>';
+  // кому: всей роли или одному человеку
+  h+='<div class="pt">'+L('Кому','Kimga')+'</div><div class="pchips" role="group" aria-label="'+esc(L('Кому','Kimga'))+'">'
+    +[['all',k==='cr'?L('Всем доставщикам','Barcha yetkazuvchilarga'):L('Всем агентам','Barcha agentlarga')]].concat(ps.map(p=>[p.id,p.name]))
+      .map(c=>'<button type="button" class="chip" data-act="tmwho" data-v="'+esc(c[0])+'" aria-pressed="'+(f.id===c[0])+'"'+dis+'>'+esc(c[1])+'</button>').join('')+'</div>';
+  if(!ps.length)return h+'<div class="empty"><b>'+(k==='cr'?L('Доставщиков пока нет','Hozircha yetkazuvchilar yoʻq'):L('Агентов пока нет','Hozircha agentlar yoʻq'))+'</b>'+(k==='cr'?L('Сначала добавьте доставщика в «Доставщики».','Avval «Yetkazuvchilar»ga yetkazuvchi qoʻshing.'):L('Сначала добавьте агента в «Агенты».','Avval «Agentlar»ga agent qoʻshing.'))+'</div>';
+  let v;
+  if(all){
+    const a=tmAllVals(k);v=a.v;
+    h+=hintD(a.same?'Цели получит каждый. Потом их можно поменять одному человеку.':'Сейчас у людей разные цели. Сохранение заменит цели каждого на эти.',a.same?'Maqsadni har biri oladi. Keyin uni bitta odamga oʻzgartirish mumkin.':'Hozir odamlarning maqsadlari har xil. Saqlash har birining maqsadini shularga almashtiradi.');
+  }else v=k==='cr'?{kg:(tmCrRec(f.id)||{}).kg||{}}:(tmAgRec(f.id)||{});
+  if(T.err2)h+='<div class="bannerbad" role="alert">'+esc(T.err2)+'</div>';
+  if(k==='ag')return h+agPlanForm('sg',f.id,v,'tmsave',dis,all);
+  h+='<div class="agfm">'+hintD('Впишите цель и бонус. Пустая цель не действует.','Maqsad va bonusni yozing. Boʻsh maqsad ishlamaydi.')
+    +CR_GOALS.map(g=>crKgCard(g,(v.kg||{})[g],dis)).join('')
+    +'<div class="pyrow"><button type="button" class="btn" data-act="tmsave"'+dis+'>'+esc(all?L('Сохранить для всех: ','Hammaga saqlash: ')+ps.length:L('Сохранить','Saqlash'))+'</button></div></div>';
+  return h;
+}
+async function tmOpenForm(k,id){
+  const T=S.tmg,f={k,id:id||'all'};T.form=f;T.err2='';
+  paintSeller();window.scrollTo(0,0);
+  await (k==='ag'?loadSagents():loadCouriers());   // свежие цели людей для формы
+  const ae=document.activeElement;
+  if(T.form===f&&S.view==='seller'&&S.sellerTab==='goals'&&!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))paintSeller();
+}
+async function tmSave(){
+  const T=S.tmg,f=T.form;if(!f||T.busy)return;
+  let body;
+  if(f.k==='cr')body=crKgRead();
+  else{body=agPlanRead('sg',f.id);if(typeof body!=='string'&&f.id==='all')delete body.pct}   // процент у каждого агента свой
+  if(typeof body==='string'){T.err2=tmErr(body);paintSeller();return}
+  const ids=f.id==='all'?tmPeople(f.k).map(p=>p.id):[f.id];
+  T.busy=true;T.err2='';paintSeller();
+  let ok=0,er='';
+  for(const id of ids){
+    const r=await api('PUT',(f.k==='cr'?'/api/admin/couriers/':'/api/admin/agents/')+encodeURIComponent(id),body);
+    if(r.ok)ok++;else er=er||(r.data&&r.data.error)||'net';
+  }
+  T.busy=false;
+  if(er){T.err2=(ok?L('Сохранено для '+ok+' из '+ids.length+'. ','Saqlandi: '+ids.length+' tadan '+ok+'. '):'')+tmErr(er);paintSeller();return}
+  toast(ids.length>1?L('Цели сохранены для '+ids.length,'Maqsadlar saqlandi: '+ids.length):L('Цели сохранены','Maqsadlar saqlandi'));
+  T.form=null;
+  if(f.k==='cr')loadCouriers();else loadSagents();
+  await loadTeamGoals();paintSeller();window.scrollTo(0,0);
 }
 function sgTerr(id,v){
   const c=S.sg.list.find(x=>x.id===id);if(!c)return;
@@ -9003,15 +9232,15 @@ function agKxRead(pre,id){
   }
   return out;
 }
-function agPlanForm(pre,id,a,act,dis){
+function agPlanForm(pre,id,a,act,dis,nopct){
   a=a||{};
   const kx=a.kx||{};
   const inp=(f,lab)=>'<div><label for="'+pre+f+'-'+esc(id)+'">'+lab+'</label><input type="number" id="'+pre+f+'-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(Number(a[f])||'')+'" placeholder="—"'+dis+'></div>';
   const cardH=c=>c[0]==='FOCUS'?agFocusCard(pre,id,a,dis):'<div class="agcard'+(Number(a[c[0]])>0?' on':'')+'"><div class="agt">'+c[2]+' '+esc(c[3])+'</div>'+(c[5]?'<div class="ags">'+esc(c[5])+'</div>':'')
     +'<div class="agpair">'+inp(c[0],esc(c[4]))+inp(c[1],esc(L('Бонус, сум','Bonus, soʻm')))+'</div>'+agMoreHTML(pre,id,AG_KEY[c[0]],kx[AG_KEY[c[0]]],dis,a.terr)+'</div>';
   return '<div class="agfm">'+hintD('Поставьте цель и бонус. Пустая цель не действует. Бонус агент получает сверх процента, когда цель выполнена.','Maqsad va bonusni kiriting. Boʻsh maqsad ishlamaydi. Maqsad bajarilsa, agent foizdan tashqari bonus oladi.')
-    +'<div class="aggr">'+L('Процент агента','Agent foizi')+'</div>'
-    +'<div class="agcard'+(a.pct>0?' on':'')+'"><div class="agpair"><div><label for="'+pre+'c-'+esc(id)+'">'+L('С выданных заказов, %','Topshirilgan buyurtmalardan, %')+'</label><input type="text" id="'+pre+'c-'+esc(id)+'" inputmode="decimal" maxlength="5" value="'+(a.pct?fmtPct(a.pct):'')+'" placeholder="—"'+dis+'></div></div></div>'
+    +(nopct?'':'<div class="aggr">'+L('Процент агента','Agent foizi')+'</div>'   // «Цели всем агентам»: процент у каждого свой, в форме его нет
+    +'<div class="agcard'+(a.pct>0?' on':'')+'"><div class="agpair"><div><label for="'+pre+'c-'+esc(id)+'">'+L('С выданных заказов, %','Topshirilgan buyurtmalardan, %')+'</label><input type="text" id="'+pre+'c-'+esc(id)+'" inputmode="decimal" maxlength="5" value="'+(a.pct?fmtPct(a.pct):'')+'" placeholder="—"'+dis+'></div></div></div>')
     +AG_CARDS().map(g=>{const cs=g[1].filter(c=>pre==='sg'||c[0]!=='FOCUS');return '<div class="aggr">'+esc(g[0])+'</div>'+cs.map(cardH).join('')}).join('')
     +'<div class="pyrow"><button type="button" class="btn sm" data-act="'+act+'" data-id="'+esc(id)+'"'+dis+'>'+L('Сохранить','Saqlash')+'</button></div></div>';
 }
@@ -11201,6 +11430,16 @@ document.addEventListener('click',e=>{
   else if(a==='sgtake')sgTake(t.dataset.id)
   else if(a==='sgptok')sgPtOk(t.dataset.id)
   else if(a==='sgplan')sgPlan(t.dataset.id)
+  else if(a==='tmmon')loadTeamGoals(t.dataset.v)
+  else if(a==='tmf'){S.tmg.f=t.dataset.v;paintSeller()}
+  else if(a==='tmopen'){const k=t.dataset.k+':'+t.dataset.id;S.tmg.open[k]=!S.tmg.open[k];paintSeller()}
+  else if(a==='tmedit')tmOpenForm(t.dataset.k,t.dataset.id)
+  else if(a==='tmnew')tmOpenForm(t.dataset.k,'all')
+  else if(a==='tmwho'){S.tmg.form.id=t.dataset.v;S.tmg.err2='';paintSeller()}
+  else if(a==='tmback'){S.tmg.form=null;paintSeller();window.scrollTo(0,0)}
+  else if(a==='tmsave')tmSave()
+  else if(a==='tmstep')tmStep(t)
+  else if(a==='crglmon')loadCrGoals(t.dataset.v)
   else if(a==='agfxadd')agFxAdd(t)
   else if(a==='agstadd')agStAdd(t)
   else if(a==='agfxdel')agFxDel(t)
