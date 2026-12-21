@@ -13736,7 +13736,9 @@ await t('агент площадки: цели месяца — выданные
   d = await agStats();
   assert.deepEqual(d.goals.map(x => [x.g, x.t, x.v, x.b, x.ok]), [['s', 1000, o1.total, 20000, true], ['n', 2, 1, 100000, false], ['v', 2, 0, 50000, false], ['p', 1, 0, 30000, false]]);
   const pe = Math.round(o1.total / 100);
-  assert.deepEqual([d.pe, d.bonus, d.earn], [pe, 20000, pe + 20000]);
+  // бонус по факту: план выполнен — 20 000, заказов 1 из 2 — половина бонуса 100 000
+  assert.deepEqual([d.pe, d.bonus, d.earn], [pe, 70000, pe + 70000]);
+  assert.deepEqual(d.goals.map(x => [x.g, x.got, x.pp]), [['s', 20000, 1], ['n', 50000, 1], ['v', 0, 1], ['p', 0, 1]]);
   // второй выдан, два визита: один у самой точки, другой далеко от точки на карте — в цель идёт только первый
   await ordSet(sid, o2.id, 'done');
   const far = (await jsonOf(await baseSend('POST', '', { name: 'Анор', phone: '+998 90 222 33 44', terr: terr('Навои') }, iR()))).item;
@@ -13752,7 +13754,8 @@ await t('агент площадки: цели месяца — выданные
   d = await agStats();
   assert.deepEqual([d.pts, d.goals.find(x => x.g === 'p').ok], [1, true], 'точка засчитана один раз');
   const pe2 = Math.round((o1.total + o2.total) / 100);
-  assert.deepEqual([d.pe, d.bonus, d.earn], [pe2, 150000, pe2 + 150000]);
+  // визитов 1 из 2 — половина бонуса 50 000
+  assert.deepEqual([d.pe, d.bonus, d.earn], [pe2, 175000, pe2 + 175000]);
   // владелец видит те же цели на карточке агента
   const od = await jsonOf(await adm('GET', '/agents/' + ag.id + '/stats'));
   assert.deepEqual([od.earn, od.goals.length, od.vis, od.pts], [d.earn, 4, 1, 1]);
@@ -14150,7 +14153,8 @@ await t('цель «Собранные долги»: в цель идут нал
   const r = await callS(sid, 'POST', '/api/admin/debts/' + vu + '/void', { init: iD(), body: { n, reason: 'деньги не получены' } });
   assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
   d = await agStats();
-  assert.deepEqual([d.tot.cash, d.tot.col, d.goals[0].ok, d.bonus], [400000, 400000, false, 0]);
+  // бонус по факту: 400 000 из 500 000 — 4/5 бонуса 40 000
+  assert.deepEqual([d.tot.cash, d.tot.col, d.goals[0].ok, d.bonus], [400000, 400000, false, 32000]);
   const c = await jsonOf(await callS(sid, 'GET', '/api/admin/agent-cash', { init: iD() }));
   assert.deepEqual([c.total, c.items[0].rows[0].k, c.items[0].rows[0].a], [400000, 'rv', 200000], 'продавец видит отмену в «Деньги у агентов»');
   assert.equal((await agStats(iR(), '2020-01')).tot.col, 0, 'в другом месяце не считается');
@@ -18423,6 +18427,21 @@ await t('документы «Заказов»: сборочный лист, р�
   assert.ok(html.includes('data-act="psend"') && html.includes("askConfirm(L('Отправить '") && html.includes("api('POST','/api/admin/docsend'"), 'отправка с вопросом');
   assert.ok(!html.includes('data-act="pick" data-day='), 'кнопок дня больше нет: день — в «Фильтре»');
   assert.ok(rd.includes('**Документы в «Заказах»: сборочный лист, реестр, накладные.**') && rd.includes('POST /api/admin/docsend'), 'README');
+});
+
+await t('бонус по факту: у сумм и счётчиков бонус пропорционален сделанному, у средних и оценок — за выполненную цель; тексты и README', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), wk = fs.readFileSync(path.join(root, 'src/worker-src.js'), 'utf8'), rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const gp = new Function(wk.match(/const goalPart = [^\n]+/)[0] + '\nreturn goalPart;')();
+  assert.equal(gp({ t: 100000000, v: 11437250, b: 5000000 }, true), 571862, '11,4 % цели — 11,4 % бонуса');
+  assert.equal(gp({ t: 100000000, v: 11437250, b: 5000000 }, false), 0, 'средние и оценки — только за выполненную');
+  assert.equal(gp({ t: 100, v: 120, b: 5000 }, true), 5000, 'перевыполнение — весь бонус, не больше');
+  assert.equal(gp({ t: 100, v: 0, b: 5000 }, true), 0);
+  assert.ok(wk.includes("const AG_PP = g => !['c', 'm', 'q'].includes(g);") && wk.includes("const pp = CR_STEP.includes(g) && k.bt !== 'step';"), 'у кого бонус по факту');
+  assert.ok(html.includes("function ppNote(x,past,fmt)") && html.includes("L('Бонус сейчас: '") && html.includes("'Бонус при таком темпе ≈ '"), 'тексты под целью и в прогнозе');
+  assert.ok(html.includes("x.bt==='step'||x.pp?Number(x.got)||0:0"), '«Ещё можно получить» без уже начисленного');
+  assert.ok(html.includes("L('По факту','Amalda')") && html.includes("Бонус по факту: сколько сделано, столько и бонуса."), 'форма объясняет');
+  assert.ok(!/штраф|не выйдет|jarima/i.test(html.slice(html.indexOf('function ppNote('), html.indexOf('function goalPace('))), 'слова спокойные');
+  assert.ok(rd.includes('**Бонус по факту.**') && rd.includes('`pp: 1`'), 'README');
 });
 
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
