@@ -12038,30 +12038,28 @@ await t('лента компаний: фото берётся у самой ко
   assert.ok(/if\(S\.did===did\)S\.cfg\.shop\.logo=r\.data\.logo;/.test(up) && /if\(S\.did===did\)S\.cfg\.shop\.logo=v;/.test(rm), 'если за время загрузки сменили компанию, фото не пишется в настройки чужой компании');
 });
 
-await t('заказы продавца: фильтр по умолчанию «Все», при каждом заходе во вкладку «Заказы» (вход в компанию, смена компании) тоже «Все»', () => {
+await t('заказы продавца: при каждом заходе во вкладку «Заказы» (вход в компанию, смена компании) этап выбирается заново, фильтры сброшены', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
-  assert.ok(/sellerTab:'hub',filter:'all',/.test(html), 'при запуске выбран пункт «Все» (компания открывается на списке разделов)');
+  assert.ok(/sellerTab:'hub',filter:'',/.test(html), 'при запуске этап не выбран: его выберет экран заказов');
   const src = html.slice(html.indexOf('function sellerOpen('), html.indexOf('function paintSeller('));
   const mk = () => {
-    const S = { sellerTab: 'orders', filter: 'done', sc: 1, spanel: 'x', op: 'st', pay: null, cp: null, pcat: '', view: 'seller', dbt: { open: 1 }, dv: {}, tr: {}, jrOpen: false };
+    const S = { sellerTab: 'orders', filter: 'closed', of: { day: 'tom' }, oag: 'k1', oq: 'bek', osq: true, opo: 'day', otm: true, sc: 1, spanel: 'x', op: 'st', pay: null, cp: null, pcat: '', view: 'seller', dbt: { open: 1 }, dv: {}, tr: {}, jrOpen: false };
     const calls = [], stub = n => () => calls.push(n);
     const f = new Function('S', 'go', 'paintTabs', 'paintSeller', 'loadStock', 'loadJournal', 'loadReport', 'loadDebts', 'loadCouriers', 'loadTrash', 'loadSellerCalls', 'loadCrStats', 'window',
       src + '\nreturn sellerOpen;')(S, stub('go'), stub('tabs'), stub('paint'), stub('stock'), stub('journal'), stub('report'), stub('debts'), stub('couriers'), stub('trash'), stub('calls'), stub('dstat'), { scrollTo() {} });
     return { S, f, calls };
   };
   let m = mk(); m.f('orders');
-  assert.equal(m.S.filter, 'all', 'открыли «Заказы» — «Все», хотя раньше выбрали «Завершены»');
-  m = mk(); m.S.sellerTab = 'prod'; m.f('orders');
-  assert.equal(m.S.filter, 'all', 'вернулись на вкладку «Заказы» с другой');
+  assert.equal(m.S.filter, '', 'открыли «Заказы» — этап выберется заново, хотя раньше выбрали «Закрытые»');
+  assert.deepEqual([m.S.of, m.S.oag, m.S.oq, m.S.osq, m.S.opo, m.S.otm], [{}, '', '', false, '', false], 'фильтры, поиск и раскрытые пункты сброшены');
+  m = mk(); m.S.sellerTab = 'prod'; m.f('aord');
+  assert.equal(m.S.filter, '', 'и при входе в «От агентов»');
   m = mk(); m.f('prod');
-  assert.equal(m.S.filter, 'done', 'другие вкладки фильтр заказов не трогают');
-  // вход в компанию и смена компании идут через sellerOpen
+  assert.equal(m.S.filter, 'closed', 'другие вкладки этап заказов не трогают');
   const es = html.slice(html.indexOf('async function enterSeller('), html.indexOf('/* Выйти из роли продавца'));
   assert.ok(/navQuiet\(\(\)=>sellerOpen\(tab\)\)/.test(es) && /else sellerOpen\(tab\);/.test(es), 'вход в компанию открывает вкладку через sellerOpen');
-  // выбор пункта в списке по-прежнему работает: он только ставит фильтр
-  assert.ok(/else if\(a==='filter'\)\{S\.filter=t\.dataset\.v;S\.op='';paintSeller\(\)\}/.test(html), 'выбранный пункт держится, пока человек на вкладке');
-  // «Все» есть в списке пунктов
-  assert.ok(/\['all',L\('Все','Hammasi'\)\]/.test(html), 'пункт «Все» в списке');
+  assert.ok(/else if\(a==='filter'\)\{S\.filter=t\.dataset\.v;S\.op='';paintSeller\(\)\}/.test(html), 'нажатый этап держится, пока человек на вкладке');
+  assert.ok(html.includes("const ORD_ST=[['new','Новые','Yangi'],['work','В работе','Ishlanmoqda'],['ready','Готовы','Tayyor'],['closed','Закрытые','Yopilgan']];"), 'четыре этапа');
 });
 
 await t('«Смотреть как»: одно правило «что показывать» (uiOwner, uiSeller, uiCourier, uiAgent) для всех экранов', () => {
@@ -12658,11 +12656,11 @@ await t('заказы от агентов: вкладка «От агентов�
   const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i >= 0, 'есть ' + a); const j = html.indexOf(b, i); assert.ok(j > i, 'есть конец ' + b); return html.slice(i, j); };
   const agSrc = cut('const agOrd=', '/* Роли человека');
   const ordSrc = cut('const ordAct=', 'const paintObar=');
-  const mk = (S, uz) => new Function('S', 'L', 'esc', 'ICO', 'xtoolsHTML', agSrc + ordSrc + '\nreturn {agOrd,agOrdOn,agNew,ordTab,ordTabBase,ordAgents,ordBase,ordCounts,ordBarHTML,ordPanelHTML,ordFilters};')(S, (ru, u) => uz ? u : ru, x => String(x), { filt: '', chev: '' }, () => 'X');
+  const mk = (S, uz) => new Function('S', 'L', 'esc', 'ICO', 'xtoolsHTML', 'shopNow', 'ymd', 'fDay', 'money', 'hintD', 'PAYN', agSrc + ordSrc + '\nreturn {agOrd,agOrdOn,agNew,ordTab,ordTabBase,ordAgents,ordBase,ordCounts,ordBarHTML,ordPanelHTML,ordRows};')(S, (ru, u) => uz ? u : ru, x => String(x), { filt: '', chev: '', srch: '' }, () => 'X', () => new Date(2026, 0, 2), d => d.toISOString().slice(0, 10), d => d, x => x + ' сум', (ru) => '<p>' + ru + '</p>', { cash: ['Наличные', 'Naqd'], card: ['Карта', 'Karta'], bank: ['Перечисление', 'Oʻtkazma'], credit: ['В долг', 'Qarzga'] });
   const orders = [
     { id: 'A1', status: 'new', agk: 'k1', agn: 'Азиз' }, { id: 'A2', status: 'done', agk: 'k1', agn: 'Азиз' }, { id: 'B1', status: 'new', agk: 'k2', agn: 'Бобур' },
     { id: 'C1', status: 'new' }, { id: 'C2', status: 'cancelled' }];
-  const S = { allOrders: orders, sellerTab: 'orders', filter: 'all', oag: '', op: '', sg: { list: [] } };
+  const S = { allOrders: orders, sellerTab: 'orders', filter: 'closed', oag: '', op: '', of: {}, oq: '', opo: '', sg: { list: [] } };
   let f = mk(S);
   assert.ok(f.agOrdOn() && f.agNew() === 2, 'вкладка есть, число — новые заказы от агентов');
   assert.equal(f.ordBase().length, 5, '«Все»: все заказы');
@@ -12671,24 +12669,23 @@ await t('заказы от агентов: вкладка «От агентов�
   assert.ok(f.ordTab(), '«От агентов» — тот же экран заказов');
   assert.deepEqual(f.ordBase().map(o => o.id), ['A1', 'A2', 'B1'], '«От агентов»: только заказы, которые принял агент');
   S.oag = 'k1';
-  assert.deepEqual(f.ordBase().map(o => o.id), ['A1', 'A2'], 'выбран агент: только его заказы');
-  assert.deepEqual(f.ordCounts(), { active: 1, done: 1, cancelled: 0, all: 2 }, 'числа статусов считаются по выбранному агенту');
-  assert.ok(f.ordBarHTML().includes('Фильтр: Все · Азиз'), 'на кнопке фильтра видно выбранного агента');
-  S.op = 'st';
-  const p = f.ordPanelHTML(f.ordCounts(), f.ordFilters());
-  assert.ok(p.includes('<h4>Агент</h4>') && p.includes('data-act="oagf" data-v="" aria-pressed="false"><span>Все агенты</span><b>3</b>') && p.includes('data-act="oagf" data-v="k1" aria-pressed="true"><span>Азиз</span><b>2</b>') && p.includes('data-v="k2" aria-pressed="false"><span>Бобур</span><b>1</b>'), 'в панели фильтра раздел «Агент»');
+  assert.deepEqual(f.ordCounts(), { new: 1, work: 0, ready: 0, closed: 1 }, 'числа этапов считаются по выбранному агенту');
+  assert.ok(f.ordBarHTML().includes('Фильтр +1') && f.ordBarHTML().includes('<div class="ofsel"><span>Азиз</span>'), 'выбранный агент: «Фильтр +1» и строка над списком');
+  S.op = 'st'; S.opo = 'ag';
+  const p = f.ordPanelHTML();
+  assert.ok(p.includes('data-act="ofrow" data-v="ag" aria-expanded="true" data-on="1"><span>Агент</span><b>Азиз</b>') && p.includes('data-act="ofset" data-k="ag" data-v="" aria-pressed="false"><span>Все агенты</span><b>1</b>') && p.includes('data-k="ag" data-v="k1" aria-pressed="true"><span>Азиз</span><b>1</b>') && p.includes('data-k="ag" data-v="k2" aria-pressed="false"><span>Бобур</span><b>0</b>'), 'в «Фильтре» пункт «Агент» с числами по выбранному этапу');
   S.sellerTab = 'orders'; S.oag = '';
-  assert.ok(f.ordPanelHTML(f.ordCounts(), f.ordFilters()).includes('<span>Все заказы</span><b>5</b>'), 'во «Все» первый пункт — «Все заказы»');
-  S.allOrders = orders.filter(o => !o.agn);
-  assert.ok(!f.ordPanelHTML(f.ordCounts(), f.ordFilters()).includes('Агент') && !f.agOrdOn(), 'без агентов нет ни раздела в фильтре, ни вкладки');
+  assert.ok(f.ordPanelHTML().includes('<span>Все заказы</span><b>2</b>'), 'во «Все» первый вариант — «Все заказы» (на этапе «Закрытые» их два)');
+  S.allOrders = [{ id: 'C1', status: 'new' }];
+  assert.ok(!f.ordPanelHTML().includes('Агент') && !f.agOrdOn(), 'без агентов нет ни пункта в фильтре, ни вкладки');
   S.sg.list = [{ id: 'x' }];
   assert.ok(f.agOrdOn(), 'есть свои агенты — вкладка есть, даже пока их заказов нет');
-  assert.ok(mk(Object.assign({}, S, { allOrders: orders, sellerTab: 'aord', op: 'st' }), true).ordPanelHTML({ active: 0, done: 0, cancelled: 0, all: 0 }, []).includes('Barcha agentlar'), 'по-узбекски');
+  assert.ok(mk(Object.assign({}, S, { allOrders: orders, sellerTab: 'aord', op: 'st', opo: 'ag' }), true).ordPanelHTML().includes('Barcha agentlar'), 'по-узбекски');
   // строка заказа, вкладка в группе «Заказы», переходы и перерисовка
-  assert.ok(html.includes(`<small>'+id+' · '+esc(whenText(o))+'</small>'+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')`), 'в свёрнутой строке заказа имя агента');
+  assert.ok(html.includes(`'</small>':'')+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')`), 'в свёрнутой строке заказа имя агента');
   assert.ok(/\n\.odh \.odn small\.oag\{font-weight:600;color:var\(--tx\)\}/.test(html), 'имя агента выделено цветом');
   assert.ok(html.includes("['go',['Заказы','Buyurtma'],['orders','calls','aord']]") && html.includes("aord:['От агентов','Agentlardan']"), '«Заказы»: Все · По звонку · От агентов');
-  assert.ok(html.includes("if(tab==='orders'||tab==='aord'){S.filter='all';S.oag=''}") && html.includes('  if(ordTab())b.innerHTML=ordersHTML();') && html.includes("else if(a==='oagf'){S.oag=t.dataset.v||'';S.op='';paintSeller()}"), 'открытие вкладки сбрасывает фильтры, рисует заказы, выбор агента работает');
+  assert.ok(html.includes("if(tab==='orders'||tab==='aord'){S.filter='';S.oag='';S.of={};") && html.includes("  if(ordTab()){const ae=document.activeElement;") && html.includes("else if(a==='ofset'){const k=t.dataset.k,v=t.dataset.v||'';if(k==='ag')S.oag=v;else S.of[k]=v;"), 'открытие вкладки сбрасывает фильтры, рисует заказы, выбор агента работает');
   assert.ok(!/sellerTab==='orders'/.test(html.replace("S.sellerTab==='orders'||S.sellerTab==='aord'", '')), 'везде, где перерисовывались «Заказы», перерисовывается и «От агентов»');
 });
 
@@ -13072,66 +13069,102 @@ await t('платежи комиссии: карточка продавца св
   for (const cl of ['srow', 'sh', 'sk', 'sn', 'sst', 'lchev', 'sfold', 'sico', 'slist']) assert.ok(new RegExp('\\.' + cl + '(?![\\w-])').test(css), 'общий класс .' + cl + ' определён');
 });
 
-await t('заказы продавца: одна кнопка «Фильтр: …» с числом, «Ещё» со сборкой и Excel, строка счётчиков вместо плиток и чипов', () => {
+await t('заказы продавца: этапы сверху, «Фильтр +N» с семью пунктами, лупа и «⋯», строка выбранного и сумма под списком', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('const ordAct='), i1 = html.indexOf('/* ---------- оплата при выдаче и долги ---------- */');
   assert.ok(i0 > 0 && i1 > i0, 'блок «Заказов» найден');
-  const make = (S, L) => new Function('S', 'L', 'ICO', 'xtoolsHTML', 'ymd', 'shopNow', 'money', 'orderCard', '$', 'paintSeller',
-    html.slice(i0, i1) + '\nreturn {ordCounts,ordFilters,ordBarHTML,ordPanelHTML,ordersHTML};')(
-    S, L || ((ru, uz) => ru), { filt: '<i filt>', chev: '<i chev>' }, () => '<div class="xtools">X</div>', () => '2026-01-02', () => new Date(), x => x + ' сум', (o, m) => '<card ' + o.id + ' ' + m + '>', () => null, () => {});
-  const od = (id, status, day) => ({ id, status, pickupAt: day || '2026-01-02T10:00' });
-  const S1 = o => Object.assign({ allOrders: [od('1', 'new'), od('2', 'new', '2026-01-03T10:00'), od('3', 'accepted'), od('4', 'ready'), od('5', 'done'), od('6', 'cancelled'), od('7', 'done')], stats: { doneSum: 3420000 }, filter: 'active', op: '', oo: {} }, o);
-  const A = make(S1());
-  const c = A.ordCounts();
-  assert.deepEqual(c, { active: 4, done: 2, cancelled: 1, all: 7 }, 'числа по статусам: активные = новые + в работе + готовые');
-  // кнопка фильтра: название выбранного и число
-  let h = A.ordBarHTML();
-  assert.ok(h.includes('<span class="oft">Фильтр: Активные</span>') && h.includes('<span class="sbdg">4</span>'), 'на кнопке «Фильтр: Активные» и число 4');
-  assert.ok(/data-act="opanel" data-v="st" aria-expanded="false" aria-controls="opanel"/.test(h) && /data-act="opanel" data-v="more" aria-expanded="false" aria-controls="opanel"/.test(h), 'две кнопки открывают одну панель; закрыта');
-  assert.ok(h.includes('<div class="spanel" id="opanel" hidden></div>'), 'пока закрыта — пустая и скрытая');
-  assert.ok(make(S1({ filter: 'done' })).ordBarHTML().includes('Фильтр: Завершены</span>') && make(S1({ filter: 'done' })).ordBarHTML().includes('<span class="sbdg">2</span>'), 'выбрали «Завершены» — надпись и число 2');
-  assert.ok(make(S1({ filter: 'all' })).ordBarHTML().includes('Фильтр: Все') && make(S1({ filter: 'bad' })).ordBarHTML().includes('Фильтр: Активные'), '«Все»; неизвестное значение читается как «Активные»');
-  assert.ok(make(S1(), (ru, uz) => uz).ordBarHTML().includes('Filtr: Faol') && make(S1(), (ru, uz) => uz).ordBarHTML().includes('<span>Yana</span>'), 'по-узбекски: «Filtr: Faol», «Yana»');
-  // панель статусов
-  h = make(S1({ op: 'st' })).ordBarHTML();
-  assert.ok(h.includes('<div class="spanel" id="opanel">') && h.includes('aria-expanded="true" aria-controls="opanel"'), 'панель открыта, кнопка знает об этом');
-  const opts = [...h.matchAll(/<button type="button" class="sopt" data-act="filter" data-v="(\w+)" aria-pressed="(\w+)"><span>([^<]+)<\/span><b>(\d+)<\/b>/g)].map(m => m.slice(1).join('|'));
-  assert.deepEqual(opts, ['active|true|Активные|4', 'done|false|Завершены|2', 'cancelled|false|Отменены|1', 'all|false|Все|7'], 'четыре статуса с числами, выбранный отмечен');
-  // «Ещё»: сборка и Excel
-  h = make(S1({ op: 'more' })).ordBarHTML();
-  assert.ok(h.includes('<div class="xtools">X</div>') && !h.includes('data-act="filter"'), 'в «Ещё» сборочный лист и Excel');
-  // страница: бар, счётчики, сумма, список; старых плиток и чипов нет
-  h = A.ordersHTML();
-  assert.ok(h.startsWith('<div id="obar">') && !h.includes('class="stats"') && !h.includes('class="filters"') && !h.includes('class="xtools"'), 'сверху бар, плиток и чипов нет, сборка спрятана в «Ещё»');
-  assert.ok(h.includes('<div class="osum"><span class="oc hot"><b>2</b> Новые</span><span class="oc"><b>1</b> В работе</span><span class="oc"><b>3</b> На сегодня</span></div>'), 'счётчики: 2 новых, 1 в работе, 3 на сегодня (активные с датой сегодня; заказ на завтра не считается)');
-  assert.ok(h.includes('<div class="omoney">Завершено на сумму: <b>3420000 сум</b></div>'), 'сумма завершённых отдельной строкой');
-  assert.equal((h.match(/<card \d \w+>/g) || []).length, 4, 'в списке 4 активных заказа');
-  assert.ok(h.includes('<card 1 seller>') && !h.includes('<card 5 '), 'карточки продавца');
-  assert.ok(!make(S1({ allOrders: [od('1', 'accepted')] })).ordersHTML().includes('oc hot'), 'нет новых — «Новые» не подсвечены');
-  assert.ok(make(S1({ allOrders: [] })).ordersHTML().includes('Заказов пока нет'), 'пустой список');
-  assert.ok(make(S1({ filter: 'cancelled' })).ordersHTML().includes('<card 6 seller>') && !make(S1({ filter: 'cancelled' })).ordersHTML().includes('<card 1 '), 'отфильтрованный список');
+  const make = (S, L) => new Function('S', 'L', 'ICO', 'xtoolsHTML', 'ymd', 'shopNow', 'money', 'orderCard', '$', 'paintSeller', 'esc', 'fDay', 'hintD', 'PAYN', 'agOrd', 'noWhen',
+    html.slice(i0, i1) + '\nreturn {ordCounts,ordStage,ordList,ordRows,ordBarHTML,ordPanelHTML,ordersHTML,ordFiltN,ordFiltTxt,ordTotTxt,ordInfo,ordPass};')(
+    S, L || ((ru, uz) => ru), { filt: '<i filt>', chev: '<i chev>', srch: '<i srch>' }, () => '<div class="xtools">X</div>', d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), () => new Date(2026, 0, 2, 12), x => x + ' сум', (o, m) => '<card ' + o.id + ' ' + m + '>', () => null, () => {},
+    x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4), (ru, uz) => '<div class="hint">' + ru + '</div>',
+    { cash: ['Наличные', 'Naqd'], card: ['Карта', 'Karta'], bank: ['Перечисление', 'Oʻtkazma'], credit: ['В долг', 'Qarzga'] }, () => [], () => false);
+  const od = (id, status, day, x) => Object.assign({ id, status, pickupAt: (day || '2026-01-02') + 'T10:00', createdAt: '2026-01-0' + id + 'T08:00', total: 100 * Number(id), mode: 'pickup', name: 'Имя' + id, phone: '+99890000000' + id }, x);
+  const all = () => [od('1', 'new', '', { mode: 'delivery', tn: 'Кармана' }), od('2', 'new', '2026-01-03', { mode: 'delivery', tn: 'Навои' }), od('3', 'accepted', '', { crn: 'Шерзод', cr: 'c1' }), od('4', 'ready', '2026-01-03', { mode: 'delivery', tn: 'Кармана' }),
+    od('5', 'done', '', { pay: { m: 'cash' } }), od('6', 'cancelled'), od('7', 'done', '', { pay: { m: 'credit' }, dop: 1, tn: 'Кармана' })];
+  const S1 = o => Object.assign({ allOrders: all(), sellerTab: 'orders', stats: { doneSum: 3420000 }, filter: '', op: '', oo: {}, of: {}, oag: '', oq: '', osq: false, opo: '', otm: false }, o);
+  let A = make(S1());
+  // этапы
+  assert.deepEqual(A.ordCounts(), { new: 2, work: 1, ready: 1, closed: 3 }, 'числа этапов: новые, в работе, готовы, закрытые (выданные и отменённые)');
+  assert.equal(A.ordStage(), 'new', 'без выбора открывается первый этап, где есть заказы');
+  assert.equal(make(S1({ allOrders: all().filter(o => o.status !== 'new') })).ordStage(), 'work', 'новых нет — «В работе»');
+  assert.equal(make(S1({ allOrders: [] })).ordStage(), 'new', 'заказов нет — «Новые»');
+  let h = A.ordersHTML();
+  assert.ok(h.startsWith('<div id="ostg"><div class="ostg" role="group" aria-label="Этапы заказа">') && h.indexOf('<div id="ostg">') < h.indexOf('<div id="obar">') && h.indexOf('<div id="obar">') < h.indexOf('<div id="olist">'), 'сверху вниз: этапы, строка «Фильтр», список');
+  assert.ok(h.includes('<button type="button" class="ostb hot" data-act="filter" data-v="new" aria-pressed="true"><b>2</b><span>Новые</span></button>') && h.includes('data-v="closed" aria-pressed="false"><b>3</b><span>Закрытые</span>'), 'этапы — кнопки с числами, у «Новых» красное число');
+  assert.ok(h.includes('<card 1 seller><card 2 seller></div><div class="ototal">2 заказа на 300 сум</div>'), 'список этапа, под ним сколько заказов и на какую сумму');
+  assert.ok(!h.includes('osum') && !h.includes('omoney') && !h.includes('Завершено на сумму'), 'старых счётчиков и суммы завершённых нет');
+  assert.equal(make(S1({ allOrders: all() })).ordersHTML() && A.ordStage(), 'new', 'этап запомнился');
+  const S2 = S1(); make(S2).ordersHTML();
+  assert.equal(S2.filter, 'new', 'при первом рисовании этап записывается и дальше не прыгает');
+  assert.ok(make(S1({ filter: 'closed' })).ordersHTML().includes('<card 7 seller><card 6 seller><card 5 seller>'), '«Закрытые»: сначала самые новые');
+  // строка «Фильтр», лупа, «⋯»
+  h = A.ordBarHTML();
+  assert.ok(h.includes('<span class="oft">Фильтр</span>') && !h.includes('sbdg') && !h.includes('ofsel'), 'ничего не выбрано: просто «Фильтр», строки выбранного нет');
+  assert.ok(/data-act="opanel" data-v="st" aria-expanded="false" aria-controls="opanel"/.test(h) && /data-act="osq" aria-pressed="false" aria-label="Поиск"/.test(h) && /data-act="opanel" data-v="more" aria-expanded="false" aria-controls="opanel" aria-label="Ещё"/.test(h), '«Фильтр», лупа и «⋯»');
+  assert.ok(h.includes('<div class="spanel" id="opanel" hidden></div>') && !h.includes('id="oq"'), 'панель и поиск закрыты');
+  assert.ok(make(S1({ op: 'more' })).ordBarHTML().includes('<div class="xtools">X</div>'), 'в «⋯» сборочный лист и Excel');
+  assert.ok(make(S1(), (ru, uz) => uz).ordBarHTML().includes('<span class="oft">Filtr</span>') && make(S1(), (ru, uz) => uz).ordersHTML().includes('<span>Yangi</span>'), 'по-узбекски');
+  // панель: семь пунктов одной строкой, раскрыт один
+  h = make(S1({ op: 'st', filter: 'closed' })).ordPanelHTML();
+  const rows = [...h.matchAll(/data-act="ofrow" data-v="(\w+)" aria-expanded="(\w+)"[^>]*><span>([^<]+)<\/span><b>([^<]*)<\/b>/g)].map(m => m.slice(1).join('|'));
+  assert.deepEqual(rows, ['day|false|Когда выдать|Любой день', 'mode|false|Доставка или самовывоз|Все', 'pay|false|Оплата|Любая', 'terr|false|Район или город|Все районы', 'cr|false|Доставщик|Все', 'sum|false|Сумма заказа|Любая'], 'пункты строками со своим значением (агента нет — пункта нет)');
+  assert.ok(h.includes('<button type="button" class="btn ghost" data-act="ofclr">Сбросить</button><button type="button" class="btn" data-act="opanel" data-v="st">Показать 3</button>'), 'внизу «Сбросить» и «Показать N»');
+  h = make(S1({ op: 'st', filter: 'closed', opo: 'pay' })).ordPanelHTML();
+  assert.ok(h.includes('data-v="pay" aria-expanded="true"') && h.includes('data-act="ofset" data-k="pay" data-v="cash" aria-pressed="false">Наличные</button>') && h.includes('data-v="open" aria-pressed="false">Неоплаченные</button>') && !h.includes('data-k="day"'), 'раскрыта только «Оплата»: чипы способов и «Неоплаченные»');
+  h = make(S1({ op: 'st', filter: 'closed', opo: 'terr' })).ordPanelHTML();
+  assert.ok(h.includes('data-k="terr" data-v="" aria-pressed="true"><span>Все районы</span><b>3</b>') && h.includes('data-k="terr" data-v="Кармана" aria-pressed="false"><span>Кармана</span><b>1</b>') && h.includes('data-k="terr" data-v="-" aria-pressed="false"><span>Без района</span><b>2</b>'), 'районы строками с числами по этапу');
+  // фильтры
+  const F = of => make(S1({ of, filter: '' }));
+  assert.deepEqual(F({ day: 'today' }).ordList().map(o => o.id), ['1'], '«Сегодня»: только заказ на сегодня');
+  assert.deepEqual(F({ day: 'tom' }).ordList().map(o => o.id), ['2'], '«Завтра»');
+  assert.deepEqual(F({ day: 'week' }).ordList().map(o => o.id), ['1', '2'], '«7 дней»');
+  assert.deepEqual(F({ day: 'd', dv: '2026-01-03' }).ordList().map(o => o.id), ['2'], 'свой день');
+  assert.deepEqual(F({ day: 'd' }).ordList().map(o => o.id), ['1', '2'], 'свой день не выбран — не фильтрует');
+  assert.equal(F({ day: 'd' }).ordFiltN(), 0, 'и не считается');
+  assert.deepEqual(make(S1({ of: { mode: 'pickup' }, filter: 'work' })).ordList().map(o => o.id), ['3'], 'самовывоз');
+  assert.deepEqual(make(S1({ of: { mode: 'delivery' }, filter: 'work' })).ordList().map(o => o.id), [], 'доставка');
+  assert.deepEqual(make(S1({ of: { pay: 'cash' }, filter: 'closed' })).ordList().map(o => o.id), ['5'], 'наличные');
+  assert.deepEqual(make(S1({ of: { pay: 'open' }, filter: 'closed' })).ordList().map(o => o.id), ['7'], '«Неоплаченные»: в долг, долг не закрыт');
+  assert.deepEqual(make(S1({ of: { terr: 'Кармана' }, filter: 'ready' })).ordList().map(o => o.id), ['4'], 'район');
+  assert.deepEqual(make(S1({ of: { terr: '-' }, filter: 'closed' })).ordList().map(o => o.id), ['6', '5'], 'без района');
+  assert.deepEqual(make(S1({ of: { cr: 'c1' }, filter: 'work' })).ordList().map(o => o.id), ['3'], 'доставщик');
+  assert.deepEqual(make(S1({ of: { cr: '-' }, filter: 'work' })).ordList().map(o => o.id), [], 'без доставщика');
+  assert.deepEqual(make(S1({ of: { sum: 'own', sv: '600' }, filter: 'closed' })).ordList().map(o => o.id), ['7', '6'], 'своя сумма');
+  assert.deepEqual(make(S1({ oq: 'имя2' })).ordList().map(o => o.id), ['2'], 'поиск по имени');
+  assert.deepEqual(make(S1({ oq: '0002' })).ordList().map(o => o.id), ['2'], 'поиск по цифрам телефона');
+  assert.deepEqual(make(S1({ oq: '1', filter: 'new' })).ordList().map(o => o.id), ['1'], 'поиск по номеру заказа');
+  // выбранное: «Фильтр +N», строка над списком, числа этапов по фильтрам
+  A = make(S1({ of: { day: 'tom', mode: 'delivery', terr: 'Навои' } }));
+  h = A.ordBarHTML();
+  assert.ok(h.includes('class="sfbtn sfcat on"') && h.includes('<span class="oft">Фильтр +3</span>') && h.includes('<div class="ofsel"><span>Завтра · Доставка · Навои</span><button type="button" class="ofx" data-act="ofclr">✕ Сбросить</button></div>'), '«Фильтр +3» и строка выбранного с «✕ Сбросить»');
+  assert.deepEqual(A.ordCounts(), { new: 1, work: 0, ready: 0, closed: 0 }, 'числа этапов с учётом фильтров');
+  assert.ok(make(S1({ of: { terr: 'Чирчик' }, filter: 'new' })).ordersHTML().includes('Под эти условия заказов нет') && make(S1({ filter: 'ready', allOrders: all().filter(o => o.status !== 'ready') })).ordersHTML().includes('Готовых заказов нет') && make(S1({ allOrders: [] })).ordersHTML().includes('Заказов пока нет'), 'пустые списки: по фильтрам, по этапу и совсем без заказов');
+  assert.ok(make(S1({ osq: true, oq: 'бек' })).ordBarHTML().includes('<div class="oqbox"><input type="search" id="oq" enterkeyhint="search" autocomplete="off" value="бек" placeholder="Имя, телефон или № заказа"'), 'лупа открывает поле поиска');
+  assert.equal(A.ordTotTxt(1, 5) + '|' + A.ordTotTxt(3, 5) + '|' + A.ordTotTxt(11, 5) + '|' + A.ordTotTxt(22, 5), '1 заказ на 5 сум|3 заказа на 5 сум|11 заказов на 5 сум|22 заказа на 5 сум', 'склонение под списком');
+  assert.equal(A.ordInfo(od('9', 'done', '', { mode: 'delivery', tn: 'Кармана', pay: { m: 'credit' } })), 'Доставка · Кармана · в долг', 'строка в карточке: доставка, район, оплата');
+  assert.equal(A.ordInfo(od('9', 'new')), 'Самовывоз', 'самовывоз без оплаты');
   // действия
   const hc = html.slice(html.indexOf("else if(a==='filter')"), html.indexOf("else if(a==='otog')"));
-  assert.ok(/S\.filter=t\.dataset\.v;S\.op='';paintSeller\(\)/.test(hc) && /else if\(a==='opanel'\)\{S\.op=S\.op===t\.dataset\.v\?'':t\.dataset\.v;paintObar\(\)\}/.test(hc), 'выбор статуса закрывает панель; вторая кнопка закрывает ту же панель');
+  assert.ok(/S\.filter=t\.dataset\.v;S\.op='';paintSeller\(\)/.test(hc) && /else if\(a==='opanel'\)\{S\.op=S\.op===t\.dataset\.v\?'':t\.dataset\.v;paintObar\(\)\}/.test(hc), 'этап закрывает панель; кнопки переключают одну панель');
+  assert.ok(html.includes("else if(a==='ofrow'){S.opo=S.opo===t.dataset.v?'':t.dataset.v;paintObar()}") && html.includes("else if(a==='ofclr'){S.of={};S.oag='';S.opo='';paintSeller()}") && html.includes("else if(t.id==='oq'){S.oq=t.value;paintOlist()}"), 'раскрыть пункт, сбросить, печатать в поиске без перерисовки поля');
   assert.ok(/a==='pmenu'\)\{S\.pm=!S\.pm;paintObar\(\)\}/.test(html), 'меню сборки открывается внутри панели, без перерисовки списка');
-  assert.ok((html.match(/pm:false,op:'',oo:\{\}/g) || []).length === 2, 'состояние есть и в начале, и при смене продавца');
+  assert.ok((html.match(/pm:false,op:'',oo:\{\},of:\{\},oq:'',osq:false,opo:'',otm:false,/g) || []).length === 2, 'состояние есть и в начале, и при смене продавца');
   assert.ok(/S\.sellerTab=tab;S\.sc=null;S\.spanel='';S\.op='';/.test(html), 'при уходе на другой раздел панель закрывается');
-  // стили: новое — в блоке остатков (там их родные .sfbtn/.spanel/.sopt), промежутки по шкале
+  assert.ok(html.includes("L('Завершено за всё время: ','Hamma vaqt davomida yakunlangan: ')"), 'сумма завершённых за всё время — в «Отчётах»');
   const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
-  const a = css.indexOf('/* остатки: сверху «Фильтры»'), b = css.indexOf('/* клиенты */');
-  for (const x of ['ofl', 'oft', 'ofr', 'ofd']) assert.ok(new RegExp('\\.' + x + '\\{').test(css.slice(a, b)), 'стиль .' + x + ' рядом со стилями кнопок');
-  assert.ok(/\.osum\{[^}]*margin:10px 0 0/.test(css) && /\.omoney\{[^}]*margin:6px 0 10px/.test(css), 'промежутки счётчиков 10 и 6');
+  for (const x of ['ostg', 'ostb', 'ofrow', 'ofsel', 'ototal', 'oqbox']) assert.ok(new RegExp('\\n\\.' + x + '\\{').test(css), 'стиль .' + x);
+  assert.ok(/\n\.ostb\[aria-pressed="true"\]\{border-color:var\(--accent\);background:var\(--accent\);color:var\(--accent-ink\)\}/.test(css), 'выбранный этап залит зелёным');
 });
 
 await t('заказы продавца: карточка свёрнута до строки; главная кнопка видна, остальное после нажатия; у доставщика и покупателя карточка прежняя', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('function orderCard('), i1 = html.indexOf('function renderMine(');
   assert.ok(i0 > 0 && i1 > i0, 'orderCard найдена');
-  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn'];
+  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn', 'ordInfo'];
   const make = (S, acts) => new Function(...names, html.slice(i0, i1) + '\nreturn {orderCard,ordSyncOpen};')(
     (id, d) => d + '|' + id, S, x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), (ru, uz) => ru,
     () => '<div class="thx">T</div>', o => '<span class="st">' + o.status + '</span>', () => 'вс, 13:00', () => false, () => '', it => it.name, () => '', x => x + ' сум', () => '', () => '', x => x, { chev: '<i c>', copy: '<i copy>', pin: '<i pin>' },
-    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '');
+    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '', o => o.inf || '');
   const S0 = o => Object.assign({ did: 'd1', ox: {}, oo: {}, crs: [], pay: null }, o);
   const ord = o => Object.assign({ id: 'N-1', status: 'new', name: 'Шахло', org: 'Малика', phone: '+998900000000', mode: 'pickup', total: 100, items: [{ name: 'Рис' }] }, o);
   const prim = '<button type="button" class="btn sm" data-act="status">Принять</button>', ghost = '<button type="button" class="btn ghost sm" data-act="scancel">Отменить</button><button type="button" class="btn ghost sm" data-act="pick1">Лист</button>';
@@ -17910,16 +17943,11 @@ await t('выбранное везде залито зелёным, фильтр
   assert.ok(html.includes("L('Ещё районы','Yana rayonlar')") || /Ещё районы/.test(html), 'кнопка «Ещё районы»');
   assert.ok(/data-act="btmore"/.test(html) && /else if\(a==='btmore'\)\{S\.base\.tmore=!S\.base\.tmore;paintSheet\(\)\}/.test(html), 'пустые районы раскрываются и прячутся');
   assert.ok(/fcounts:d\.fcounts\|\|\{\}/.test(html), 'счётчики статусов берутся из ответа сервера');
-  // счётчики заказов: ноль не показываем
-  const ocSrc = html.match(/const oc=(\(n,ru,uz,hot\)=>[^;]*;)/);
-  assert.ok(ocSrc, 'есть oc');
-  const oc = new Function('L', 'return ' + ocSrc[1])((ru) => ru);
-  assert.equal(oc(0, 'Новые', 'Yangi', false), '', 'ноль — пусто');
-  assert.ok(oc(2, 'Новые', 'Yangi', true).includes('<b>2</b> Новые'), 'не ноль — показан');
-  assert.ok(html.includes("(ocs?'<div class=\"osum\">'+ocs+'</div>':'')"), 'все нули — строки нет');
+  // счётчиков «Новые, В работе, На сегодня» больше нет: их заменили нажимаемые этапы
+  assert.ok(!html.includes('class="osum"') && !html.includes('const oc=') && !/\n\.osum\{/.test(css), 'строки счётчиков нет')
   // README
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser, rdDev] = rd.split('## Для разработчика');
-  assert.ok(rdUser.includes('- Выбранное везде выглядит одинаково') && rdUser.includes('пустые спрятаны под «Ещё районы»') && rdUser.includes('счётчик с нулём не показывается'), 'README для пользователя');
+  assert.ok(rdUser.includes('- Выбранное везде выглядит одинаково') && rdUser.includes('пустые спрятаны под «Ещё районы»') && rdUser.includes('Число «Новых» красное, пока они есть'), 'README для пользователя');
   assert.ok(rdDev.includes('**Вид (устройство).**') && rdDev.includes('`fcounts`') && rdDev.includes('`btmore`') && rdDev.includes('`bRow(k,v,lab,n,on)`'), 'README для разработчика');
   const para = rdUser.slice(rdUser.indexOf('- Выбранное везде выглядит одинаково')).split('\n')[0];
   assert.ok(!/магазин|клиент/i.test(para), 'в абзаце для пользователя нет слов «магазин» и «клиент»');

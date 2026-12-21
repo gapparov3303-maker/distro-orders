@@ -471,18 +471,38 @@ button.lrow[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .ord .acts .btn:only-child{flex:0 0 auto}
 .ord .meta:empty{display:none}
 /* «Заказы» у продавца: свёрнутая карточка, сверху номер, покупатель, статус и сумма; детали и второстепенные кнопки видны после нажатия */
-.osum{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
-.oc{display:inline-flex;gap:5px;align-items:baseline;padding:5px 11px;border:1.5px solid var(--edge);border-radius:999px;background:var(--surface);font-size:13px;color:var(--ink-2)}
-.oc b{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
-.oc.hot{border-color:var(--accent);background:var(--accent-soft)}
-.omoney{margin:6px 0 10px;font-size:13px;color:var(--ink-2)}
-.omoney b{color:var(--ink);font-variant-numeric:tabular-nums}
+.ostg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 10px}
+.ostb{appearance:none;display:grid;justify-items:center;gap:2px;min-height:54px;padding:6px 4px;border:1.5px solid var(--edge);border-radius:12px;background:var(--surface);color:var(--ink-2);font:600 12px var(--f-body);cursor:pointer}
+.ostb b{font-size:18px;font-weight:700;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
+.ostb.hot b{color:var(--bad)}
+.ostb[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.ostb[aria-pressed="true"] b{color:var(--accent-ink)}
+.oqbox{margin-top:8px}
+.oqbox input{width:100%}
+.ofsel{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:8px 0 0;font-size:13px;font-weight:600;color:var(--tx)}
+.ofsel span{min-width:0;overflow-wrap:anywhere}
+.ofx{appearance:none;flex:none;border:0;background:none;padding:4px 0;color:var(--bad);font:600 13px var(--f-body);cursor:pointer}
+.ofrow{appearance:none;display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 12px;border:1.5px solid var(--edge);border-radius:10px;background:var(--bg);color:var(--ink);font:600 14px var(--f-body);text-align:left;cursor:pointer}
+.ofrow>span{flex:1 1 auto;min-width:0}
+.ofrow>b{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--ink-2)}
+.ofrow[data-on]{border-color:var(--accent)}
+.ofrow[data-on]>b{color:var(--tx)}
+.ofrow svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:var(--ink-2)}
+.ofrow[aria-expanded="true"] svg{transform:rotate(180deg)}
+.ofopts{display:grid;gap:6px}
+.ofopts.ofch{display:flex;flex-wrap:wrap}
+.ofmore{appearance:none;justify-self:start;border:0;background:none;padding:4px 2px;color:var(--tx);font:600 13px var(--f-body);cursor:pointer}
+.ofin{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2)}
+.ofin input{flex:1 1 auto;min-width:0}
+.ofbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:2px}
+.ototal{margin:10px 0 4px;padding-top:8px;border-top:1px solid var(--line);font-size:13px;font-weight:600;color:var(--ink-2)}
 .ord.sc{padding:0}
 .odh{appearance:none;display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 10px 8px 12px;border:0;border-radius:inherit;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .odh .odn{flex:1 1 0;min-width:0;display:grid;gap:2px}
 .odh .odn b{font-weight:700;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
 .odh .odn small{font-size:12px;font-weight:400;color:var(--ink-2)}
 .odh .odn small.oag{font-weight:600;color:var(--tx)}
+.odh .odn small.oinf{font-weight:500;color:var(--ink)}
 .odh .ods{flex:none;display:grid;gap:3px;justify-items:end;max-width:50%}
 .odh .ods b{font-size:15px;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
 .odh[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
@@ -819,6 +839,8 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .sfbtn.sfcat{flex:1 1 0;min-width:0;justify-content:space-between}
 .sfbtn.sfcat>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sfbtn.on{border-color:var(--accent)}
+.sfbtn.sfic{width:44px;justify-content:center;padding:0}
+.sfic.on[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
 .sfbtn svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .sbdg{min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--surface-2);font-size:13px;display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
 .sfbtn.on .sbdg{background:var(--accent);color:var(--accent-ink)}
@@ -1358,7 +1380,7 @@ div.lgd{cursor:default}
 const $=(s,r)=>(r||document).querySelector(s);
 const MAX_QTY=10000,MAX_LINES=30,MAX_CATS=40,MAX_ITEMS=300;
 const S={
-  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'hub',filter:'all',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
+  view:'shops',as:'',nav:[],navDid:'',navNo:false,shopsCat:'',shopsBz:'',sellerTab:'hub',filter:'',dbt:newDebts(),mdebt:newMyDebt(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
   cfg:clone(DEFAULT),
   form:{name:'',phone:'',mode:'pickup',address:'',date:'',time:'',comment:'',region:'',terr:'',loc:null,fp:'in'},
   region:'',showFar:false,regSent:false,regOnly:null,
@@ -1369,7 +1391,7 @@ const S={
   pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,cd:null,
   stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,
   profile:null,blocked:false,pfBusy:false,
-  pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,
+  pm:false,op:'',oo:{},of:{},oq:'',osq:false,opo:'',otm:false,xbusy:'',pick:null,pickBusy:false,
   fav:[],favT:null,favSeq:0,wait:[],waitBusy:{},rcr:0,rf:null,imp:null,impBusy:false,
   rep:{days:30,data:null,busy:false,err:false,sel:-1,hov:-1,allP:false,tab:false,seq:0,drag:false,skip:0},
   an:{days:30,sh:'',tab:'cats',sort:'sum',all:false,data:null,shops:[],err:false,seq:0},
@@ -1668,7 +1690,7 @@ function resetShopState(){
     admin:false,off:false,profile:null,blocked:false,fav:[],wait:[],rcr:0,rf:null,allOrders:[],stats:{doneSum:0,doneCount:0},
     sellerTab:'hub',pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
     stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
-    pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,imp:null,impBusy:false,regOnly:null,
+    pm:false,op:'',oo:{},of:{},oq:'',osq:false,opo:'',otm:false,xbusy:'',pick:null,pickBusy:false,imp:null,impBusy:false,regOnly:null,
     rep:{days:30,data:null,busy:false,err:false,sel:-1,hov:-1,allP:false,tab:false,seq:0,drag:false,skip:0}
   });
   S.form.region='';
@@ -2996,9 +3018,9 @@ function orderCard(o,m){
     +'<div class="tot">'+(sc?'':'<b>'+money(o.total)+'</b>')+'<span>'+(o.vd?L('продажа отменена','sotuv bekor qilindi'):o.pay?esc(payText(o)):o.far?L('оплата до отправки','joʻnatishdan oldin toʻlov'):noWhen(o)?L('оплата по договорённости','toʻlov kelishuv boʻyicha'):L('оплата при получении','olganda toʻlanadi'))+'</span></div>';
   if(!sc)return '<article class="ord'+(fold?' fold'+(open?' open':''):'')+'" data-st="'+esc(o.status)+'"><div class="otop">'+orderThumbs(o,od)+pill(o)+'</div><div class="ob">'+inner+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
   // hp: в свёрнутой карточке остаётся одна главная кнопка (или окно оплаты/выбора доставщика), остальные кнопки и детали показываются после раскрытия
-  const id=esc(o.id),hp=/class="btn\s+sm"|class="payb"/.test(acts);
+  const id=esc(o.id),hp=/class="btn\s+sm"|class="payb"/.test(acts),oi=ordInfo(o);
   return '<article class="ord sc'+(o.status==='new'?' is-new':'')+(fold?' fold'+(open?' open':''):'')+(ex?' ex':'')+(hp?' hp':'')+'" data-st="'+esc(o.status)+'">'
-    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small>'+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')+'</span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
+    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small>'+(oi?'<small class="oinf">'+esc(oi)+'</small>':'')+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')+'</span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
     +'<div class="ob"><div class="odet" id="od-'+id+'"'+(ex?'':' hidden')+'><div class="otop">'+orderThumbs(o,od)+'</div>'+inner+'</div>'+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
 }
 /* раскрыть или свернуть карточку заказа без перерисовки: список не прыгает, поля оплаты не теряют ввод */
@@ -3156,7 +3178,7 @@ function paintTabs(){
 /* открыть раздел продавца из меню: из любого места приложения. still: нажатие в столбике разделов или на переключатель «Продажи / Доставка»: экран не двигается (иначе из меню, «Назад», входа в компанию — сверху) */
 function sellerOpen(tab,still){
   S.sellerTab=tab;S.sc=null;S.spanel='';S.op='';S.pay=null;S.cp=null;S.pcat='';
-  if(tab==='orders'||tab==='aord'){S.filter='all';S.oag=''}   // «Заказы» всегда открываются с пунктом «Все»: вход в компанию, смена компании, возврат на вкладку
+  if(tab==='orders'||tab==='aord'){S.filter='';S.oag='';S.of={};S.oq='';S.osq=false;S.opo='';S.otm=false}   // «Заказы» всегда открываются без фильтров на первом этапе, где есть заказы: вход в компанию, смена компании, возврат на вкладку
   if(tab==='debts')S.dbt.open=null;
   if(S.view!=='seller')go('seller',still?{keep:true}:undefined);
   else{paintTabs();paintSeller();if(!still)window.scrollTo(0,0)}   // нажатие на кнопку раздела: экран плавно едет к ней, а не прыгает наверх
@@ -3172,7 +3194,7 @@ function sellerOpen(tab,still){
 function paintSeller(){
   const b=$('#sbody');if(!b)return;
   if(S.sellerTab==='hub'){b.innerHTML='';return}   // список разделов рисует полоска сверху (paintBar), чтобы числа не отставали
-  if(ordTab())b.innerHTML=ordersHTML();
+  if(ordTab()){const ae=document.activeElement;if(ae&&ae.id==='oq'&&$('#olist'))paintOlist();else b.innerHTML=ordersHTML()}   // пока печатают в поиске, поле не трогаем
   else if(S.sellerTab==='prod')b.innerHTML=prodHTML();
   else if(S.sellerTab==='stock')b.innerHTML=stockHTML();
   else if(S.sellerTab==='debts')b.innerHTML=debtsHTML();
@@ -3185,7 +3207,10 @@ function paintSeller(){
   else b.innerHTML=settingsHTML();
   paintSave();
 }
-/* верхняя строка «Заказов»: «Фильтр: …» и «Ещё»; под ней открывается список статусов с числом заказов, а в «Ещё» сборочный лист и выгрузка в Excel */
+/* «Заказы» продавца сверху вниз: вкладки (Все, По звонку, От агентов), четыре этапа с числами (Новые, В работе, Готовы, Закрытые: нажал и видишь их заказы),
+   строка «Фильтр +N», лупа и «⋯» (сборочный лист и Excel), под ней одной строкой что выбрано и «✕ Сбросить», список и под ним сколько заказов на экране и на какую сумму.
+   В «Фильтре» семь пунктов, каждый одной строкой со своим значением: «Когда выдать», «Доставка или самовывоз», «Оплата», «Район или город», «Агент», «Доставщик», «Сумма заказа».
+   Раскрывается только нажатый пункт. Числа у этапов и у вариантов считаются с учётом остальных выбранных фильтров. */
 const ordAct=o=>o.status==='new'||o.status==='accepted'||o.status==='ready';
 /* «Все» и «От агентов» — один экран заказов: у второго в списке только заказы, которые принял агент */
 const ordTab=()=>S.sellerTab==='orders'||S.sellerTab==='aord';
@@ -3197,47 +3222,154 @@ function ordAgents(){
   return [...m.values()].sort((a,b)=>a.n.localeCompare(b.n));
 }
 const ordAgentOf=o=>o.agn?(o.agk||o.agn):'';
-/* заказы вкладки с учётом выбранного агента (S.oag); статус фильтрует ordersHTML */
+/* заказы вкладки с учётом выбранного агента (S.oag) */
 const ordBase=()=>{const k=S.oag||'';return k?ordTabBase().filter(o=>ordAgentOf(o)===k):ordTabBase()};
-function ordCounts(){
-  const all=ordBase();
-  return {active:all.filter(ordAct).length,done:all.filter(o=>o.status==='done').length,cancelled:all.filter(o=>o.status==='cancelled').length,all:all.length};
+const ORD_ST=[['new','Новые','Yangi'],['work','В работе','Ishlanmoqda'],['ready','Готовы','Tayyor'],['closed','Закрытые','Yopilgan']];
+const ordStOf=o=>o.status==='new'?'new':o.status==='accepted'?'work':o.status==='ready'?'ready':'closed';
+const ordTerr=o=>o.tn||(o.bs&&o.bs.terr)||'';   // район или город покупателя из общей базы
+const ordCrOf=o=>o.crn?(o.cr||o.crn):'';
+const ordDig=v=>String(v||'').replace(/\D/g,'');
+/* «Когда выдать»: с какого по какой день (по дате, на которую покупатель просил заказ) */
+function ordDayRange(v){
+  const d=shopNow(),t=ymd(d);
+  if(v==='today')return [t,t];
+  d.setDate(d.getDate()+1);
+  if(v==='tom'){const m=ymd(d);return [m,m]}
+  if(v==='week'){d.setDate(d.getDate()+5);return [t,ymd(d)]}
+  const x=(S.of&&(S.of||{}).dv)||'';
+  return v==='d'&&/^\d{4}-\d{2}-\d{2}$/.test(x)?[x,x]:null;
 }
-const ordFilters=()=>[['active',L('Активные','Faol')],['done',L('Завершены','Yakunlangan')],['cancelled',L('Отменены','Bekor qilingan')],['all',L('Все','Hammasi')]];
-function ordBarHTML(){
-  const c=ordCounts(),fl=ordFilters(),cur=fl.find(f=>f[0]===S.filter)||fl[0],ag=S.oag&&ordAgents().find(a=>a.k===S.oag);
-  return '<div class="sfbar">'
-    +'<button type="button" class="sfbtn sfcat on" data-act="opanel" data-v="st" aria-expanded="'+(S.op==='st')+'" aria-controls="opanel"><span class="ofl">'+ICO.filt+'<span class="oft">'+L('Фильтр: ','Filtr: ')+cur[1]+(ag?' · '+esc(ag.n):'')+'</span></span><span class="ofr"><span class="sbdg">'+c[cur[0]]+'</span>'+ICO.chev+'</span></button>'
-    +'<button type="button" class="sfbtn" data-act="opanel" data-v="more" aria-expanded="'+(S.op==='more')+'" aria-controls="opanel"><span class="ofd" aria-hidden="true">⋯</span><span>'+L('Ещё','Yana')+'</span></button>'
-    +'</div><div class="spanel" id="opanel"'+(S.op?'':' hidden')+'>'+ordPanelHTML(c,fl)+'</div>';
+const ordSumMin=()=>{const f=S.of||{};const n=Math.floor(Number(f.sum==='own'?f.sv:f.sum)||0);return n>0?n:0};
+/* сколько фильтров выбрано (поиск не считается: он виден в своём поле) */
+function ordFiltN(){
+  const f=S.of||{};
+  return (f.day&&ordDayRange(f.day)?1:0)+(f.mode?1:0)+(f.pay?1:0)+(f.terr?1:0)+(f.cr?1:0)+(ordSumMin()?1:0)+(S.oag?1:0);
 }
-function ordPanelHTML(c,fl){
-  if(S.op==='st'){
-    const ags=ordAgents(),opt=(k,n,cnt)=>'<button type="button" class="sopt" data-act="oagf" data-v="'+esc(k)+'" aria-pressed="'+((S.oag||'')===k)+'"><span>'+esc(n)+'</span><b>'+cnt+'</b></button>';
-    return '<h4>'+L('Статус','Holati')+'</h4>'+fl.map(f=>'<button type="button" class="sopt" data-act="filter" data-v="'+f[0]+'" aria-pressed="'+(S.filter===f[0])+'"><span>'+f[1]+'</span><b>'+c[f[0]]+'</b></button>').join('')
-      +(ags.length?'<h4>'+L('Агент','Agent')+'</h4>'+opt('',S.sellerTab==='aord'?L('Все агенты','Barcha agentlar'):L('Все заказы','Barcha buyurtmalar'),ordTabBase().length)+ags.map(a=>opt(a.k,a.n,a.c)).join(''):'');
+/* заказ проходит все фильтры и поиск, кроме skip (для чисел у вариантов одного пункта) */
+function ordPass(o,skip){
+  const f=S.of||{};
+  if(skip!=='day'&&f.day){const r=ordDayRange(f.day),d=String(o.pickupAt||'').slice(0,10);if(r&&!(d&&d>=r[0]&&d<=r[1]))return false}
+  if(skip!=='mode'&&f.mode&&(f.mode==='delivery')!==(o.mode==='delivery'))return false;
+  if(skip!=='pay'&&f.pay&&(f.pay==='open'?!o.dop:!(o.pay&&o.pay.m===f.pay)))return false;
+  if(skip!=='terr'&&f.terr&&(f.terr==='-'?ordTerr(o)!=='':ordTerr(o)!==f.terr))return false;
+  if(skip!=='cr'&&f.cr&&(f.cr==='-'?ordCrOf(o)!=='':ordCrOf(o)!==f.cr))return false;
+  if(skip!=='sum'){const m=ordSumMin();if(m&&(Number(o.total)||0)<m)return false}
+  const q=String(S.oq||'').trim().toLowerCase();
+  if(q){const dq=ordDig(q);if(![o.id,o.name,o.org].some(v=>String(v||'').toLowerCase().includes(q))&&!(dq.length>=3&&ordDig(o.phone).includes(dq)))return false}
+  return true;
+}
+const ordPool=skip=>ordBase().filter(o=>ordPass(o,skip));
+/* открытый этап: выбранный, иначе первый, где есть заказы (Новые, В работе, Готовы) */
+function ordStage(){
+  if(ORD_ST.some(x=>x[0]===S.filter))return S.filter;
+  const p=ordPool();
+  return ['new','work','ready'].find(k=>p.some(o=>ordStOf(o)===k))||'new';
+}
+function ordCounts(){const c={new:0,work:0,ready:0,closed:0};ordPool().forEach(o=>{c[ordStOf(o)]++});return c}
+function ordList(){
+  const st=ordStage(),l=ordPool().filter(o=>ordStOf(o)===st);
+  if(st==='closed')l.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+  else l.sort((a,b)=>String(a.pickupAt).localeCompare(String(b.pickupAt))||String(a.createdAt).localeCompare(String(b.createdAt)));
+  return l;
+}
+/* пункты «Фильтра»: ключ, название, варианты [значение, надпись, число]; list — строки с числами, иначе кнопки-чипы */
+function ordRows(){
+  const st=ordStage(),inSt=k=>ordBase().filter(o=>ordStOf(o)===st&&ordPass(o,k)),cnt=(l,fn)=>l.filter(fn).length;
+  const rows=[
+    {k:'day',n:L('Когда выдать','Qachon topshirish'),o:[['',L('Любой день','Istalgan kun')],['today',L('Сегодня','Bugun')],['tom',L('Завтра','Ertaga')],['week',L('7 дней','7 kun')],['d',L('Выбрать день','Kun tanlash')]]},
+    {k:'mode',n:L('Доставка или самовывоз','Yetkazish yoki olib ketish'),o:[['',L('Все','Hammasi')],['delivery',L('Доставка','Yetkazib berish')],['pickup',L('Самовывоз','Olib ketish')]]},
+    {k:'pay',n:L('Оплата','Toʻlov'),o:[['',L('Любая','Istalgan')]].concat(['cash','card','bank','credit'].map(m=>[m,L(PAYN[m][0],PAYN[m][1])])).concat([['open',L('Неоплаченные','Toʻlanmagan')]])}
+  ];
+  const lt=inSt('terr'),tm=new Map();
+  lt.forEach(o=>{const t=ordTerr(o);if(t)tm.set(t,(tm.get(t)||0)+1)});
+  const nt=cnt(lt,o=>!ordTerr(o));
+  if(tm.size||(S.of||{}).terr)rows.push({k:'terr',n:L('Район или город','Tuman yoki shahar'),list:true,o:[['',L('Все районы','Barcha tumanlar'),lt.length]].concat([...tm].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>[x[0],x[0],x[1]])).concat((S.of||{}).terr&&(S.of||{}).terr!=='-'&&!tm.has((S.of||{}).terr)?[[(S.of||{}).terr,(S.of||{}).terr,0]]:[]).concat(nt||(S.of||{}).terr==='-'?[['-',L('Без района','Tumansiz'),nt]]:[])});
+  const ags=ordAgents();
+  if(ags.length){const la=ordTabBase().filter(o=>ordStOf(o)===st&&ordPass(o));rows.push({k:'ag',n:L('Агент','Agent'),list:true,o:[['',S.sellerTab==='aord'?L('Все агенты','Barcha agentlar'):L('Все заказы','Barcha buyurtmalar'),la.length]].concat(ags.map(a=>[a.k,a.n,cnt(la,o=>ordAgentOf(o)===a.k)]))})}
+  const lc=inSt('cr'),cm=new Map();
+  lc.forEach(o=>{const k=ordCrOf(o);if(k){const x=cm.get(k)||{n:o.crn,c:0};x.c++;cm.set(k,x)}});
+  ordBase().forEach(o=>{const k=ordCrOf(o);if(k&&!cm.has(k))cm.set(k,{n:o.crn,c:0})});
+  if(cm.size||(S.of||{}).cr)rows.push({k:'cr',n:L('Доставщик','Yetkazuvchi'),list:true,o:[['',L('Все','Hammasi'),lc.length]].concat([...cm].sort((a,b)=>a[1].n.localeCompare(b[1].n)).map(([k,x])=>[k,x.n,x.c])).concat([['-',L('Без доставщика','Yetkazuvchisiz'),cnt(lc,o=>!ordCrOf(o))]])});
+  rows.push({k:'sum',n:L('Сумма заказа','Buyurtma summasi'),o:[['',L('Любая','Istalgan')],['500000',L('от 500 тыс','500 mingdan')],['1000000',L('от 1 млн','1 mln dan')],['3000000',L('от 3 млн','3 mln dan')],['own',L('Своя','Oʻzingiz')]]});
+  return rows;
+}
+const ordVal=r=>r.k==='ag'?(S.oag||''):((S.of||{})[r.k]||'');
+/* что сейчас выбрано в пункте: для строки пункта и для строки «что выбрано» над списком */
+function ordValTxt(r){
+  const v=ordVal(r);
+  if(r.k==='day'&&v==='d')return ordDayRange('d')?fDay((S.of||{}).dv):L('Выбрать день','Kun tanlash');
+  if(r.k==='sum'&&v==='own')return ordSumMin()?L('от ','')+money(ordSumMin())+L('',' dan'):L('Своя','Oʻzingiz');
+  const x=r.o.find(y=>y[0]===v);
+  return x?x[1]:v;
+}
+function ordRowHTML(r){
+  const v=ordVal(r),open=S.opo===r.k,on=!!v&&!(r.k==='day'&&!ordDayRange(v))&&!(r.k==='sum'&&!ordSumMin());
+  let h='<button type="button" class="ofrow" data-act="ofrow" data-v="'+r.k+'" aria-expanded="'+open+'"'+(on?' data-on="1"':'')+'><span>'+esc(r.n)+'</span><b>'+esc(ordValTxt(r))+'</b>'+ICO.chev+'</button>';
+  if(!open)return h;
+  const set=(x,cls)=>'<button type="button" class="'+cls+'" data-act="ofset" data-k="'+r.k+'" data-v="'+esc(x[0])+'" aria-pressed="'+(v===x[0])+'">'+(cls==='sopt'?'<span>'+esc(x[1])+'</span><b>'+x[2]+'</b>':esc(x[1]))+'</button>';
+  if(r.list){
+    const many=r.k==='terr'&&r.o.length>7&&!S.otm,sh=many?r.o.filter((x,i)=>i<6||x[0]===v):r.o;
+    h+='<div class="ofopts">'+sh.map(x=>set(x,'sopt')).join('')+(r.k==='terr'&&r.o.length>7?'<button type="button" class="ofmore" data-act="otm">'+(S.otm?L('Свернуть','Yigʻish'):L('Ещё районы','Yana tumanlar'))+'</button>':'')+'</div>';
+    return h;
   }
+  h+='<div class="ofopts ofch">'+r.o.map(x=>set(x,'chip')).join('')+'</div>';
+  if(r.k==='day')h+=v==='d'?'<div class="ofin"><input type="date" id="od-d" value="'+esc((S.of||{}).dv||'')+'" aria-label="'+esc(L('День выдачи','Topshirish kuni'))+'"></div>':hintD('День, на который покупатель просил заказ.','Xaridor buyurtmani soʻragan kun.');
+  if(r.k==='pay'&&v==='open')h+=hintD('Выданы в долг, и долг ещё не закрыт.','Qarzga berilgan va qarz hali yopilmagan.');
+  if(r.k==='sum'&&v==='own')h+='<div class="ofin"><label for="od-s">'+L('Сумма от','Summa')+'</label><input type="number" id="od-s" inputmode="numeric" min="0" step="1000" value="'+esc((S.of||{}).sv||'')+'" placeholder="1000000"><span>'+L('сум','soʻmdan')+'</span></div>';
+  return h;
+}
+/* строка «что выбрано» над списком: значения выбранных пунктов через точку */
+function ordFiltTxt(){
+  return ordRows().filter(r=>{const v=ordVal(r);return v&&!(r.k==='day'&&!ordDayRange(v))&&!(r.k==='sum'&&!ordSumMin())}).map(ordValTxt).join(' · ');
+}
+function ordBarHTML(){
+  const n=ordFiltN(),lab=L('Фильтр','Filtr')+(n?' +'+n:'');
+  return '<div class="sfbar">'
+    +'<button type="button" class="sfbtn sfcat'+(n?' on':'')+'" data-act="opanel" data-v="st" aria-expanded="'+(S.op==='st')+'" aria-controls="opanel"><span class="ofl">'+ICO.filt+'<span class="oft">'+lab+'</span></span><span class="ofr">'+ICO.chev+'</span></button>'
+    +'<button type="button" class="sfbtn sfic'+(S.osq?' on':'')+'" data-act="osq" aria-pressed="'+!!S.osq+'" aria-label="'+L('Поиск','Qidiruv')+'" title="'+L('Поиск','Qidiruv')+'">'+ICO.srch+'</button>'
+    +'<button type="button" class="sfbtn sfic" data-act="opanel" data-v="more" aria-expanded="'+(S.op==='more')+'" aria-controls="opanel" aria-label="'+L('Ещё','Yana')+'" title="'+L('Ещё','Yana')+'"><span class="ofd" aria-hidden="true">⋯</span></button>'
+    +'</div>'
+    +(S.osq?'<div class="oqbox"><input type="search" id="oq" enterkeyhint="search" autocomplete="off" value="'+esc(S.oq||'')+'" placeholder="'+esc(L('Имя, телефон или № заказа','Ism, telefon yoki buyurtma №'))+'" aria-label="'+esc(L('Поиск заказа','Buyurtmani qidirish'))+'"></div>':'')
+    +'<div class="spanel" id="opanel"'+(S.op?'':' hidden')+'>'+ordPanelHTML()+'</div>'
+    +(n?'<div class="ofsel"><span>'+esc(ordFiltTxt())+'</span><button type="button" class="ofx" data-act="ofclr">✕ '+L('Сбросить','Tozalash')+'</button></div>':'');
+}
+function ordPanelHTML(){
+  if(S.op==='st')return ordRows().map(ordRowHTML).join('')
+    +'<div class="ofbtns"><button type="button" class="btn ghost" data-act="ofclr">'+L('Сбросить','Tozalash')+'</button><button type="button" class="btn" data-act="opanel" data-v="st">'+L('Показать ','Koʻrsatish: ')+ordList().length+'</button></div>';
   if(S.op==='more')return '<h4>'+L('Сборка и выгрузка','Yigʻish va yuklash')+'</h4>'+xtoolsHTML();
   return '';
 }
+function ordStagesHTML(){
+  const c=ordCounts(),st=ordStage();
+  return '<div class="ostg" role="group" aria-label="'+esc(L('Этапы заказа','Buyurtma bosqichlari'))+'">'+ORD_ST.map(x=>'<button type="button" class="ostb'+(x[0]==='new'&&c.new?' hot':'')+'" data-act="filter" data-v="'+x[0]+'" aria-pressed="'+(st===x[0])+'"><b>'+c[x[0]]+'</b><span>'+L(x[1],x[2])+'</span></button>').join('')+'</div>';
+}
+/* «3 заказа на 1 420 120 сум» под списком: только то, что сейчас на экране */
+function ordTotTxt(n,sum){
+  const a=n%10,b=n%100,w=a===1&&b!==11?'заказ':a>=2&&a<=4&&(b<12||b>14)?'заказа':'заказов';
+  return L(n+' '+w+' на '+money(sum),n+' ta buyurtma, '+money(sum));
+}
+const ORD_EMPTY={new:['Новых заказов нет','Yangi buyurtma yoʻq'],work:['В работе заказов нет','Ishlanayotgan buyurtma yoʻq'],ready:['Готовых заказов нет','Tayyor buyurtma yoʻq'],closed:['Закрытых заказов пока нет','Yopilgan buyurtma hozircha yoʻq']};
+function ordListHTML(){
+  const st=ordStage(),list=ordList(),all=ordTabBase();
+  if(!all.length)return '<div class="empty"><b>'+(S.sellerTab==='aord'?L('Заказов от агентов пока нет','Agentlardan hozircha buyurtma yoʻq'):L('Заказов пока нет','Hozircha buyurtma yoʻq'))+'</b>'+L('Когда покупатель оформит заказ, он появится здесь с составом, адресом и телефоном.','Xaridor buyurtma berganda, u shu yerda tarkibi, manzili va telefoni bilan paydo boʻladi.')+'</div>';
+  if(!list.length){
+    if(ordFiltN()||String(S.oq||'').trim())return '<div class="empty"><b>'+L('Под эти условия заказов нет','Bu shartlarga mos buyurtma yoʻq')+'</b>'+L('Уберите часть фильтров или другой этап сверху.','Filtrlarning bir qismini olib tashlang yoki yuqoridan boshqa bosqichni tanlang.')+'<div style="margin-top:10px"><button type="button" class="btn ghost sm" data-act="ofclr">'+L('Сбросить фильтры','Filtrlarni tozalash')+'</button></div></div>';
+    return '<div class="empty"><b>'+L(ORD_EMPTY[st][0],ORD_EMPTY[st][1])+'</b>'+L('Выберите другой этап сверху.','Yuqoridan boshqa bosqichni tanlang.')+'</div>';
+  }
+  const sum=list.reduce((s,o)=>s+(Number(o.total)||0),0);
+  return '<div class="ordlist">'+list.map(o=>orderCard(o,'seller')).join('')+'</div><div class="ototal">'+ordTotTxt(list.length,sum)+'</div>';
+}
 const paintObar=()=>{const b=$('#obar');if(b)b.innerHTML=ordBarHTML();else paintSeller()};
+/* поиск: пока человек печатает, поле не перерисовывается, меняются только этапы и список */
+const paintOlist=()=>{const g=$('#ostg'),l=$('#olist');if(g&&l){g.innerHTML=ordStagesHTML();l.innerHTML=ordListHTML()}else paintSeller()};
 function ordersHTML(){
-  const all=ordBase(),today=ymd(shopNow()),act=ordAct;
-  const nNew=all.filter(o=>o.status==='new').length;
-  const nWork=all.filter(o=>o.status==='accepted').length;
-  const nToday=all.filter(o=>act(o)&&String(o.pickupAt).slice(0,10)===today).length;
-  const sum=Number(S.stats.doneSum)||0;
-  // счётчик с нулём не показываем: строка появляется, только когда что-то есть
-  const oc=(n,ru,uz,hot)=>n>0?'<span class="oc'+(hot?' hot':'')+'"><b>'+n+'</b> '+L(ru,uz)+'</span>':'';
-  const ocs=oc(nNew,'Новые','Yangi',nNew>0)+oc(nWork,'В работе','Ishlanmoqda')+oc(nToday,'На сегодня','Bugunga');
-  let h='<div id="obar">'+ordBarHTML()+'</div>';
-  h+=(ocs?'<div class="osum">'+ocs+'</div>':'')+'<div class="omoney">'+L('Завершено на сумму: ','Yakunlangan summa: ')+'<b>'+money(sum)+'</b></div>';
-  let list=all.filter(o=>S.filter==='all'?true:S.filter==='active'?act(o):o.status===S.filter);
-  if(S.filter==='active')list.sort((a,b)=>String(a.pickupAt).localeCompare(String(b.pickupAt))||String(a.createdAt).localeCompare(String(b.createdAt)));
-  else list.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
-  if(!list.length)h+='<div class="empty"><b>'+(all.length?L('В этом списке пусто','Bu roʻyxat boʻsh'):S.sellerTab==='aord'?L('Заказов от агентов пока нет','Agentlardan hozircha buyurtma yoʻq'):L('Заказов пока нет','Hozircha buyurtma yoʻq'))+'</b>'+(all.length?L('Выберите другой фильтр.','Boshqa filtrni tanlang.'):L('Когда покупатель оформит заказ, он появится здесь с составом, адресом и телефоном.','Xaridor buyurtma berganda, u shu yerda tarkibi, manzili va telefoni bilan paydo boʻladi.'))+'</div>';
-  else h+='<div class="ordlist">'+list.map(o=>orderCard(o,'seller')).join('')+'</div>';
-  return h;
+  if(!ORD_ST.some(x=>x[0]===S.filter)&&ordTabBase().length)S.filter=ordStage();   // этап выбирается один раз при открытии и дальше не прыгает
+  return '<div id="ostg">'+ordStagesHTML()+'</div><div id="obar">'+ordBarHTML()+'</div><div id="olist">'+ordListHTML()+'</div>';
+}
+/* строка под номером заказа: доставка или самовывоз, район или город покупателя, как оплатили */
+function ordInfo(o){
+  const p=o.pay&&PAYN[o.pay.m]?L(PAYN[o.pay.m][0],PAYN[o.pay.m][1]).toLowerCase():'';
+  return [o.far?L('Дальняя доставка','Uzoq yetkazish'):o.mode==='delivery'?L('Доставка','Yetkazib berish'):noWhen(o)?'':L('Самовывоз','Olib ketish'),ordTerr(o),p].filter(Boolean).join(' · ');
 }
 /* ---------- оплата при выдаче и долги ---------- */
 const PAYN={cash:['Наличные','Naqd'],card:['Карта','Karta'],bank:['Перечисление','Oʻtkazma'],credit:['В долг','Qarzga'],later:['При получении','Olganda']};
@@ -6357,6 +6489,7 @@ function repHTML(){
   }
   h+='<div class="xtools">'+xbtn('report')+'</div>'
     +'<p class="rnote" style="margin:0 0 4px">'+L('Период: '+fDay(r.from)+' — '+fDay(r.to)+'. В отчёт попадают заказы со статусом «Выдан» или «Доставлен», по дню завершения.','Davr: '+fDay(r.from)+' — '+fDay(r.to)+'. Hisobotga «Topshirildi» yoki «Yetkazildi» holatidagi buyurtmalar kiradi, yakunlangan kun boʻyicha.')+'</p>';
+  if(Number(S.stats&&S.stats.doneSum)>0)h+='<p class="rnote">'+L('Завершено за всё время: ','Hamma vaqt davomida yakunlangan: ')+'<b>'+esc(money(S.stats.doneSum))+'</b></p>';   // раньше эта строка стояла в «Заказах»
   if(r.since>r.from)h+='<p class="rnote">'+L('Отчёт ведётся с '+fDay(r.since)+', раньше данных нет.','Hisobot '+fDay(r.since)+' dan yuritiladi, undan oldin maʼlumot yoʻq.')+'</p>';
   if(r.thin)h+='<p class="rnote">'+L('Данных пока мало: чем дольше работает бот, тем точнее цифры и подсказки.','Maʼlumot hozircha kam: bot qancha uzoq ishlasa, raqamlar va maslahatlar shuncha aniq boʻladi.')+'</p>';
   if(!r.tot.n){
@@ -6983,6 +7116,7 @@ function applyOrder(o,stats,did){
     if(!(x.id===o.id&&(!hub||(x.did||S.did)===did)))return x;
     const m=Object.assign({},x,o);
     ['cr','crn','crAt','crp','ship','pay','sent','got','fee','sub'].forEach(k=>{if(!(k in o))delete m[k]});
+    if(!(m.pay&&m.pay.m==='credit'))delete m.dop;else if(!('dop' in o)&&!(x.pay&&x.pay.m==='credit'))m.dop=1;   // выдали в долг: «Неоплаченные» сразу, без перезагрузки
     return m;
   });
   if(did===S.did){S.allOrders=upd(S.allOrders,false);if(stats)S.stats=stats}
@@ -8419,6 +8553,7 @@ const ICO={
   chev:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>',
   pin:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
   cart:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 4.5h2.2l2.1 10.5h9.7l2-7.5H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/></svg>',
+  srch:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>',
   filt:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
   nw:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></svg>',
   sleep:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></svg>',
@@ -10964,7 +11099,11 @@ document.addEventListener('click',e=>{
     markAddr();
   }
   else if(a==='filter'){S.filter=t.dataset.v;S.op='';paintSeller()}
-  else if(a==='oagf'){S.oag=t.dataset.v||'';S.op='';paintSeller()}
+  else if(a==='ofrow'){S.opo=S.opo===t.dataset.v?'':t.dataset.v;paintObar()}
+  else if(a==='ofset'){const k=t.dataset.k,v=t.dataset.v||'';if(k==='ag')S.oag=v;else S.of[k]=v;if(!((k==='day'&&v==='d')||(k==='sum'&&v==='own')))S.opo='';paintSeller()}
+  else if(a==='otm'){S.otm=!S.otm;paintObar()}
+  else if(a==='ofclr'){S.of={};S.oag='';S.opo='';paintSeller()}
+  else if(a==='osq'){S.osq=!S.osq;if(!S.osq)S.oq='';paintSeller();if(S.osq){const q=$('#oq');if(q)q.focus()}}
   else if(a==='opanel'){S.op=S.op===t.dataset.v?'':t.dataset.v;paintObar()}
   else if(a==='otog'){
     const k=okey(t.dataset.id,t.dataset.d||S.did),on=!S.oo[k];
@@ -11127,6 +11266,9 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='q'){S.q=t.value;paintGrid()}
+  else if(t.id==='oq'){S.oq=t.value;paintOlist()}
+  else if(t.id==='od-d'){S.of.dv=t.value;paintOlist()}
+  else if(t.id==='od-s'){S.of.sv=t.value;paintOlist()}
   else if(t.id==='fb-t'){S.fb.text=t.value;const c=$('#fb-cnt');if(c)c.textContent=t.value.length+' / '+FB_LEN}
   else if(t.id==='bs-name')S.bs.name=t.value
   else if(t.id==='bs-ph')S.bs.tel=t.value
@@ -11290,7 +11432,8 @@ document.addEventListener('input',e=>{
 
 document.addEventListener('change',e=>{
   const t=e.target;
-  if(t&&t.type==='file'&&t.dataset.imp){
+  if(t&&(t.id==='od-d'||t.id==='od-s')){if(S.view==='seller'&&ordTab())paintSeller()}   // день или сумма выбраны: обновляются строка пункта и «что выбрано»
+  else if(t&&t.type==='file'&&t.dataset.imp){
     const f=t.files&&t.files[0];
     if(f)importFile(f);
     try{t.value=''}catch(x){}
