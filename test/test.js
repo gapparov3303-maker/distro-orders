@@ -9238,8 +9238,8 @@ await t('вкладки на экране: «Входящие», группы в
   // страж: каждый подраздел из настоящего списка sellerSubs входит ровно в одну группу, и в таблице нет лишних
   const real = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека')), gr = html.slice(html.indexOf('const SELL_GR='), html.indexOf('const SELL_SHORT='));
   const inGr = [...gr.matchAll(/\['g[a-z]',\['[^\]]*'\],\[([^\]]*)\]\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z]+)'/g)].map(x => x[1]));
-  for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'calls', 'aord', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length, 1, 'подраздел ' + id + ' ровно в одной группе'); }
-  assert.equal(inGr.length, 13, 'в группах все тринадцать подразделов'); assert.ok(!html.includes('SELL_ALIAS') && !html.includes('repSwitchHTML'), 'таблицы замен и переключателя отчётов нет');
+  for (const id of ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'goals', 'calls', 'aord', 'dstat', 'reports', 'comm', 'trash', 'settings']) { assert.ok(real.includes("'" + id + "'"), 'в sellerSubs есть ' + id); assert.equal(inGr.filter(x => x === id).length, 1, 'подраздел ' + id + ' ровно в одной группе'); }
+  assert.equal(inGr.length, 14, 'в группах все четырнадцать подразделов («Цели» в «Команде»)'); assert.ok(!html.includes('SELL_ALIAS') && !html.includes('repSwitchHTML'), 'таблицы замен и переключателя отчётов нет');
   // тексты: README и «О нас» называют новую структуру и новые имена подразделов
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), userPart = rd.split('## Для разработчика')[0];
   for (const x of ['Разделы продавца списком сверху вниз', 'Компания продавца открывается на списке разделов', 'Внутри раздела ряда вкладок больше нет', '«Заказы» (Все, «По звонку»)', '«Товары» (Каталог, Остатки)', '«Команда» (Агенты, Доставщики', '«Деньги» (Долги и «Комиссия»', '«Отчёты» (Продажи, Доставка)', '«Настройки» (у владельца площадки ещё «Корзина»)', 'кроме «По звонку» (это просто список записей доставщиков', 'Названия по-узбекски: Buyurtma, Tovarlar, Jamoa, Pul, Hisobotlar, Sozlamalar; подразделы «Hammasi», «Qoʻngʻiroq»; «Sotuvlar», «Yetkazish»', 'под ним серым что внутри (например «Агенты · Доставщики»)', 'Нажатие на подраздел экран не двигает', '☰ → «Моя компания» → «Команда» → «Агенты»', 'Карточка «Что пора закупать» переехала из «Отчётов» в «Остатки»', 'Продавец → Настройки']) assert.ok(userPart.includes(x), 'README: ' + x);
@@ -12695,7 +12695,7 @@ await t('вкладки компании: Заказы · Каталог · Ос
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const subs = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека'));
   const ids = [...subs.matchAll(/\['(\w+)',L\('/g)].map(m => m[1]);
-  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'calls', 'aord', 'dstat', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
+  assert.deepStrictEqual(ids, ['orders', 'prod', 'stock', 'debts', 'dlv', 'agents', 'goals', 'calls', 'aord', 'dstat', 'reports', 'comm', 'trash', 'settings'], 'порядок вкладок');
   assert.ok(/\['prod',L\('Каталог','Katalog'\)/.test(subs) && !/Товары/.test(subs), 'вкладка называется «Каталог»');
 });
 
@@ -16791,18 +16791,18 @@ await t('Кольцо из дуг («Продажи и заказы»): прос
 await t('доставка: вкладки в один ряд — Продажа, Заказы (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
   const names = f => f.crTabs().map(x => x[0]);
   const ru = crEnv('ru');
-  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Продажа'], ['calls', 'По звонку'], ['money', 'Деньги']], 'агент: три вкладки, «Итогов» нет');
-  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Sotuv', 'Qoʻngʻiroq', 'Pul']);
+  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Продажа'], ['calls', 'По звонку'], ['money', 'Деньги'], ['goals', 'Мои цели']], 'агент: четыре вкладки, «Итогов» нет; «Мои цели» есть всегда');
+  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Sotuv', 'Qoʻngʻiroq', 'Pul', 'Maqsadlarim']);
   const plain = crEnv('ru', { hub: { me: {} } });
-  assert.deepEqual(names(plain), ['today', 'money'], 'без права записывать вкладки «Заказы» нет');
+  assert.deepEqual(names(plain), ['today', 'money', 'goals'], 'без права записывать вкладки «Заказы» нет');
   plain.S.cr.calls = [{ id: 'q1' }, { id: 'q2' }];
-  assert.deepEqual([names(plain), plain.crTabs()[1][2]], [['today', 'calls', 'money'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
+  assert.deepEqual([names(plain), plain.crTabs()[1][2]], [['today', 'calls', 'money', 'goals'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
   // значки: «Продажа» — заказы без доставщика; «Деньги» — вопросы по сдаче, просрочка и просроченные должники (красный значок)
   const e = crEnv('ru');
   e.S.cr.orders = [crOrd('N-1', 'ready'), crOrd('N-2', 'ready', { crn: 'Азиз' }), crOrd('N-3', 'ready'), crOrd('N-4', 'done')];
   Object.assign(e.S.cr, { ask: 2, late: 3 }); e.S.cr.dbt.late = 4;
   const tb = e.crTabs();
-  assert.deepEqual([tb[0][2], tb[2][2], tb[2][3], tb.length], [2, 7, 'warn', 3], 'свободных 2; к деньгам 2 вопроса + просрочка + 4 должника = 7');
+  assert.deepEqual([tb[0][2], tb[2][2], tb[2][3], tb.length], [2, 7, 'warn', 4], 'свободных 2; к деньгам 2 вопроса + просрочка + 4 должника = 7');
   e.S.cr.late = 0; e.S.cr.ask = 0; e.S.cr.dbt.late = 0;
   assert.equal(e.crTabs()[2][2], 0, 'всё спокойно — значка нет (ноль не рисуется)');
   // старые названия вкладок
@@ -16834,12 +16834,12 @@ await t('доставка: разделы списком сверху вниз �
   const r = mk('ru');
   const rows = [...r.html.matchAll(/<button type="button" class="hubr" data-act="crtab" data-v="(\w+)"><svg class="mic" data-k="(\w+)"><\/svg><span>([^<]+)<\/span>(?: <span class="badge( bad)?">(\d+)<\/span>)?<svg[^>]*class="chev"/g)].map(m => [m[1], m[2], m[3], m[4] ? 'bad' : '', m[5] || '']);
   assert.ok(r.html.startsWith('<div class="hubl" role="list" aria-label="Разделы">'), 'список разделов');
-  assert.deepEqual(rows, [['today', 'store', 'Продажа', '', '2'], ['calls', 'clip', 'По звонку', '', '3'], ['money', 'coin', 'Деньги', 'bad', '4']], 'три строки сверху вниз: значок, слово, число (красное у «Денег», как раньше), стрелка');
+  assert.deepEqual(rows, [['today', 'store', 'Продажа', '', '2'], ['calls', 'clip', 'По звонку', '', '3'], ['money', 'coin', 'Деньги', 'bad', '4'], ['goals', 'target', 'Мои цели', '', '']], 'строки сверху вниз: значок, слово, число (красное у «Денег», как раньше), стрелка');
   assert.deepEqual(r.rec, ['nav'], 'после рисования списка перерисована полоска меню');
   assert.equal(r.els['#ctitle'].textContent, 'Ун', 'на экране компании заголовок — название компании');
-  const uz = mk('uz'); assert.ok(uz.html.includes('aria-label="Boʻlimlar"') && ['Sotuv', 'Qoʻngʻiroq', 'Pul'].every(w => uz.html.includes('<span>' + w + '</span>')), 'узбекские слова');
+  const uz = mk('uz'); assert.ok(uz.html.includes('aria-label="Boʻlimlar"') && ['Sotuv', 'Qoʻngʻiroq', 'Pul', 'Maqsadlarim'].every(w => uz.html.includes('<span>' + w + '</span>')), 'узбекские слова');
   const two = mk('ru', { hub: { me: {} }, cr: { tab: 'hub', calls: [], orders: [], ask: 0, late: 0, dbt: { late: 0 } } });
-  assert.equal((two.html.match(/<button /g) || []).length, 2, 'без права записывать — две строки: «Продажа» и «Деньги»');
+  assert.equal((two.html.match(/<button /g) || []).length, 3, 'без права записывать — три строки: «Продажа», «Деньги» и «Мои цели»');
   assert.ok(!/class="badge/.test(two.html), 'нет чисел — нет кружков');
   const sec = mk('ru', { cr: { tab: 'calls', calls: [], orders: [], ask: 0, late: 0, dbt: { late: 0 } } });
   assert.equal(sec.html, '', 'в разделе списка нет'); assert.equal(sec.els['#ctitle'].textContent, 'По звонку', 'заголовок — название раздела');
@@ -16849,7 +16849,7 @@ await t('доставка: разделы списком сверху вниз �
   assert.ok(rdUser.includes('Доставка открывается на списке разделов: по строке на раздел во всю ширину, сверху вниз;') && rdUser.includes('Когда открыта форма продажи или записи, списка нет.'), 'README (пользователь): как выглядят разделы доставщика');
   assert.ok(rdDev.includes("экран компании `S.cr.tab='hub'`") && rdDev.includes('`paintCrTabs()` рисует в `#ctabs` список `hubHTML()`') && !rdDev.includes('repSwitchHTML'), 'README (разработчик): hub, paintCrTabs, переключателя отчётов');
   // в коде и в стилях
-  assert.ok(/const CR_IC=\{today:'store',calls:'clip',money:'coin'\}/.test(crHtml) && ['store', 'clip', 'coin'].every(k => new RegExp("\\n\\s*" + k + ":'<|[{,]" + k + ":'<").test(crHtml.slice(crHtml.indexOf('const MIC='), crHtml.indexOf('const MIC=') + 9000))), 'значки есть в наборе MIC');
+  assert.ok(/const CR_IC=\{today:'store',calls:'clip',money:'coin',goals:'target'\}/.test(crHtml) && ['store', 'clip', 'coin', 'target'].every(k => new RegExp("\\n\\s*" + k + ":'<|[{,]" + k + ":'<").test(crHtml.slice(crHtml.indexOf('const MIC='), crHtml.indexOf('const MIC=') + 9000))), 'значки есть в наборе MIC');
   const css = crHtml.slice(0, crHtml.indexOf('</style>'));
   assert.ok(/\.hubr\{[^}]*display:flex;align-items:center;[^}]*width:100%;min-height:56px;/.test(css) && /\.hubr \.chev\{/.test(css), 'строка во всю ширину, стрелка справа');
   assert.ok(/\.crseg i,\.crsw i,\.crn1 i\{/.test(css) && /\.crseg i\.w,\.crsw i\.w,/.test(css) && !/crrows/.test(css), 'кружок числа общий, правил .crrows нет');
@@ -18231,5 +18231,101 @@ for (const r of results) {
   if (r[0]) console.log('  ok   ' + r[1]);
   else { bad++; console.log('  FAIL ' + r[1] + '\n       ' + String(r[2] && r[2].stack || r[2]).split('\n').slice(0, 6).join('\n       ')); }
 }
+/* ---------- цели всей команды: доставщики и «Команда → Цели» ---------- */
+await t('цели доставщика: продавец ставит цели, приложение считает доставки, долги, оценки и бонус; доставщик видит свои', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const cid = await hire(DRV, 'Рустам', sid);
+  const put = (body, init) => crq(sid, 'PUT', '/api/admin/couriers/' + cid, init || iD(), body);
+  const goals = async mon => jsonOf(await crq(sid, 'GET', '/api/admin/couriers/' + cid + '/goals' + (mon ? '?mon=' + mon : ''), iD()));
+  const G = (d, g) => d.goals.find(x => x.g === g);
+  for (const bad of [5, [], { zz: { t: 1 } }, { n: 3 }, { n: { t: -1 } }, { n: { t: 1.5 } }, { r: { t: 51 } }, { r: { t: 5 } }, { o: { t: 101 } }, { n: { t: 3, b: -1 } },
+    { r: { t: 45, bt: 'step', st: [[100, 1]] } }, { n: { t: 3, bt: 'step', st: [[100, 1], [80, 2]] } }, { n: { t: 3, bt: 'step', st: [] } }, { n: { t: 3, bt: 'over' } }])
+    assert.equal((await put({ kg: bad })).status, 400, JSON.stringify(bad));
+  assert.equal((await put({ kg: {} }, iR())).status, 403, 'доставщик сам себе цели не ставит');
+  let r = await put({ kg: { n: { t: 2, b: 50000 }, d: { t: 100000, bt: 'step', st: [[50, 10000], [100, 40000]] }, r: { t: 45, b: 30000 }, o: { t: 90, b: 20000 }, f: { t: 0, b: 999 } } });
+  assert.equal(r.status, 200);
+  const list = (await jsonOf(await crq(sid, 'GET', '/api/admin/couriers', iD()))).couriers;
+  assert.deepEqual(Object.keys(list[0].kg), ['n', 'd', 'r', 'o'], 'пустая цель не хранится');
+  assert.equal(list[0].kg.d.b, 40000, 'бонус ступенчатой цели — верхняя ступень');
+  // ещё ничего не сделано: оценки ждут, цели не выполнены
+  let d = await goals();
+  assert.deepEqual(d.goals.map(x => [x.g, x.v, !!x.ok, x.got]), [['n', 0, false, 0], ['d', 0, false, 0], ['r', 0, false, 0], ['o', 0, false, 0]]);
+  assert.ok(G(d, 'r').wait && G(d, 'o').wait && !G(d, 'n').wait);
+  // доставил 5 заказов, один в долг
+  const deliver = async (u, pay) => { const o = await readyDelivery(u, CART, sid); assert.equal((await drvTake(o.id, iR(), sid)).status, 200); assert.equal((await drvDone(o.id, pay, iR(), sid)).status, 200); return o; };
+  const U = [newUser(), newUser(), newUser(), newUser(), newUser()], os = [];
+  for (const [i, u] of U.entries()) os.push(await deliver(u, i === 0 ? { m: 'credit', days: 7 } : { m: 'cash' }));
+  d = await goals();
+  assert.deepEqual([d.n, d.s, d.f], [5, 5 * 1394000, 0]);
+  assert.deepEqual([G(d, 'n').v, G(d, 'n').ok, G(d, 'n').got], [5, true, 50000]);
+  // долг: доставщик принял 60 000 наличными — первая ступень (50 %)
+  const debtor = U[0].u.id, pay = (amount, m) => crq(sid, 'POST', '/api/courier/debts/' + debtor + '/pay', iR(), { amount, m });
+  assert.equal((await pay(60000, 'cash')).status, 200);
+  d = await goals();
+  assert.deepEqual([G(d, 'd').v, G(d, 'd').got, G(d, 'd').step, G(d, 'd').next], [60000, 10000, 50, 100]);
+  // продавец отменил эту оплату — в цель она больше не идёт; оплата картой идёт
+  const prow = (await jsonOf(await crq(sid, 'GET', '/api/admin/debts/' + debtor, iD()))).debt.rows.find(x => x.k === 'pay');
+  assert.equal((await crq(sid, 'POST', '/api/admin/debts/' + debtor + '/void', iD(), { n: prow.n, reason: 'ошибка в сумме' })).status, 200);
+  assert.equal(G(await goals(), 'd').v, 0);
+  assert.equal((await pay(120000, 'card')).status, 200);
+  d = await goals();
+  assert.deepEqual([G(d, 'd').v, G(d, 'd').ok, G(d, 'd').got], [120000, true, 40000]);
+  // оценки: пока их меньше пяти, цели по оценкам ждут
+  const rate = (u, o, s, k) => call('POST', '/api/hub/orders/rate', { init: u.init(), body: { did: sid, id: o.id, s, k } });
+  for (const [i, s] of [5, 5, 4, 4].entries()) assert.equal((await rate(U[i], os[i], s, i === 3 ? ['late'] : ['ontime'])).status, 200);
+  d = await goals();
+  assert.ok(G(d, 'r').wait && G(d, 'r').rn === 4 && G(d, 'r').got === 0);
+  assert.equal((await rate(U[4], os[4], 5, [])).status, 200);
+  d = await goals();
+  assert.deepEqual([G(d, 'r').v, G(d, 'r').ok, G(d, 'r').got, !!G(d, 'r').wait], [46, true, 30000, false], 'средняя 4,6 при цели 4,5');
+  assert.deepEqual([G(d, 'o').v, G(d, 'o').ok, G(d, 'o').got], [80, false, 0], 'одна из пяти с «Опоздал»: 80 % при цели 90 %');
+  assert.equal(d.bonus, 50000 + 40000 + 30000);
+  // доставщик видит то же самое у себя; чужой — нет
+  const mine = await jsonOf(await crq(sid, 'GET', '/api/courier/goals', iR()));
+  assert.deepEqual([mine.bonus, mine.goals.length, mine.name], [120000, 4, 'Рустам']);
+  assert.equal((await crq(sid, 'GET', '/api/courier/goals', newUser().init())).status, 403);
+  // прошлый месяц пуст, будущий месяц открывает текущий
+  const cur = d.cur, prev = (([y, m]) => m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'))(cur.split('-').map(Number));
+  const pd = await goals(prev);
+  assert.deepEqual([pd.mon, pd.n, pd.bonus, G(pd, 'd').v], [prev, 0, 0, 0]);
+  assert.equal((await goals('2999-01')).mon, cur);
+  // убрать все цели
+  assert.equal((await put({ kg: null })).status, 200);
+  assert.deepEqual((await goals()).goals, []);
+});
+
+await t('команда: «Цели» — свои агенты и доставщики одним списком с бонусами; только продавцу', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const cid = await hire(DRV, 'Рустам', sid);
+  assert.equal((await crq(sid, 'POST', '/api/admin/agents', iD(), { name: 'Азиз', terr: [] })).status, 200);
+  assert.equal((await crq(sid, 'PUT', '/api/admin/couriers/' + cid, iD(), { kg: { n: { t: 1, b: 25000 } } })).status, 200);
+  const o = await readyDelivery(newUser(), CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200); assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const tg = await jsonOf(await crq(sid, 'GET', '/api/admin/team-goals', iD()));
+  assert.equal(tg.mon, tg.cur);
+  assert.deepEqual(tg.cr.map(x => [x.name, x.bonus, x.goals.length, x.joined]), [['Рустам', 25000, 1, true]]);
+  assert.deepEqual(tg.ag.map(x => [x.name, x.bonus, x.goals.length, x.joined]), [['Азиз', 0, 0, false]], 'агент без целей тоже в списке');
+  assert.equal((await crq(sid, 'GET', '/api/admin/team-goals', iR())).status, 403);
+  assert.equal((await crq(sid, 'GET', '/api/admin/team-goals', newUser().init())).status, 403);
+  // у агента итоги и цели по-прежнему открываются из его карточки
+  const ag = (await jsonOf(await crq(sid, 'GET', '/api/admin/agents', iD()))).agents[0];
+  const st = await jsonOf(await crq(sid, 'GET', '/api/admin/agents/' + ag.id + '/stats', iD()));
+  assert.deepEqual([st.mon, st.goals, st.earn], [tg.cur, [], 0]);
+});
+
+await t('команда: экраны «Команда → Цели» и «Мои цели», README', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("['gt',['Команда','Jamoa'],['agents','dlv','goals']]"), '«Цели» в группе «Команда»');
+  assert.ok(html.includes("['goals',L('Цели','Maqsadlar'),0]") && html.includes("else if(S.sellerTab==='goals')b.innerHTML=teamGoalsHTML();"));
+  assert.ok(html.includes("api('GET','/api/admin/team-goals'") && html.includes("api('GET','/api/courier/goals'") && html.includes("(f.k==='cr'?'/api/admin/couriers/':'/api/admin/agents/')"));
+  assert.ok(html.includes("['goals',L('Мои цели','Maqsadlarim'),0]"), '«Мои цели» у доставщика есть всегда');
+  assert.ok(html.includes("L('Целей пока нет','Hozircha maqsadlar yoʻq')") && html.includes("'+ '+L('Цели всем доставщикам','Barcha yetkazuvchilarga maqsad')"), 'пустые состояния и кнопки не прячутся');
+  assert.ok(html.includes('return h+agPlanForm(\'sg\',f.id,v,\'tmsave\',dis,all);') && html.includes('if(typeof body!==\'string\'&&f.id===\'all\')delete body.pct'), 'всем агентам — без процента');
+  assert.ok(html.includes("if(S.view==='seller'&&S.sellerTab==='goals'&&S.tmg.form)return"), '«Назад» закрывает форму целей');
+  for (const w of ['контрол', 'штраф', 'наказ']) assert.ok(!/L\('[^']*(контрол|штраф|наказ)[^']*'/i.test(html.slice(html.indexOf('/* ---------- цели команды'), html.indexOf('function sgTerr('))), 'тексты целей не пугают: ' + w);
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rd.includes('**Цели всей команды («Команда → Цели»).**') && rd.includes('GET /api/admin/team-goals') && rd.includes('GET /api/courier/goals'), 'README');
+});
+
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);

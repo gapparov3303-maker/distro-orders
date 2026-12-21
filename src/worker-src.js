@@ -1669,6 +1669,82 @@ function agGoals(k, t, vis, pts, vo) {
 }
 /* Месяц для итогов агента: 'ГГГГ-ММ' не позже текущего, иначе текущий. */
 const agMon = (q, cur) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || '') && q <= cur ? q : cur;
+/* ---------- цели доставщика (раздел «Команда → Цели» у продавца, «Мои цели» у доставщика) ----------
+   Цели на месяц: n — доставленные заказы, s — выданная сумма (доставка и продажа на месте), f — продажи на месте, сум,
+   d — собранные долги (оплаты долга, которые принял доставщик, любым способом; отменённые продавцом не считаются),
+   r — средняя оценка покупателей (хранится ×10: 47 = 4,7), o — доля оценок без пометки «Опоздал», %.
+   r и o засчитываются, когда за месяц есть CR_RATE_MIN оценок. У каждой цели свой бонус b; bt 'step' — ступени [[% цели, бонус]].
+   0 — цели нет. Приложение только считает: бонус платит продавец. Запись: c.kg = {g: {t, b, bt?, st?}}. */
+const CR_GOALS = ['n', 's', 'f', 'd', 'r', 'o'], CR_STEP = ['n', 's', 'f', 'd'], CR_RATE_MIN = 5, CR_DCO_KEEP = 4;
+const crKgMax = g => g === 'r' ? 50 : g === 'o' ? 100 : g === 'n' ? AG_TGT_MAX : MAX_PAY;
+function crKgClean(v) {
+  if (v === null) return {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'bad_goal';
+  const out = {};
+  for (const g of Object.keys(v)) {
+    const x = v[g];
+    if (!CR_GOALS.includes(g) || !x || typeof x !== 'object' || Array.isArray(x)) return 'bad_goal';
+    const t = x.t === undefined || x.t === null || x.t === '' ? 0 : Number(x.t), b = x.b === undefined || x.b === null || x.b === '' ? 0 : Number(x.b);
+    if (!Number.isInteger(t) || t < 0 || t > crKgMax(g) || (g === 'r' && t > 0 && t < 10)) return 'bad_goal';
+    if (!Number.isInteger(b) || b < 0 || b > MAX_PAY) return 'bad_bonus';
+    if (!t) continue;
+    const o = { t, b };
+    if (x.bt === 'step') {
+      if (!CR_STEP.includes(g) || !Array.isArray(x.st) || !x.st.length || x.st.length > AG_STEP_MAX) return 'bad_goal_opts';
+      const st = [];
+      for (const s of x.st) {
+        if (!Array.isArray(s) || s.length !== 2) return 'bad_goal_opts';
+        const pc = Number(s[0]), bb = Number(s[1]);
+        if (!Number.isInteger(pc) || pc < 1 || pc > 500 || !Number.isInteger(bb) || bb < 0 || bb > MAX_PAY) return 'bad_goal_opts';
+        if (st.length && pc <= st[st.length - 1][0]) return 'bad_goal_opts';
+        st.push([pc, bb]);
+      }
+      o.bt = 'step'; o.st = st; o.b = st[st.length - 1][1];
+    }
+    else if (x.bt !== undefined && x.bt !== 'fix') return 'bad_goal_opts';
+    out[g] = o;
+  }
+  return out;
+}
+/* выданное доставщиком за месяц по записям журнала доставки dl (r.cr, r.a, r.f — продажа на месте, r.x — отменена) и оценкам rtl */
+function crMonth(recs, rates, cid, mon) {
+  const t = { n: 0, s: 0, f: 0, rn: 0, rs: 0, late: 0 };
+  for (const r of recs) {
+    if (r.cr !== cid || r.x || String(r.day || '').slice(0, 7) !== mon) continue;
+    const a = Number(r.a) || 0;
+    t.s += a;
+    if (r.f) t.f += a; else t.n += 1;
+  }
+  for (const r of rates) {
+    if (r.cr !== cid || dayOf(r.at).slice(0, 7) !== mon) continue;
+    t.rn += 1; t.rs += Number(r.s) || 0;
+    if ((r.k || []).includes('late')) t.late += 1;
+  }
+  return t;
+}
+/* цели месяца доставщика и бонус: goals [{g, t, v, b, ok, got, wait?, bt?, st?, step?, next?}] */
+function crGoals(kg, t) {
+  const goals = [];
+  const rv = t.rn ? Math.round(t.rs * 10 / t.rn) : 0, ov = t.rn ? Math.round((t.rn - t.late) * 100 / t.rn) : 0;
+  const val = { n: t.n, s: t.s, f: t.f, d: Number(t.d) || 0, r: rv, o: ov };
+  for (const g of CR_GOALS) {
+    const k = kg && kg[g];
+    if (!k || !(k.t > 0)) continue;
+    const x = { g, t: k.t, v: val[g], b: k.b };
+    if ((g === 'r' || g === 'o') && t.rn < CR_RATE_MIN) { x.wait = 1; x.rn = t.rn; }
+    x.ok = !x.wait && x.v >= x.t;
+    if (k.bt === 'step') { x.bt = 'step'; x.st = k.st; }
+    Object.assign(x, x.wait ? { got: 0 } : agGoalBonus(x, k.bt === 'step' ? { bt: 'step', st: k.st } : null));
+    goals.push(x);
+  }
+  return { goals, bonus: goals.reduce((a, x) => a + (x.got || 0), 0) };
+}
+/* собранные доставщиком долги по месяцам: c.dco = {'ГГГГ-ММ': сумма}, хранится CR_DCO_KEEP месяцев */
+function crDco(c, mon, d) {
+  const m = Object.assign({}, c.dco || {});
+  m[mon] = Math.max(0, (Number(m[mon]) || 0) + d);
+  c.dco = Object.fromEntries(Object.keys(m).sort().slice(-CR_DCO_KEEP).map(k => [k, m[k]]));
+}
 /* Итоги по записям журнала агента [{o, s}] и состояниям заказов Map(o → {st, s}): выдано, в работе, отменено.
    Заказ, которого у компании нет (стёрт), считается отменённым; компания не ответила (st === undefined у всех) — всё «в работе» по сумме из журнала. */
 function agSum(list, got) {
@@ -1895,7 +1971,7 @@ function crSave(c, lg) {
   c.hna = lg.rows.filter(r => hOpen(r) && r.cf === 'na').length;
   return { ['cc:' + c.id]: lg, ['cr:' + c.id]: c };
 }
-const crPub = c => ({ id: c.id, name: c.name, phone: c.phone || '', joined: !!c.uid, on: c.on !== false, credit: c.credit !== false, dm: crDm(c), cash: Number(c.cash) || 0, lim: Number(c.lim) || 0, nvn: (c.nv || []).length, nva: (c.nv || []).reduce((t, x) => t + (Number(x.a) || 0), 0), dl: crDl(c), cs: c.cs || '', late: crLate(c, Date.now()), hf: crHf(c, Date.now()), hw: (c.hwt || []).length, since: c.since });
+const crPub = c => ({ id: c.id, name: c.name, phone: c.phone || '', joined: !!c.uid, on: c.on !== false, credit: c.credit !== false, dm: crDm(c), cash: Number(c.cash) || 0, lim: Number(c.lim) || 0, nvn: (c.nv || []).length, nva: (c.nv || []).reduce((t, x) => t + (Number(x.a) || 0), 0), dl: crDl(c), cs: c.cs || '', late: crLate(c, Date.now()), hf: crHf(c, Date.now()), hw: (c.hwt || []).length, since: c.since, kg: c.kg || {} });
 /* Текст сообщения доставщику: продавец записал сдачу денег или отменил её. */
 function handText(r) {
   return biL(() => {
@@ -2709,6 +2785,35 @@ export class Shop {
       });
     }
     return r;
+  }
+  /* Записи журнала доставки и оценки за месяц mon: общие для всех доставщиков */
+  async crMonData(mon) {
+    await this.ensureDlv();
+    const idx = ((await this.st.get('dlx')) || []).filter(d => d.slice(0, 7) === mon);
+    const map = await this.getMany(idx.map(d => 'dl:' + d)), recs = [];
+    idx.forEach(d => { const a = map.get('dl:' + d); if (Array.isArray(a)) a.forEach(x => recs.push(Object.assign({ day: d }, x))); });
+    return { recs, rates: (await this.st.get('rtl')) || [] };
+  }
+  crStatsWith(c, mon, cur, data) {
+    const t = crMonth(data.recs, data.rates, c.id, mon);
+    t.d = Number((c.dco || {})[mon]) || 0;
+    const r = crGoals(c.kg, t);
+    return { mon, cur, id: c.id, name: c.name, n: t.n, s: t.s, f: t.f, d: t.d, rn: t.rn, goals: r.goals, bonus: r.bonus };
+  }
+  /* цели доставщика за месяц (не позже текущего) */
+  async crStats(c, monQ) {
+    const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(monQ, cur);
+    return this.crStatsWith(c, mon, cur, await this.crMonData(mon));
+  }
+  /* «Команда → Цели»: свои агенты и доставщики, их цели и бонусы за месяц */
+  async teamGoals(monQ) {
+    const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(monQ, cur), data = await this.crMonData(mon);
+    const cr = (await this.crList()).map(c => Object.assign(this.crStatsWith(c, mon, cur, data), { on: c.on !== false, joined: !!c.uid }));
+    const ag = await Promise.all((await this.sgList()).map(async g => {
+      const x = await this.sgStats(g, mon);
+      return { id: g.id, name: g.name, on: g.on !== false, joined: !!g.uid, goals: x.goals, bonus: x.bonus, pe: x.pe, err: x.err };
+    }));
+    return { mon, cur, ag, cr };
   }
   /* Процент комиссии площадки: у первого дистрибьютора по умолчанию 0, у остальных его ставит площадка при создании. */
   async getPct() { const p = await this.st.get('cpct'); return typeof p === 'number' && p >= 0 && p <= COMM_MAX ? p : 0; }
@@ -3721,6 +3826,8 @@ export class Shop {
       }
       if (path === '/api/admin/couriers' || path.startsWith('/api/admin/couriers/')) return await this.adminCouriers(request, path, method, uid, u);
       if (path === '/api/admin/agents' || path.startsWith('/api/admin/agents/')) return await this.adminAgents(request, path, method);
+      // «Команда → Цели»: цели и бонусы своих агентов и доставщиков за месяц
+      if (path === '/api/admin/team-goals' && method === 'GET') return json(await this.teamGoals(new URL(request.url).searchParams.get('mon')));
       if (path === '/api/admin/calls' && method === 'GET') return json(await this.callsAdmin());
       // итоги доставки всех доставщиков
       if (path === '/api/admin/dlv-stats' && method === 'GET') {
@@ -5665,6 +5772,8 @@ export class Shop {
     const uid = u.id;
     if (path === '/api/courier/orders' && method === 'GET') return json(await this.courierOrders(cour));
     if (path === '/api/courier/cash' && method === 'GET') return json(await this.courierCash(cour));
+    // «Мои цели»: цели месяца, которые поставил продавец, и бонус
+    if (path === '/api/courier/goals' && method === 'GET') return json(await this.crStats(cour, new URL(request.url).searchParams.get('mon')));
     // итоги: только заказы этого доставщика
     if (path === '/api/courier/stats' && method === 'GET') {
       const q = new URL(request.url).searchParams;
@@ -5782,6 +5891,31 @@ export class Shop {
     if (!Array.isArray(v) || v.length > SAG_TERR_MAX || !v.every(validTid)) return null;
     return [...new Set(v)];
   }
+  /* итоги своего агента за месяц: заказы, визиты, точки, долги, цели и заработок */
+  async sgStats(g, monQ) {
+    const today = dayOf(new Date().toISOString()), cur = today.slice(0, 7), mon = agMon(monQ, cur);
+    let list = [], err = false, vis = 0, pts = 0, vo = 0, gv = null, tn = {};
+    if (g.uid) {
+      try {
+        const kk = agKpi(g), wr = agWrAny(kk), vq = agVisQ(kk, mon, today);
+        const r = await hubCall(this.env, '/__/agent-log', Object.assign({ k: 'u' + g.uid, mon, d: this.did, acts: 1 }, wr ? { tr: 1, tn: agWrIds(kk) } : {}, Object.keys(vq).length ? { vq } : {}));
+        list = r && Array.isArray(r.items) ? r.items : [];
+        vis = Number(r && r.vis) || 0; pts = Number(r && r.pts) || 0; vo = Number(r && r.vo) || 0;
+        if (r && r.gv) gv = r.gv;
+        if (r && r.tn) tn = r.tn;
+      }
+      catch (e) { console.error('agent log failed', e && e.message || e); err = true; }
+    }
+    const k = agKpi(g), fids = agFocusIds(k), wq = await this.agWhatCtx(k);
+    const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, this.agOrdRow(o, fids, k, wq)]));
+    const t = agSum(list, got);
+    t.gt = agSumGoals(list, got, k); t.pw = agSumWins(list, got, k, mon, today); t.wl = wq ? wq.wl : {}; t.gv = gv; t.tn = tn;
+    t.col = g.uid ? agCol(await this.st.get('agc:u' + g.uid), mon) : 0;
+    t.fn = await this.prodNames(fids);
+    const res = Object.assign({ mon, cur, plan: k.plan, pct: k.pct, vis, pts, vo, err }, t, agGoals(k, t, vis, pts, vo));
+    delete res.gt; delete res.pw; delete res.wl; delete res.gv; delete res.tn;
+    return res;
+  }
   async adminAgents(request, path, method) {
     if (path === '/api/admin/agents') {
       if (method === 'GET') return json({ agents: await Promise.all((await this.sgList()).map(g => this.sgOut(g))) });
@@ -5862,30 +5996,7 @@ export class Shop {
       return json({ ok: true });
     }
     // итоги агента за месяц в этой компании: номера заказов из его журнала на площадке, состояние — по своим заказам
-    if (sub === 'stats' && method === 'GET') {
-      const today = dayOf(new Date().toISOString()), cur = today.slice(0, 7), mon = agMon(new URL(request.url).searchParams.get('mon'), cur);
-      let list = [], err = false, vis = 0, pts = 0, vo = 0, gv = null, tn = {};
-      if (g.uid) {
-        try {
-          const kk = agKpi(g), wr = agWrAny(kk), vq = agVisQ(kk, mon, today);
-          const r = await hubCall(this.env, '/__/agent-log', Object.assign({ k: 'u' + g.uid, mon, d: this.did, acts: 1 }, wr ? { tr: 1, tn: agWrIds(kk) } : {}, Object.keys(vq).length ? { vq } : {}));
-          list = r && Array.isArray(r.items) ? r.items : [];
-          vis = Number(r && r.vis) || 0; pts = Number(r && r.pts) || 0; vo = Number(r && r.vo) || 0;
-          if (r && r.gv) gv = r.gv;
-          if (r && r.tn) tn = r.tn;
-        }
-        catch (e) { console.error('agent log failed', e && e.message || e); err = true; }
-      }
-      const k = agKpi(g), fids = agFocusIds(k), wq = await this.agWhatCtx(k);
-      const got = new Map((await this.getOrders(list.map(x => x.o))).map(o => [o.id, this.agOrdRow(o, fids, k, wq)]));
-      const t = agSum(list, got);
-      t.gt = agSumGoals(list, got, k); t.pw = agSumWins(list, got, k, mon, today); t.wl = wq ? wq.wl : {}; t.gv = gv; t.tn = tn;
-      t.col = g.uid ? agCol(await this.st.get('agc:u' + g.uid), mon) : 0;
-      t.fn = await this.prodNames(fids);
-      const res = Object.assign({ mon, cur, plan: k.plan, pct: k.pct, vis, pts, vo, err }, t, agGoals(k, t, vis, pts, vo));
-      delete res.gt; delete res.pw; delete res.wl; delete res.gv; delete res.tn;
-      return json(res);
-    }
+    if (sub === 'stats' && method === 'GET') return json(await this.sgStats(g, new URL(request.url).searchParams.get('mon')));
     if (sub === 'link' && method === 'POST') {
       if (g.tok) await this.st.delete('sgt:' + g.tok);
       g.tok = randId(8).toLowerCase(); g.tokAt = Date.now();
@@ -5913,11 +6024,12 @@ export class Shop {
       }
       return json({ error: 'not_found' }, 404);
     }
-    const m = path.match(/^\/api\/admin\/couriers\/(k[a-z0-9]{3,9})(?:\/(link|handover|verify|hresolve|hvoid|trash))?$/);
+    const m = path.match(/^\/api\/admin\/couriers\/(k[a-z0-9]{3,9})(?:\/(link|handover|verify|hresolve|hvoid|trash|goals))?$/);
     if (!m) return json({ error: 'not_found' }, 404);
     const c = await this.crGet(m[1]), sub = m[2];
     if (!c) return json({ error: 'not_found' }, 404);
     if (!sub && method === 'GET') return json(await this.crDetail(c));
+    if (sub === 'goals' && method === 'GET') return json(await this.crStats(c, new URL(request.url).searchParams.get('mon')));
     if (!sub && method === 'PUT') {
       const r = await this.readBody(request, 2000);
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
@@ -5938,6 +6050,12 @@ export class Shop {
       if (b.dm !== undefined) {
         if (typeof b.dm !== 'number' || !Number.isInteger(b.dm) || b.dm < 0 || b.dm > DM_MAX) return json({ error: 'bad_dm' }, 400);
         c.dm = b.dm;
+      }
+      // цели на месяц и бонусы (раздел «Команда → Цели»)
+      if (b.kg !== undefined) {
+        const kg = crKgClean(b.kg);
+        if (typeof kg === 'string') return json({ error: kg }, 400);
+        if (Object.keys(kg).length) c.kg = kg; else delete c.kg;
       }
       await this.st.put('cr:' + c.id, c);
       return json(await this.crDetail(c));
@@ -6418,6 +6536,7 @@ export class Shop {
       if (cour) { row.cid = cour.id; if (body.m !== 'cash') row.vr = 'wait'; }
       const res = await this.lgAdd(uid, [row]);
       if (cour) {
+        crDco(cour, dayOf(new Date().toISOString()).slice(0, 7), amount);   // цель «Собранные долги»
         if (body.m === 'cash') Object.assign(res.put, await this.crAdd(cour, [{ k: 'in', d: amount, a: amount, du: uid, nm: who }]));
         else { this.nvAdd(cour, { k: 'd', a: amount, m: body.m, nm: who, uid, n: res.ns[0] }); Object.assign(res.put, await this.crAdd(cour, [{ k: 'nv', d: 0, a: amount, m: body.m, du: uid, nm: who }])); }
       }
@@ -6469,6 +6588,8 @@ export class Shop {
       c.nv = c.nv.filter(x => !(x.uid === uid && x.n === n));
       Object.assign(res.put, await this.crAdd(c, [{ k: 'nx', d: 0, a: row.a, m: row.m, du: uid, nm: who }]));
     }
+    // отменённая оплата не идёт в цель доставщика «Собранные долги» того месяца, когда её приняли
+    if (c) { crDco(c, dayOf(row.t).slice(0, 7), -(Number(row.a) || 0)); res.put['cr:' + c.id] = c; }
     await this.st.put(res.put);
     if (this.env.BOT_TOKEN) {
       try {
