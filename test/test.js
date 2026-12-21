@@ -8995,13 +8995,13 @@ await t('меню: плоский список без раскрывающихс
   assert.ok(menuRows(g).every(x => x.a === 'nav' && x.d.v === x.k), 'обе строки ведут на свой экран');
   assert.deepEqual(menuRows(m.menuGroups()).map(x => x.on), [true, false], 'отмечена только открытая строка: каталог');
   m = menuLab(html, { view: 'shops' }, { cart: 3, act: 2 });
-  assert.deepEqual(menuRows(m.menuGroups()).map(x => [x.k, x.b, x.on]), [['shop', 3, true], ['mine', 2, false]], 'числа: товары в корзине и заказы в пути; открыт каталог');
+  assert.deepEqual(menuRows(m.menuGroups()).map(x => [x.k, x.b, x.on]), [['shop', 3, true], ['mine', 2, false], ['debt', 0, false]], 'числа: товары в корзине и заказы в пути; открыт каталог; «Мой долг» есть и без долга');
   // зашёл в компанию, есть долг
   m = menuLab(html, { did: 'a', mdebt: { ok: true, total: 500, ask: 1 } });
   assert.deepEqual(menuRows(m.menuGroups()).map(x => x.n), ['Каталог', 'Мои заказы', 'Мой долг', 'Профиль']);
   assert.equal(menuRows(m.menuGroups()).find(x => x.k === 'debt').c, 'warn', 'число долга жёлтое');
   m = menuLab(html, { did: 'a', mdebt: { ok: true, total: 0, ask: 0 } });
-  assert.ok(!menuRows(m.menuGroups()).some(x => x.k === 'debt'), 'нет долга — строки нет');
+  assert.ok(menuRows(m.menuGroups()).some(x => x.k === 'debt' && !x.b), 'нет долга — строка «Мой долг» всё равно есть, без числа');
   // полный набор у владельца со всеми ролями: 
   const me = ownerMe({ sells: [{ id: 'a', name: 'Альфа' }], delivers: [{ id: 'a' }], wh: { name: 'С' }, agent: { id: 'x' } });
   m = menuLab(html, { did: 'a', admin: true, courier: { id: 'a' }, hub: { me } }, { base: true, whn: 2, mod: 1, cb: 1 });
@@ -9010,7 +9010,7 @@ await t('меню: плоский список без раскрывающихс
   assert.deepEqual(g[1][1].map(x => x.n), ['Моя компания', 'Доставка', 'Покупатели', 'Маршрут на день', 'Склад'], 'моя работа: компания, доставка, покупатели (бывшая «База»), маршрут агента, склад (у владельца без «План и итоги»)');
   assert.deepEqual(g[2][1].map(x => x.n), ['Входящие', 'Продавцы', 'Люди', 'Аналитика', 'Настройки'], 'площадка: пять строк, подразделы уйдут во вкладки');
   const all = menuRows(g);
-  assert.ok(all.length <= 13, 'строк не больше тринадцати даже у владельца со всеми ролями: ' + all.length);
+  assert.ok(all.length <= 14, 'строк не больше четырнадцати даже у владельца со всеми ролями («Мой долг» теперь виден всегда): ' + all.length);
   assert.equal(new Set(all.map(x => x.k)).size, all.length, 'ключи строк разные');
   assert.ok(all.every(x => /<(path|rect|circle)/.test(m.micon(x.i))), 'у каждой строки есть свой линейный значок');
   assert.ok(all.every(x => typeof x.n === 'string' && x.n.length > 2), 'у каждой строки название');
@@ -9071,11 +9071,11 @@ await t('меню: «Смотреть как» убирает чужие стр�
   // «Смотреть как»
   const me = ownerMe({ sells: sells.slice(0, 1), delivers: [{ id: 'a' }], agent: { id: 'x' }, wh: { name: 'С' } });
   const keys = as => menuRows(menuLab(html, { as, did: 'a', admin: true, courier: { id: 'a' }, hub: { me } }, { base: true }).menuGroups()).map(x => x.k).join();
-  assert.equal(keys(''), 'shop,mine,profile,seller,courier,base,route,wh,inbox,o_dists,o_team,analytics,o_site');
-  assert.equal(keys('shop'), 'shop,mine,profile', 'как покупатель: только каталог, заказы, профиль');
-  assert.equal(keys('seller'), 'shop,mine,profile,seller,base', 'как продавец: строки покупателя, компания и покупатели');
-  assert.equal(keys('courier'), 'shop,mine,profile,courier', 'как доставщик: строки покупателя и доставка');
-  assert.equal(keys('agent'), 'shop,mine,profile,base,route,agplan', 'как агент: строки покупателя, покупатели, маршрут на день, план и итоги');
+  assert.equal(keys(''), 'shop,mine,debt,profile,seller,courier,base,route,wh,inbox,o_dists,o_team,analytics,o_site');
+  assert.equal(keys('shop'), 'shop,mine,debt,profile', 'как покупатель: каталог, заказы, «Мой долг» (есть всегда), профиль');
+  assert.equal(keys('seller'), 'shop,mine,debt,profile,seller,base', 'как продавец: строки покупателя, компания и покупатели');
+  assert.equal(keys('courier'), 'shop,mine,debt,profile,courier', 'как доставщик: строки покупателя и доставка');
+  assert.equal(keys('agent'), 'shop,mine,debt,profile,base,route,agplan', 'как агент: строки покупателя, покупатели, маршрут на день, план и итоги');
   // не владелец площадки: блока «Площадка» нет, даже если подсунуть
   const nk = menuRows(menuLab(html, { hub: { me: { sells, delivers: [], owner: false } } }).menuGroups()).map(x => x.k).join();
   assert.ok(!/inbox|o_|analytics/.test(nk), 'не владельцу площадки строк нет: ' + nk);
@@ -12102,17 +12102,17 @@ await t('«Смотреть как»: меню в каждой роли совп
     courier: rows({ ...base, courier: { id: 'a' }, hub: { loaded: true, me: { owner: false, sells: [], delivers: [{ id: 'a' }] } } }),
     agent: rows({ ...base, hub: { loaded: true, me: { owner: false, sells: [], delivers: [], agent: { id: 'x' } } } }, { base: true })
   };
-  assert.equal(real.shop, 'shop,mine,profile,become', 'настоящий покупатель');
-  assert.equal(real.courier, 'shop,mine,profile,become,courier', 'настоящий доставщик видит и каталог с заказами, и доставку');
-  assert.equal(real.agent, 'shop,mine,profile,become,base,route,agplan', 'настоящий агент: покупатели, маршрут на день, план и итоги');
-  assert.equal(real.seller, 'shop,mine,profile,seller,base', 'настоящий продавец: «Стать продавцом» ему не нужно');
+  assert.equal(real.shop, 'shop,mine,debt,profile,become', 'настоящий покупатель');
+  assert.equal(real.courier, 'shop,mine,debt,profile,become,courier', 'настоящий доставщик видит и каталог с заказами, и доставку');
+  assert.equal(real.agent, 'shop,mine,debt,profile,become,base,route,agplan', 'настоящий агент: покупатели, маршрут на день, план и итоги');
+  assert.equal(real.seller, 'shop,mine,debt,profile,seller,base', 'настоящий продавец: «Стать продавцом» ему не нужно');
   const owner = ownerMe({ sells, delivers: [{ id: 'a' }], agent: { id: 'x' }, wh: { name: 'С' } });
   for (const as of ['shop', 'seller', 'courier', 'agent']) {
     const view = rows({ ...base, as, admin: true, courier: { id: 'a' }, hub: { loaded: true, me: owner } }, { base: true });
     assert.equal(view, real[as], 'роль «' + as + '»: предпросмотр совпадает с настоящим меню');
   }
   // без режима у владельца всё по-прежнему, плюс «Площадка»
-  assert.ok(/^shop,mine,profile,seller,courier,base,route,wh,inbox/.test(rows({ ...base, admin: true, courier: { id: 'a' }, hub: { loaded: true, me: owner } }, { base: true })), 'обычный вид владельца не изменился');
+  assert.ok(/^shop,mine,debt,profile,seller,courier,base,route,wh,inbox/.test(rows({ ...base, admin: true, courier: { id: 'a' }, hub: { loaded: true, me: owner } }, { base: true })), 'обычный вид владельца не изменился');
 });
 
 /* ---------- кнопка «Назад» ---------- */
@@ -12656,13 +12656,13 @@ await t('заказы от агентов: вкладка «От агентов�
   const cut = (a, b) => { const i = html.indexOf(a); assert.ok(i >= 0, 'есть ' + a); const j = html.indexOf(b, i); assert.ok(j > i, 'есть конец ' + b); return html.slice(i, j); };
   const agSrc = cut('const agOrd=', '/* Роли человека');
   const ordSrc = cut('const ordAct=', 'const paintObar=');
-  const mk = (S, uz) => new Function('S', 'L', 'esc', 'ICO', 'xtoolsHTML', 'shopNow', 'ymd', 'fDay', 'money', 'hintD', 'PAYN', agSrc + ordSrc + '\nreturn {agOrd,agOrdOn,agNew,ordTab,ordTabBase,ordAgents,ordBase,ordCounts,ordBarHTML,ordPanelHTML,ordRows};')(S, (ru, u) => uz ? u : ru, x => String(x), { filt: '', chev: '', srch: '' }, () => 'X', () => new Date(2026, 0, 2), d => d.toISOString().slice(0, 10), d => d, x => x + ' сум', (ru) => '<p>' + ru + '</p>', { cash: ['Наличные', 'Naqd'], card: ['Карта', 'Karta'], bank: ['Перечисление', 'Oʻtkazma'], credit: ['В долг', 'Qarzga'] });
+  const mk = (S, uz) => new Function('S', 'L', 'esc', 'ICO', 'xtoolsHTML', 'shopNow', 'ymd', 'fDay', 'money', 'hintD', 'PAYN', agSrc + ordSrc + '\nreturn {agOrd,agNew,ordTab,ordTabBase,ordAgents,ordBase,ordCounts,ordBarHTML,ordPanelHTML,ordRows};')(S, (ru, u) => uz ? u : ru, x => String(x), { filt: '', chev: '', srch: '' }, () => 'X', () => new Date(2026, 0, 2), d => d.toISOString().slice(0, 10), d => d, x => x + ' сум', (ru) => '<p>' + ru + '</p>', { cash: ['Наличные', 'Naqd'], card: ['Карта', 'Karta'], bank: ['Перечисление', 'Oʻtkazma'], credit: ['В долг', 'Qarzga'] });
   const orders = [
     { id: 'A1', status: 'new', agk: 'k1', agn: 'Азиз' }, { id: 'A2', status: 'done', agk: 'k1', agn: 'Азиз' }, { id: 'B1', status: 'new', agk: 'k2', agn: 'Бобур' },
     { id: 'C1', status: 'new' }, { id: 'C2', status: 'cancelled' }];
   const S = { allOrders: orders, sellerTab: 'orders', filter: 'closed', oag: '', op: '', of: {}, oq: '', opo: '', sg: { list: [] } };
   let f = mk(S);
-  assert.ok(f.agOrdOn() && f.agNew() === 2, 'вкладка есть, число — новые заказы от агентов');
+  assert.ok(f.agNew() === 2, 'число на вкладке — новые заказы от агентов');
   assert.equal(f.ordBase().length, 5, '«Все»: все заказы');
   assert.deepEqual(f.ordAgents().map(a => [a.k, a.n, a.c]), [['k1', 'Азиз', 2], ['k2', 'Бобур', 1]], 'агенты с числом заказов, по алфавиту');
   S.sellerTab = 'aord';
@@ -12677,13 +12677,15 @@ await t('заказы от агентов: вкладка «От агентов�
   S.sellerTab = 'orders'; S.oag = '';
   assert.ok(f.ordPanelHTML().includes('<span>Все заказы</span><b>2</b>'), 'во «Все» первый вариант — «Все заказы» (на этапе «Закрытые» их два)');
   S.allOrders = [{ id: 'C1', status: 'new' }];
-  assert.ok(!f.ordPanelHTML().includes('Агент') && !f.agOrdOn(), 'без агентов нет ни пункта в фильтре, ни вкладки');
+  assert.ok(f.ordPanelHTML().includes('data-v="ag"'), 'без агентов пункт «Агент» всё равно есть');
   S.sg.list = [{ id: 'x' }];
-  assert.ok(f.agOrdOn(), 'есть свои агенты — вкладка есть, даже пока их заказов нет');
+  S.sg.list = [{ id: 'x', name: 'Ойбек' }];
+  assert.ok(f.ordPanelHTML().includes('data-k="ag" data-v="Ойбек" aria-pressed="false"><span>Ойбек</span><b>0</b>'), 'свои агенты компании в фильтре, даже пока их заказов нет');
   assert.ok(mk(Object.assign({}, S, { allOrders: orders, sellerTab: 'aord', op: 'st', opo: 'ag' }), true).ordPanelHTML().includes('Barcha agentlar'), 'по-узбекски');
   // строка заказа, вкладка в группе «Заказы», переходы и перерисовка
   assert.ok(html.includes(`'</small>':'')+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')`), 'в свёрнутой строке заказа имя агента');
   assert.ok(/\n\.odh \.odn small\.oag\{font-weight:600;color:var\(--tx\)\}/.test(html), 'имя агента выделено цветом');
+  assert.ok(html.includes(".concat([['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]])") && !html.includes('agOrdOn'), 'вкладка «От агентов» есть всегда');
   assert.ok(html.includes("['go',['Заказы','Buyurtma'],['orders','calls','aord']]") && html.includes("aord:['От агентов','Agentlardan']"), '«Заказы»: Все · По звонку · От агентов');
   assert.ok(html.includes("if(tab==='orders'||tab==='aord'){S.filter='';S.oag='';S.of={};") && html.includes("  if(ordTab()){const ae=document.activeElement;") && html.includes("else if(a==='ofset'){const k=t.dataset.k,v=t.dataset.v||'';if(k==='ag')S.oag=v;else S.of[k]=v;"), 'открытие вкладки сбрасывает фильтры, рисует заказы, выбор агента работает');
   assert.ok(!/sellerTab==='orders'/.test(html.replace("S.sellerTab==='orders'||S.sellerTab==='aord'", '')), 'везде, где перерисовывались «Заказы», перерисовывается и «От агентов»');
@@ -13107,7 +13109,7 @@ await t('заказы продавца: этапы сверху, «Фильтр 
   // панель: семь пунктов одной строкой, раскрыт один
   h = make(S1({ op: 'st', filter: 'closed' })).ordPanelHTML();
   const rows = [...h.matchAll(/data-act="ofrow" data-v="(\w+)" aria-expanded="(\w+)"[^>]*><span>([^<]+)<\/span><b>([^<]*)<\/b>/g)].map(m => m.slice(1).join('|'));
-  assert.deepEqual(rows, ['day|false|Когда выдать|Любой день', 'mode|false|Доставка или самовывоз|Все', 'pay|false|Оплата|Любая', 'terr|false|Район или город|Все районы', 'cr|false|Доставщик|Все', 'sum|false|Сумма заказа|Любая'], 'пункты строками со своим значением (агента нет — пункта нет)');
+  assert.deepEqual(rows, ['day|false|Когда выдать|Любой день', 'mode|false|Доставка или самовывоз|Все', 'pay|false|Оплата|Любая', 'terr|false|Район или город|Все районы', 'ag|false|Агент|Все заказы', 'cr|false|Доставщик|Все', 'sum|false|Сумма заказа|Любая'], 'все семь пунктов строками со своим значением, даже без агентов');
   assert.ok(h.includes('<button type="button" class="btn ghost" data-act="ofclr">Сбросить</button><button type="button" class="btn" data-act="opanel" data-v="st">Показать 3</button>'), 'внизу «Сбросить» и «Показать N»');
   h = make(S1({ op: 'st', filter: 'closed', opo: 'pay' })).ordPanelHTML();
   assert.ok(h.includes('data-v="pay" aria-expanded="true"') && h.includes('data-act="ofset" data-k="pay" data-v="cash" aria-pressed="false">Наличные</button>') && h.includes('data-v="open" aria-pressed="false">Неоплаченные</button>') && !h.includes('data-k="day"'), 'раскрыта только «Оплата»: чипы способов и «Неоплаченные»');
@@ -16868,7 +16870,7 @@ await t('доставка «Продажа»: кнопка вместо боль
   assert.deepEqual([...h.matchAll(/<h3 class="dsub">([^<]*)</g)].map(m => m[1]), ['Везти · 1', 'Можно взять · 1', 'Сделано сегодня · 2', 'Отменено сегодня · 1']);
   assert.ok(!x.replace(/<[^>]+>/g, '').includes('1 300 000') && !/class="pmute" style="font-weight:500"/.test(h), 'у «Сделано» общей суммы нет: деньги смотрят в «Деньгах»');
   assert.ok(/<\/div><button type="button" class="btn ghost" style="width:100%;margin:10px 0" data-act="crtab" data-v="turn">Оборот за день, неделю, месяц →<\/button>/.test(h), 'под сделанным ссылка на «Оборот»: на всю ширину и с отступом сверху, чтобы не прилипала к последней карточке');
-  assert.ok(!/data-v="turn"/.test(crEnv('ru').crTodayHTML()), 'если сегодня ничего не сделано, ссылки нет');
+  assert.ok(/data-v="turn"/.test(crEnv('ru').crTodayHTML()), 'ссылка на «Оборот» есть, даже если сегодня ничего не сделано');
   assert.deepEqual(e.rec.cards, ['N-10', 'N-11'], 'полные карточки только у «Везти» и «Можно взять»');
   assert.ok(/data-act="crother" aria-expanded="false"[^>]*><span class="l"><b>Взяли другие · 1<\/b>/.test(h) && !h.includes('Нилуфар'), 'чужие свёрнуты в одну строку');
   assert.deepEqual([...h.matchAll(/data-act="crdone" data-id="([^"]+)" aria-expanded="(\w+)"/g)].map(m => [m[1], m[2]]), [['N-13', 'false'], ['Z-AB12C', 'false'], ['Z-CD34E', 'false']]);
@@ -17715,7 +17717,7 @@ await t('«Оборот» доставки: сумма выданных, «Ещ�
   let h = nb(ready('ru', base()).crStatsHTML());
   assert.ok(h.includes('Выдано: 3 заказа · в среднем 553 350 сум') && h.includes('Скидки покупателям: 32 700 сум') && /class="csh5 flat">Неделей раньше оборота не было</.test(h) && /class="csh2">1 660 050 сум</.test(h), h.slice(0, 900));
   assert.ok(!/class="rcol"/.test(h) && !/Оборот по дням/.test(h), 'выдачи в один день: графика нет');
-  assert.ok(!/Ещё не в обороте/.test(h) && !/Заказы по статусам/.test(h), 'новых, в работе и отменённых нет: карточки нет; диаграммы по статусам больше нет');
+  assert.ok(/Ещё не в обороте/.test(h) && !/Заказы по статусам/.test(h), 'карточка «Ещё не в обороте» есть и с нулями; диаграммы по статусам больше нет');
   assert.ok(!h.includes('Как заплатили') && !h.includes('csdn') && !h.includes('<circle') && h.indexOf('Откуда продажи') < h.indexOf('Заказы · 3'), 'кольца «Как заплатили» нет; порядок: карточка, откуда, список в конце');
   // «Ещё не в обороте»: новые, в работе, отменены; выдано в эту карточку не входит
   const full = base({ tot: { n: 3, sum: 1660050, disc: 0, cx: 1, cxs: 250000, avg: 553350 }, op: { nw: { n: 2, sum: 1200000 }, wk: { n: 1, sum: 540000 } } });
@@ -17725,7 +17727,7 @@ await t('«Оборот» доставки: сумма выданных, «Ещ�
   assert.ok(/Новые и в работе — сколько их сейчас[^<]*Отменены — за выбранный период, в оборот не входят/.test(h), 'пояснение под карточкой');
   // только новые: показываем только строку «Новые»
   h = nb(ready('ru', base({ op: { nw: { n: 1, sum: 100000 }, wk: { n: 0, sum: 0 } } })).crStatsHTML());
-  assert.deepEqual([...h.slice(h.indexOf('Ещё не в обороте'), h.indexOf('rnote')).matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]), ['Новые'], 'нулевые строки не рисуются');
+  assert.deepEqual([...h.slice(h.indexOf('Ещё не в обороте'), h.indexOf('rnote')).matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]), ['Новые', 'В работе', 'Отменены'], 'строки с нулём тоже видны');
   // как заплатили у продавца больше нет, даже если сервер прислал разбивку по способам оплаты
   const pay = base({ tot: { n: 3, sum: 1500000, disc: 0, cx: 0, cxs: 0, avg: 500000 }, pm: { cash: { n: 1, sum: 1000000 }, card: { n: 1, sum: 300000 }, bank: { n: 0, sum: 0 }, credit: { n: 1, sum: 200000 } } });
   h = nb(ready('ru', pay).crStatsHTML());

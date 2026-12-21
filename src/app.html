@@ -1951,14 +1951,13 @@ function hsAdd(){hsHide();try{S.tg.addToHomeScreen()}catch(e){}}
 /* разделы компании продавца: полоска вверху экрана; «Комиссия» только когда у компании есть комиссия и это не обзор владельца */
 const sellerSubs=()=>{
   const w=stockWarn(),rn=modRetN();
-  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['agents',L('Агенты','Agentlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat(agOrdOn()?[['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]:[]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
+  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['dlv',L('Доставщики','Yetkazuvchilar'),dvAlerts(),'warn'],['agents',L('Агенты','Agentlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat([['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
     .concat(commOn()&&!commOwn()?[['comm',L('Комиссия','Komissiya'),commBadge(),'bad']]:[])
     .concat(uiOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[])
     .concat([['settings',L('Настройки','Sozlamalar')]]);
 };
 /* «От агентов» у продавца (в число группы и ☰ не входит: это те же заказы, что уже посчитаны в «Заказах»): вкладка есть, когда у компании есть свои агенты или хоть один заказ принял агент; число — новые заказы от агентов */
 const agOrd=()=>S.allOrders.filter(o=>o.agn);
-const agOrdOn=()=>agOrd().length>0||!!(S.sg&&S.sg.list&&S.sg.list.length);
 const agNew=()=>agOrd().filter(o=>o.status==='new').length;
 /* Роли человека берутся с площадки (S.hub.me): владелец, агент, продавец и доставщик у каких-то дистрибьюторов. Кроме этого он всегда магазин-клиент. */
 function myRoles(){
@@ -2071,7 +2070,7 @@ function menuGroups(){
   const g=[],as=viewAs(),cur=S.view==='shops'?'shop':S.view;
   const mk=(k,n,i,o)=>Object.assign({k,n,i,a:'nav',d:{v:k},b:0,c:'',on:cur===k},o||{});
   const top=[mk('shop',L('Каталог','Katalog'),'grid',{b:cartCount()}),mk('mine',L('Мои заказы','Mening buyurtmalarim'),'box',{b:activeMine()})];
-  if(S.mdebt.ok&&(S.mdebt.total>0||S.mdebt.ask>0))top.push(mk('debt',L('Мой долг','Mening qarzim'),'coin',{b:S.mdebt.ask,c:'warn'}));
+  if(S.auth)top.push(mk('debt',L('Мой долг','Mening qarzim'),'coin',{b:S.mdebt.ask,c:'warn'}));
   if(S.auth&&S.did)top.push(mk('profile',L('Профиль','Profil'),'user'));
   if(becomeOn())top.push(mk('become',L('Стать продавцом','Sotuvchi boʻlish'),'store'));
   g.push(['',top]);   // «Смотреть как» показывает то же меню, что у настоящего человека с этой ролью: строки покупателя есть у любой
@@ -2084,7 +2083,7 @@ function menuGroups(){
   if(uiCourier()&&S.did)work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:'hub'},b:subSum(crTabs().filter(x=>x[0]!=='calls')),c:'',on:cur==='courier'});
   if(canBase()&&(!as||as==='seller'||asAgView()))work.push(mk('base',L('Покупатели','Xaridorlar'),'users'));
   if(uiAgent())work.push(mk('route',L('Маршрут на день','Kunlik marshrut'),'route'));
-  /* у владельца в обычном виде строки нет: итоги своих агентов он видит в «Люди → Агенты», а меню не длиннее 13 строк */
+  /* у владельца в обычном виде строки нет: итоги своих агентов он видит в «Люди → Агенты», а меню не длиннее 14 строк */
   if(uiAgent()&&!uiOwner())work.push(mk('agplan',L('План и итоги','Reja va natijalar'),'chart'));
   if(S.auth&&S.hub.me&&S.hub.me.wh&&!as)work.push(mk('wh',L('Склад','Ombor'),'ware',{b:whWaiting(),c:'bad'}));
   if(work.length)g.push([L('Моя работа','Mening ishim'),work]);
@@ -3286,12 +3285,16 @@ function ordRows(){
   lt.forEach(o=>{const t=ordTerr(o);if(t)tm.set(t,(tm.get(t)||0)+1)});
   const nt=cnt(lt,o=>!ordTerr(o));
   rows.push({k:'terr',n:L('Район или город','Tuman yoki shahar'),list:true,o:[['',L('Все районы','Barcha tumanlar'),lt.length]].concat([...tm].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>[x[0],x[0],x[1]])).concat((S.of||{}).terr&&(S.of||{}).terr!=='-'&&!tm.has((S.of||{}).terr)?[[(S.of||{}).terr,(S.of||{}).terr,0]]:[]).concat([['-',L('Без района','Tumansiz'),nt]])});
-  const ags=ordAgents();
-  if(ags.length){const la=ordTabBase().filter(o=>ordStOf(o)===st&&ordPass(o));rows.push({k:'ag',n:L('Агент','Agent'),list:true,o:[['',S.sellerTab==='aord'?L('Все агенты','Barcha agentlar'):L('Все заказы','Barcha buyurtmalar'),la.length]].concat(ags.map(a=>[a.k,a.n,cnt(la,o=>ordAgentOf(o)===a.k)]))})}
+  // «Агент» и «Доставщик» есть всегда: свои агенты и доставщики компании (у кого заказов нет, число 0) и те, кто есть в заказах
+  const la=ordTabBase().filter(o=>ordStOf(o)===st&&ordPass(o)),am=new Map();
+  ((S.sg&&S.sg.list)||[]).forEach(g=>{if(g&&g.name)am.set(g.name,g.name)});
+  ordAgents().forEach(a=>am.set(a.k,a.n));
+  rows.push({k:'ag',n:L('Агент','Agent'),list:true,o:[['',S.sellerTab==='aord'?L('Все агенты','Barcha agentlar'):L('Все заказы','Barcha buyurtmalar'),la.length]].concat([...am].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,n])=>[k,n,cnt(la,o=>ordAgentOf(o)===k)]))});
   const lc=inSt('cr'),cm=new Map();
+  (S.crs||[]).forEach(c=>{if(c&&c.id)cm.set(c.id,{n:c.name||'',c:0})});
   lc.forEach(o=>{const k=ordCrOf(o);if(k){const x=cm.get(k)||{n:o.crn,c:0};x.c++;cm.set(k,x)}});
   ordBase().forEach(o=>{const k=ordCrOf(o);if(k&&!cm.has(k))cm.set(k,{n:o.crn,c:0})});
-  if(cm.size||(S.of||{}).cr)rows.push({k:'cr',n:L('Доставщик','Yetkazuvchi'),list:true,o:[['',L('Все','Hammasi'),lc.length]].concat([...cm].sort((a,b)=>a[1].n.localeCompare(b[1].n)).map(([k,x])=>[k,x.n,x.c])).concat([['-',L('Без доставщика','Yetkazuvchisiz'),cnt(lc,o=>!ordCrOf(o))]])});
+  rows.push({k:'cr',n:L('Доставщик','Yetkazuvchi'),list:true,o:[['',L('Все','Hammasi'),lc.length]].concat([...cm].sort((a,b)=>a[1].n.localeCompare(b[1].n)).map(([k,x])=>[k,x.n,x.c])).concat([['-',L('Без доставщика','Yetkazuvchisiz'),cnt(lc,o=>!ordCrOf(o))]])});
   rows.push({k:'sum',n:L('Сумма заказа','Buyurtma summasi'),o:[['',L('Любая','Istalgan')],['500000',L('от 500 тыс','500 mingdan')],['1000000',L('от 1 млн','1 mln dan')],['3000000',L('от 3 млн','3 mln dan')],['own',L('Своя','Oʻzingiz')]]});
   return rows;
 }
@@ -3597,10 +3600,11 @@ function debtsHTML(){
     +'<div class="stat"><small>'+L('Просрочено','Muddati oʻtgan')+'</small><b>'+money(d.overdue)+'</b></div>'
     +'<div class="stat"><small>'+L('Должников','Qarzdorlar')+'</small><b>'+d.n+'</b></div>'
     +'<div class="stat"><small>'+L('С просрочкой','Kechikkan')+'</small><b>'+d.late+'</b></div></div>';
-  if(d.fl>0)h+='<div class="note warnnote" style="margin-bottom:10px">'+L('Спорных записей: '+d.fl+'. Покупатель ответил «Не так», не получил сообщение или молчит больше суток.','Bahsli yozuvlar: '+d.fl+'. Xaridor «Notoʻgʻri» dedi, xabarni olmadi yoki bir sutkadan ortiq jim.')+'</div>'
-    +'<div class="filters">'+[['all',L('Все','Hammasi')],['fl',L('Спорные','Bahsli')]].map(f=>'<button type="button" class="chip" data-act="dflt" data-v="'+f[0]+'" aria-pressed="'+(d.flt===f[0])+'">'+f[1]+'</button>').join('')+'</div>';
+  if(d.fl>0)h+='<div class="note warnnote" style="margin-bottom:10px">'+L('Спорных записей: '+d.fl+'. Покупатель ответил «Не так», не получил сообщение или молчит больше суток.','Bahsli yozuvlar: '+d.fl+'. Xaridor «Notoʻgʻri» dedi, xabarni olmadi yoki bir sutkadan ortiq jim.')+'</div>';
+  h+='<div class="filters">'+[['all',L('Все','Hammasi')],['fl',L('Спорные','Bahsli')]].map(f=>'<button type="button" class="chip" data-act="dflt" data-v="'+f[0]+'" aria-pressed="'+(d.flt===f[0])+'">'+f[1]+'</button>').join('')+'</div>';
   h+=dxHTML(d);
   if(!d.list.length)return h+'<div class="empty"><b>'+L('Долгов пока нет','Qarzlar hozircha yoʻq')+'</b>'+L('Когда вы выдадите заказ «в долг», покупатель появится здесь. Оплаты записываются в карточке покупателя, в том числе частями.','Buyurtmani «qarzga» topshirganingizda, xaridor shu yerda paydo boʻladi. Toʻlovlar xaridor kartochkasida yoziladi, shu jumladan qism-qism.')+'</div>'+dmHTML(d);
+  if(d.flt==='fl'&&!d.list.some(x=>x.fl>0))return h+'<div class="empty"><b>'+L('Спорных записей нет','Bahsli yozuvlar yoʻq')+'</b>'+L('Здесь будут долги, по которым покупатель ответил «Не так».','Bu yerda xaridor «Notoʻgʻri» degan qarzlar boʻladi.')+'</div>';
   return h+'<div class="dlist">'+d.list.filter(x=>d.flt!=='fl'||x.fl>0).map(x=>{
     const adv=x.bal<0;
     return '<button type="button" class="drow'+(x.days&&!adv?' late':'')+'" data-act="dopen" data-uid="'+x.uid+'"><div class="dn"><b>'+esc(x.name||('ID '+x.uid))+'</b><small>'+esc([x.org,x.phone,x.addr].filter(Boolean).join(' · '))+'</small>'+(x.fl>0?'<small class="bad">'+L('Спорных записей: '+x.fl,'Bahsli yozuvlar: '+x.fl)+'</small>':x.wt>0?'<small>'+L('Ждёт ответа покупателя: '+x.wt,'Xaridor javobi kutilmoqda: '+x.wt)+'</small>':'')+'</div>'
@@ -3625,7 +3629,7 @@ async function dMorning(){
 }
 /* «Долги в Excel»: кнопка открывает выбор (все / просроченные / спорные), файл уходит продавцу в чат с ботом. Только у продавца. */
 function dxHTML(d){
-  if(S.view==='courier'||!S.admin||!d.list.length)return '';
+  if(S.view==='courier'||!S.admin)return '';   // кнопка есть всегда; пустые варианты неактивны
   const n={all:d.list.length,over:d.list.filter(x=>x.bal>0&&x.days>0).length,fl:d.list.filter(x=>x.fl>0).length};
   const chip=(f,lab)=>'<button type="button" class="chip" data-act="dxport" data-f="'+f+'"'+(n[f]&&!S.xbusy?'':' disabled')+'>'+lab+' · '+n[f]+'</button>';
   return '<div class="xtools"><button type="button" class="btn ghost sm dxb" data-act="dxmenu" data-xk="debts" aria-expanded="'+(S.dxm?'true':'false')+'"'+(S.xbusy?' disabled':'')+'>'+xlab('debts')+'</button>'
@@ -3725,12 +3729,12 @@ function debtorHTML(){
   h+='<div class="payb"><div class="pt">'+L('Принять оплату','Toʻlovni qabul qilish')+'</div>'
     +'<div class="pmute">'+L('Можно любую сумму, в том числе часть долга. Оплата закрывает самые старые долги первыми.','Istalgan summa mumkin, qarzning bir qismi ham. Toʻlov eng eski qarzlarni birinchi yopadi.')+'</div>'
     +'<div class="pyrow"><label for="dp-amount">'+L('Сумма','Summa')+'</label><input type="number" id="dp-amount" inputmode="numeric" min="1" step="1" value="'+esc(d.amount)+'" placeholder="0"'+dis+'>'
-    +(x.bal>0?'<button type="button" class="chip" data-act="dfull">'+L('Весь долг','Butun qarz')+'</button>':'')+'</div>'+hintD('Сколько покупатель отдал сейчас, в сумах. Пример: 500000.','Xaridor hozir qancha berdi, soʻmda. Masalan: 500000.')+''
+    +'<button type="button" class="chip" data-act="dfull"'+(x.bal>0?'':' disabled')+'>'+L('Весь долг','Butun qarz')+'</button>'+'</div>'+hintD('Сколько покупатель отдал сейчас, в сумах. Пример: 500000.','Xaridor hozir qancha berdi, soʻmda. Masalan: 500000.')+''
     +(crLimHit()?'<div class="note warnnote">'+L('Лимит наличных достигнут: сдайте деньги продавцу. Наличные пока не принять, карту и перечисление можно.','Naqd limit tugadi: pulni sotuvchiga topshiring. Hozircha naqd olinmaydi, karta va oʻtkazma mumkin.')+'</div>':'')
     +'<div class="pyrow">'+['cash','card','bank'].map(k=>'<button type="button" class="chip" data-act="dpm" data-v="'+k+'" aria-pressed="'+(d.pm===k)+'">'+esc(payName(k))+'</button>').join('')+'</div>'
     +'<div class="pyrow"><input type="text" id="dp-note" maxlength="80" value="'+esc(d.note)+'" placeholder="'+esc(L('Заметка (необязательно)','Izoh (ixtiyoriy)'))+'"'+dis+'></div>'+hintD('Для памяти, покупатель её не увидит. Пример: принёс директор.','Eslab qolish uchun, xaridor koʻrmaydi. Masalan: direktor olib keldi.')+''
     +'<div class="pyrow"><button type="button" class="btn sm" data-act="dpay"'+dis+'>'+L('Записать оплату','Toʻlovni yozish')+'</button>'
-    +(x.bal>0?'<button type="button" class="btn ghost sm" data-act="dremind"'+dis+'>'+L('Напомнить в Telegram','Telegramda eslatish')+'</button>':'')
+    +'<button type="button" class="btn ghost sm" data-act="dremind"'+(x.bal>0?dis:' disabled')+'>'+L('Напомнить в Telegram','Telegramda eslatish')+'</button>'
     +(S.view!=='courier'?'<button type="button" class="btn ghost sm" data-act="dact" aria-expanded="'+!!d.actOpen+'"'+dis+'>'+L('Акт сверки','Solishtirma dalolatnoma')+'</button>':'')+'</div></div>'
     +(S.view!=='courier'&&d.actOpen?actPanelHTML():'');
   if(x.open&&x.open.length)h+='<h3 class="dsub">'+L('Не оплачено','Toʻlanmagan')+'</h3><div class="lbox">'+x.open.map(q=>lgRowBox('o:'+(q.ref||''),ordOf(q.ref),q.r,'<div class="lt"><b>'+(q.ref?esc(q.ref):L('Прежний долг','Oldingi qarz'))+'</b><small>'+(q.due?(q.due<ymd(shopNow())?L('срок вышел ','muddat oʻtdi ')+fDay(q.due):L('срок ','muddat ')+fDay(q.due)):L('без срока','muddatsiz'))+'</small></div><div class="lsum">'+money(q.r)+'</div>')).join('')+'</div>';
@@ -3937,7 +3941,7 @@ function crTodayHTML(){
   const rows=l=>'<div class="crlist">'+l.map(crDoneRow).join('')+'</div>';
   if(done.length)h+='<h3 class="dsub">'+L('Сделано сегодня','Bugun bajarilgan')+' · '+done.length+'</h3>'+rows(done);
   if(voided.length)h+='<h3 class="dsub">'+L('Отменено сегодня','Bugun bekor qilingan')+' · '+voided.length+'</h3>'+rows(voided);
-  if(done.length||voided.length)h+='<button type="button" class="btn ghost" style="width:100%;margin:10px 0" data-act="crtab" data-v="turn">'+L('Оборот за день, неделю, месяц →','Kun, hafta, oy boʻyicha aylanma →')+'</button>';
+  h+='<button type="button" class="btn ghost" style="width:100%;margin:10px 0" data-act="crtab" data-v="turn">'+L('Оборот за день, неделю, месяц →','Kun, hafta, oy boʻyicha aylanma →')+'</button>';
   if(!mine.length&&!free.length&&!other.length&&!done.length&&!voided.length)h+='<div class="empty"><b>'+L('Заказов на доставку пока нет','Yetkazish uchun buyurtma hozircha yoʻq')+'</b>'+L('Когда продавец отметит заказ готовым к отправке, он появится здесь и придёт сообщением в Telegram с кнопкой «Взял».','Sotuvchi buyurtmani joʻnatishga tayyor deb belgilasa, u shu yerda paydo boʻladi va Telegramga «Oldim» tugmasi bilan keladi.')+'</div>';
   return h;
 }
@@ -4956,8 +4960,7 @@ function csHeroHTML(r,t,pv){
 }
 /* что ещё не вошло в оборот: новые и в работе (сколько их сейчас) и отменённые за период */
 function csOpenHTML(t,op){
-  const rows=[[L('Новые','Yangi'),op.nw.n,op.nw.sum,'#2D8CFF'],[L('В работе','Ishlanmoqda'),op.wk.n,op.wk.sum,'#FFB300'],[L('Отменены','Bekor qilingan'),t.cx,t.cxs||0,'#FF4B4B']].filter(x=>x[1]>0);
-  if(!rows.length)return '';
+  const rows=[[L('Новые','Yangi'),op.nw.n,op.nw.sum,'#2D8CFF'],[L('В работе','Ishlanmoqda'),op.wk.n,op.wk.sum,'#FFB300'],[L('Отменены','Bekor qilingan'),t.cx||0,t.cxs||0,'#FF4B4B']];   // строки с нулём тоже видны
   return '<div class="card"><h3>'+L('Ещё не в обороте','Hali aylanmada emas')+'</h3>'
     +rows.map(x=>'<div class="csl"><i style="background:'+x[3]+'"></i><span>'+x[0]+'</span><em>'+(LANG==='uz'?x[1]+' ta':ordTxt(x[1]))+'</em><b>'+esc(money(x[2]))+'</b></div>').join('')
     +'<p class="rnote">'+L('Новые и в работе — сколько их сейчас: они войдут в оборот, когда их выдадут. Отменены — за выбранный период, в оборот не входят.','Yangi va ishlanayotganlar hozirgi holat: ular topshirilganda aylanmaga kiradi. Bekor qilinganlar tanlangan davr uchun, aylanmaga kirmaydi.')+'</p></div>';
@@ -5387,7 +5390,8 @@ function sgCardHTML(c){
 }
 /* «Новые точки агентов»: точки, которые добавили свои агенты; продавец смотрит фото и место и принимает */
 function agPtsHTML(){
-  const l=S.sg.pts;if(!l||!l.length)return '';
+  const l=S.sg.pts;if(!l)return '';
+  if(!l.length)return '<div class="card"><h3>'+L('Новые точки агентов','Agentlarning yangi nuqtalari')+'</h3><div class="dmeta">'+L('Новых точек пока нет. Когда агент добавит покупателя, он появится здесь, и вы его примете.','Hozircha yangi nuqta yoʻq. Agent xaridor qoʻshsa, u shu yerda paydo boʻladi va siz uni qabul qilasiz.')+'</div></div>';
   const dis=S.sg.busy?' disabled':'';
   return '<div class="card"><h3>'+L('Новые точки агентов','Agentlarning yangi nuqtalari')+'</h3><div class="dmeta">'+L('Проверьте фото и место, потом нажмите «Принять».','Rasm va joyni tekshiring, keyin «Qabul qilish» tugmasini bosing.')+'</div>'
     +l.map(x=>'<div class="dvblk" style="padding:8px 0"><div class="dvrt"><b>'+esc(x.name)+'</b><small>'+esc([x.an?L('агент ','agent ')+x.an:'',sgTerrName(x.terr),x.created?dShort(String(x.created).slice(0,10)):''].filter(Boolean).join(' · '))+'</small></div>'
@@ -5407,7 +5411,8 @@ async function sgPtOk(id){
 }
 /* «Деньги у агентов»: наличные, которые агенты (свои и площадки) приняли у покупателей в счёт долга и ещё не отдали */
 function agCashHTML(){
-  const c=S.sg.cash;if(!c||!c.items.length)return '';
+  const c=S.sg.cash;if(!c)return '';
+  if(!c.items.length)return '<div class="card"><h3>'+L('Деньги у агентов','Agentlardagi pul')+'</h3><div class="dmeta">'+esc(L('Всего на руках: ','Jami qoʻlida: ')+money(0))+'</div><div class="dmeta">'+L('Когда агент примет у покупателя деньги в счёт долга, они появятся здесь.','Agent xaridordan qarz hisobiga pul olsa, u shu yerda paydo boʻladi.')+'</div></div>';
   const dis=S.sg.busy?' disabled':'';
   const row=x=>'<div class="dmeta">'+esc(dShort(x.t.slice(0,10))+' '+hmTxt(x.t)+' · '+(x.k==='in'?L('принял ','qabul qildi ')+money(x.a)+(x.nm?' · '+x.nm:''):x.k==='rv'?L('оплата отменена ','toʻlov bekor qilindi ')+money(x.a)+(x.nm?' · '+x.nm:''):L('сдал вам ','sizga topshirdi ')+money(x.a)))+'</div>';
   return '<div class="card"><h3>'+L('Деньги у агентов','Agentlardagi pul')+'</h3><div class="dmeta">'+esc(L('Всего на руках: ','Jami qoʻlida: ')+money(c.total))+'</div>'
@@ -7387,7 +7392,7 @@ function paintReview(){
   }
   const list=rvList(),total=Number(v.counts[v.seg])||0;
   let h=v.shops.length>1?rvFiltersHTML():'';
-  h+='<div class="rvinfo"><span>'+L('Показано: ','Koʻrsatilgan: ')+list.length+L(' из ',' / ')+total+'</span>'+(v.seg==='wait'&&list.length?'<button type="button" class="btn sm" data-act="rall">'+L('Одобрить все','Hammasini tasdiqlash')+' ('+list.length+')</button>':'')+'</div>';
+  h+='<div class="rvinfo"><span>'+L('Показано: ','Koʻrsatilgan: ')+list.length+L(' из ',' / ')+total+'</span>'+(v.seg==='wait'?'<button type="button" class="btn sm" data-act="rall"'+(list.length?'':' disabled')+'>'+L('Одобрить все','Hammasini tasdiqlash')+' ('+list.length+')</button>':'')+'</div>';
   h+=list.length?list.map(rvCard).join(''):'<div class="empty"><b>'+(total?L('Ничего не найдено','Hech narsa topilmadi'):v.seg==='wait'?L('Всё проверено','Hammasi tekshirilgan'):v.seg==='ret'?L('Возвращённых нет','Qaytarilganlar yoʻq'):L('Одобренных пока нет','Tasdiqlanganlar hozircha yoʻq'))+'</b>'+(total?L('Измените поиск или фильтры.','Qidiruv yoki filtrlarni oʻzgartiring.'):v.seg==='wait'?L('Новые товары продавцов появятся здесь.','Sotuvchilarning yangi mahsulotlari shu yerda paydo boʻladi.'):'')+'</div>';
   body.innerHTML=h;
   paintRvSheet();
@@ -7650,7 +7655,7 @@ const ABOUT_ROLES=[
   ['Здесь все ваши заказы со статусом: «Новый», «В работе», «Готов», «Выдан» или «Доставлен», «Отменён». Новый заказ можно отменить самому. Каждый шаг приходит и сообщением в Telegram.','Bu yerda barcha buyurtmalaringiz holati bilan: «Yangi», «Ishlanmoqda», «Tayyor», «Topshirildi» yoki «Yetkazildi», «Bekor qilindi». Yangi buyurtmani oʻzingiz bekor qila olasiz. Har bir qadam Telegramga xabar boʻlib ham keladi.'],
   ['«Повторить заказ» кладёт в корзину всё из прошлого заказа, что сейчас есть в продаже, по сегодняшним ценам и остаткам.','«Buyurtmani takrorlash» oldingi buyurtmadan hozir sotuvda bor hamma narsani bugungi narx va qoldiq boʻyicha savatga soladi.']]},
  {img:'shop-debt',h:['Мой долг и профиль','Mening qarzim va profil'],cap:['Мой долг','Mening qarzim'],li:[
-  ['Если вы взяли товар в долг, вверху каталога появляется плашка «Ваш долг …» (красная, когда есть просрочка), а в меню ☰ пункт «Мой долг»: сколько вы должны, что просрочено, ближайший срок. Нажмите на заказ, и откроется его состав.','Agar tovarni qarzga olgan boʻlsangiz, katalog tepasida «Sizning qarzingiz …» chizigʻi paydo boʻladi (muddat oʻtgan boʻlsa, qizil), ☰ menyuda esa «Mening qarzim» boʻlimi: qancha qarzingiz bor, nima muddati oʻtgan, eng yaqin muddat. Buyurtmani bossangiz, uning tarkibi ochiladi.'],
+  ['Если вы взяли товар в долг, вверху каталога появляется плашка «Ваш долг …» (красная, когда есть просрочка), а в меню ☰ всегда есть пункт «Мой долг»: сколько вы должны, что просрочено, ближайший срок. Нажмите на заказ, и откроется его состав.','Agar tovarni qarzga olgan boʻlsangiz, katalog tepasida «Sizning qarzingiz …» chizigʻi paydo boʻladi (muddat oʻtgan boʻlsa, qizil), ☰ menyuda esa «Mening qarzim» boʻlimi: qancha qarzingiz bor, nima muddati oʻtgan, eng yaqin muddat. Buyurtmani bossangiz, uning tarkibi ochiladi.'],
   ['Когда продавец записывает долг или принимает оплату, вам приходит сообщение в Telegram с кнопками «Верно» и «Не так». Нажмите «Не так», если запись неверна: спор увидят продавец и владелец площадки.','Sotuvchi qarz yozganda yoki toʻlov qabul qilganda, Telegramga «Toʻgʻri» va «Notoʻgʻri» tugmali xabar keladi. Yozuv xato boʻlsa, «Notoʻgʻri»ni bosing: bahsni sotuvchi va platforma egasi koʻradi.'],
   ['«Профиль»: имя, телефон, организация и до пяти адресов доставки. Всё подставляется в заказ само.','«Profil»: ism, telefon, tashkilot va beshtagacha yetkazib berish manzili. Hammasi buyurtmaga oʻzi qoʻyiladi.']]},
  {img:'fb-form',h:['Написать нам','Bizga yozish'],cap:['Форма «Написать нам»','«Bizga yozish» shakli'],li:[
@@ -10406,7 +10411,7 @@ function ownVidHTML(){
     +'<div class="form"><div class="full"><input type="text" id="o-vch" data-own-vid="fch" maxlength="64" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="sarbon_video" value="'+esc(cur)+'" aria-label="'+esc(L('Канал для видео','Videolar kanali'))+'">'+hintD('Ник канала без @. Пример: sarbon_video.','Kanal nomi @ siz. Masalan: sarbon_video.')+'</div></div>'
     +'<div class="row-btns" style="margin-top:8px"><button type="button" class="btn ghost" data-act="ownvch"'+(V.busy?' disabled':'')+'>'+L('Сохранить канал','Kanalni saqlash')+'</button></div></div>';
   h+='<div class="eyebrow" style="margin-top:8px">'+L('Все видео','Barcha videolar')+' · '+V.items.length+'</div>';
-  if(V.items.length)h+='<div class="row-btns" style="margin:0 0 10px"><button type="button" class="btn ghost sm" data-act="ovcap"'+(V.busy?' disabled':'')+'>'+(V.busy==='cap'?L('Обновляем…','Yangilanmoqda…'):L('Обновить подписи в канале','Kanaldagi izohlarni yangilash'))+'</button></div>';
+  h+='<div class="row-btns" style="margin:0 0 10px"><button type="button" class="btn ghost sm" data-act="ovcap"'+(V.busy||!V.items.length?' disabled':'')+'>'+(V.busy==='cap'?L('Обновляем…','Yangilanmoqda…'):L('Обновить подписи в канале','Kanaldagi izohlarni yangilash'))+'</button></div>';
   if(!V.items.length)return h+'<div class="empty"><b>'+L('Видео пока нет','Hozircha video yoʻq')+'</b>'+L('Когда продавцы добавят видео к товарам, они появятся здесь.','Sotuvchilar mahsulotlarga video qoʻshsa, ular shu yerda paydo boʻladi.')+'</div>';
   return h+V.items.filter(x=>vdOk(x.vd)).map(x=>{
     const k=x.did+':'+x.id,ask=V.ask===k;
@@ -10482,7 +10487,7 @@ function ownPeopleHTML(part){
     +trashBtn('whdel',w.id,L('Удалить кладовщика','Omborchini oʻchirish'),dis)+'</div></div>').join('');
   h+='<div class="form" style="margin-top:8px"><div><label class="lab" for="o-wname">'+L('Имя кладовщика','Omborchi ismi')+'</label><input type="text" id="o-wname" data-own="wname" maxlength="60" value="'+esc(o.wname)+'" autocomplete="off">'+hintD('Как вы зовёте кладовщика. Пример: Салим.','Omborchini qanday chaqirasiz. Masalan: Salim.')+'</div>'
     +'<div><label class="lab" for="o-wcode">'+L('Свой код (от 12 символов) или пусто','Oʻz kodingiz (12 belgidan) yoki boʻsh')+'</label><input type="text" id="o-wcode" data-own="wcode" maxlength="64" value="'+esc(o.wcode)+'" autocomplete="off" autocapitalize="off" spellcheck="false">'+hintD('Кладовщик отправит этот код боту командой «/sklad КОД». Если оставить пустым, бот придумает код сам.','Omborchi bu kodni botga «/sklad KOD» buyrugʻi bilan yuboradi. Boʻsh qoldirsangiz, bot kodni oʻzi yaratadi.')+'</div>'
-    +(bzList().length?'<div class="full"><label class="lab" for="o-wbz">'+L('Какой базар принимает','Qaysi bozorni qabul qiladi')+'</label><select id="o-wbz" data-own="wbz">'+bzOpts(o.wbz)+'</select></div>':'')+'</div>'
+    +'<div class="full"><label class="lab" for="o-wbz">'+L('Какой базар принимает','Qaysi bozorni qabul qiladi')+'</label><select id="o-wbz" data-own="wbz">'+bzOpts(o.wbz)+'</select>'+(bzList().length?'':hintD('Базаров пока нет: склад принимает заказы всех базаров.','Hozircha bozor yoʻq: ombor barcha bozorlar buyurtmalarini qabul qiladi.'))+'</div></div>'
     +'<div class="row-btns" style="margin-top:8px"><button type="button" class="btn" data-act="whadd"'+dis+'>'+L('Добавить кладовщика','Omborchi qoʻshish')+'</button></div>';
   }
   else if(part==='agents'){
