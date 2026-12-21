@@ -18097,6 +18097,99 @@ await t('оценка доставки: экраны покупателя и п�
   assert.ok(rd.includes('Оценка доставки') && rd.includes('POST /api/hub/orders/rate'), 'README');
 });
 
+/* ---------- «Покупатель приглашает покупателя» (ссылка, скидки) ---------- */
+await t('приглашение: ссылка покупателя, новый получает скидку на первый заказ, пригласивший — после первой выдачи; отмена возвращает скидку; предел в месяц', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const cfgOf = async () => (await jsonOf(await callS(sid, 'GET', '/api/config'))).cfg;
+  const setRef = async ref => { const c = await cfgOf(); c.shop.ref = ref; assert.equal((await callS(sid, 'PUT', '/api/admin/config', { init: iD(), body: { cfg: c } })).status, 200); };
+  const refOf = async u => jsonOf(await callS(sid, 'GET', '/api/ref', { init: u.init() }));
+  const boot = async u => (await jsonOf(await callS(sid, 'GET', '/api/bootstrap', { init: u.init() }))).me;
+  const order = async (u, expect) => callS(sid, 'POST', '/api/order', { init: u.init(), body: ob(CART, { expectTotal: expect }) });
+  const finish = async id => { for (const to of ['accepted', 'ready']) assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id, to } })).status, 200); assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id, to: 'done', pay: { m: 'cash' } } })).status, 200); };
+  const A = newUser(), B = newUser(), C = newUser(), D = newUser();
+  // выключено: ссылки нет
+  assert.deepEqual(await refOf(A), { on: false });
+  // мусор в настройках чистится
+  await setRef({ on: true, p: 99, np: -1, mx: 'x' });
+  assert.deepEqual((await cfgOf()).shop.ref, { on: true, p: 3, np: 0, mx: 5 });
+  await setRef({ on: true, p: 3, np: 2, mx: 1 });
+  const ra = await refOf(A);
+  assert.equal(ra.on, true); assert.equal(ra.p, 3); assert.equal(ra.np, 2);
+  const m = String(ra.link).match(/^https:\/\/t\.me\/distro_test_bot\?start=(r_([a-z0-9]+)_([a-z0-9]+))$/);
+  assert.ok(m && m[2] === sid, ra.link);
+  assert.equal((await refOf(A)).link, ra.link, 'ссылка постоянная');
+  // свою ссылку открыть — ничего не даёт
+  await startMsg(A.u, m[1]);
+  assert.equal((await boot(A)).rcr, 0);
+  // C уже покупал: по ссылке скидки не получает
+  assert.equal((await order(C, 1394000)).status, 200);
+  await startMsg(C.u, m[1]);
+  assert.equal(await W.getShop(sid).storage.get('rj:' + C.u.id), undefined);
+  // B новый: открыл ссылку — бот открывает каталог этого продавца, у B скидка 2% на первый заказ
+  tgLog = [];
+  await startMsg(B.u, m[1]);
+  const wel = lastTg('sendMessage', p => p.chat_id === B.u.id);
+  assert.ok(wel.payload.reply_markup.inline_keyboard[0][0].web_app.url.endsWith('/?d=' + sid), JSON.stringify(wel.payload.reply_markup));
+  assert.equal((await boot(B)).rcr, 2);
+  assert.equal((await refOf(A)).list[0].st, 'join');
+  // цена без скидки уже не та
+  assert.equal((await order(B, 1394000)).status, 409);
+  let r = await order(B, 1394000 - 27880);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  let d = await jsonOf(r);
+  assert.deepEqual([d.order.disc, d.order.dpct, d.order.rfp, d.order.rfc, d.rcr], [27880, 2, 2, undefined, 0]);
+  assert.equal((await boot(B)).rcr, 0, 'скидка израсходована');
+  assert.equal((await refOf(A)).list[0].st, 'ord');
+  // выдали: A получает сообщение и скидку 3%
+  tgLog = [];
+  await finish(d.order.id);
+  const thx = tgAll('sendMessage', p => p.chat_id === A.u.id);
+  assert.equal(thx.length, 1);
+  assert.ok(thx[0].payload.text.includes('birinchi buyurtmasini oldi') && thx[0].payload.text.includes('3% chegirma') && thx[0].payload.text.includes('скидка 3%'), thx[0].payload.text);
+  assert.equal((await boot(A)).rcr, 3);
+  const la = (await refOf(A)).list[0];
+  assert.equal(la.st, 'ok');
+  // вторая выдача того же покупателя второй награды не даёт
+  r = await order(B, 1394000); assert.equal(r.status, 200); tgLog = [];
+  await finish((await jsonOf(r)).order.id);
+  assert.equal(tgAll('sendMessage', p => p.chat_id === A.u.id).length, 0);
+  // A тратит скидку, отменяет заказ — скидка возвращается
+  r = await order(A, 1394000 - 41820); assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  d = await jsonOf(r);
+  assert.equal(d.order.rfp, 3); assert.equal((await boot(A)).rcr, 0);
+  assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id: d.order.id, to: 'cancelled' } })).status, 200);
+  assert.equal((await boot(A)).rcr, 3, 'отмена вернула скидку');
+  // предел 1 в месяц: следующий приглашённый засчитан как «предел исчерпан», скидки и сообщения нет
+  await startMsg(D.u, m[1]);
+  r = await order(D, 1394000 - 27880); assert.equal(r.status, 200);
+  tgLog = [];
+  await finish((await jsonOf(r)).order.id);
+  assert.equal(tgAll('sendMessage', p => p.chat_id === A.u.id).length, 0);
+  assert.equal((await refOf(A)).list[0].st, 'lim');
+  assert.equal((await refOf(A)).cr.length, 1, 'у A по-прежнему одна скидка');
+  // агент пригласившего получает и нового покупателя (если у того своего агента нет)
+  const E = newUser(), Fu = newUser();
+  await W.hubStorage.put({ 'a:aqwe1': { id: 'aqwe1', on: true, name: 'Азиз' }, ['bu:' + A.u.id]: 'bA1', 'b:bA1': { id: 'bA1', agent: 'aqwe1' } });
+  await startMsg(E.u, m[1]);
+  assert.equal(await W.hubStorage.get('ref:' + E.u.id), 'aqwe1');
+  await W.hubStorage.put('ref:' + Fu.u.id, 'azzz9');
+  await startMsg(Fu.u, m[1]);
+  assert.equal(await W.hubStorage.get('ref:' + Fu.u.id), 'azzz9', 'свой агент остаётся');
+  // заказ агента за покупателя скидку за приглашение не тратит: проверяем в коде
+  const src = fs.readFileSync(path.join(root, 'src/worker-src.js'), 'utf8');
+  assert.ok(src.includes('const rw = ao ? [] : await this.refCredits(u.id);'));
+});
+
+await t('приглашение: экраны покупателя и продавца, README', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("const search=refCardHTML()+("), 'карточка в каталоге');
+  assert.ok(html.includes("L('Пригласите знакомого покупателя','Tanish xaridorni taklif qiling')") && html.includes("api('GET','/api/ref')") && html.includes('https://t.me/share/url?url='));
+  assert.ok(html.includes("const cartDisc=()=>orderDiscountRef(S.cfg,cartTotal(),S.ao?0:S.rcr);"), 'корзина считает так же, как сервер');
+  assert.ok(html.includes("'+refEditHTML();") && html.includes('data-sref="on"'), 'настройки продавца');
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rd.includes('**Покупатель приглашает покупателя.**') && rd.includes('`refReward`'), 'README');
+});
+
 /* ---------- итог ---------- */
 let bad = 0;
 for (const r of results) {

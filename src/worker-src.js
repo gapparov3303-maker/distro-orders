@@ -181,6 +181,7 @@ function sanitizeCfg(d) {
   s.deliveryFee = Math.round(clampN(s.deliveryFee, 0, 1e9, 0));
   s.freeDeliveryFrom = Math.round(clampN(s.freeDeliveryFrom, 0, 1e9, 0));
   s.discounts = cleanDiscounts(s.discounts);
+  s.ref = cleanRef(s.ref);   // «Магазин приглашает магазин»
   s.regions = cleanRegions(s.regions);
   s.rates = cleanRates(s.rates, s.regions);   // свои цена доставки, порог и минимум по регионам
   s.far = cleanFar(s.far);   // «Дальняя доставка: после оплаты» (Производители)
@@ -465,7 +466,7 @@ function validateFieldForm(f) {
 /* Предел ручной скидки доставщика, %: 0 — скидку давать нельзя (так у всех, пока продавец не включит). */
 const DM_MAX = 50;
 const crDm = c => { const v = c && c.dm; return Number.isInteger(v) && v >= 1 && v <= DM_MAX ? v : 0; };
-function validateOrder(b, cfg, prod, stk, field) {
+function validateOrder(b, cfg, prod, stk, field, rp) {
   // field: продажа на месте; {dm} — сколько процентов скидки доставщику разрешено (0 — нисколько)
   const fdm = field && typeof field === 'object' ? crDm({ dm: field.dm }) : 0;
   if (!b || typeof b !== 'object' || !Array.isArray(b.cart) || !b.form || typeof b.form !== 'object') return { err: 'bad_request' };
@@ -529,7 +530,8 @@ function validateOrder(b, cfg, prod, stk, field) {
   const min = field ? 0 : ratesFor(cfg.shop, fm.mode, fm.region).min;
   if (min > 0 && total < min) return { err: 'min_order', min };
   // своя цена доставщика итоговая: скидка компании по сумме заказа на неё не накладывается
-  const dc = md > 0 ? { pct: 0, amount: 0 } : orderDiscount(cfg, total);
+  // скидка за приглашение (rp, %) прибавляется к скидке от суммы; на продажу на месте и свою цену доставщика не действует
+  const dc = md > 0 ? { pct: 0, amount: 0, rp: 0 } : orderDiscountRef(cfg, total, field ? 0 : rp);
   // дальняя доставка: цену перевозки считает сервер по весу, габаритам или договорённости; в итог она входит, только если оплата «в цене заказа»
   let far = null, fee;
   if (fm.far) {
@@ -539,7 +541,7 @@ function validateOrder(b, cfg, prod, stk, field) {
     far = { m: calc.m, w: calc.w, v: calc.v, fee: calc.fee, fp, dy: fc.days, rq: fc.req };
     fee = fp === 'in' && calc.fee > 0 ? calc.fee : 0;
   } else fee = field ? 0 : deliveryFee(cfg, fm.mode, total, fm.region);
-  return { items, sub: total, md, disc: dc.amount, dpct: dc.pct, fee, total: total - dc.amount + fee, name: fm.name, phone: fm.phone, comment: fm.comment, mode: fm.mode, address: fm.address, region: fm.region, pickupAt: fm.pickupAt, loc: fm.loc, far };
+  return { items, sub: total, md, disc: dc.amount, dpct: dc.pct, rfp: dc.rp || 0, fee, total: total - dc.amount + fee, name: fm.name, phone: fm.phone, comment: fm.comment, mode: fm.mode, address: fm.address, region: fm.region, pickupAt: fm.pickupAt, loc: fm.loc, far };
 }
 
 /* Настройки для покупателей: реквизиты оплаты дальней доставки видит только продавец, покупателю они приходят в сообщении о заказе */
@@ -549,8 +551,8 @@ const pubCfg = (cfg, admin) => {
   c.shop.far.req = '';
   return c;
 };
-const publicOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.agk; delete x.tg; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.vd; delete x.cr; delete x.crAt; delete x.whu; delete x.shu; delete x.sntu; return x; };
-const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.agk; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.whu; delete x.shu; delete x.sntu; return x; };
+const publicOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.agk; delete x.tg; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.vd; delete x.cr; delete x.crAt; delete x.whu; delete x.shu; delete x.sntu; delete x.rfc; return x; };
+const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.agk; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.whu; delete x.shu; delete x.sntu; delete x.rfc; return x; };
 /* Заказ для кладовщика: состав и данные покупателя, чтобы сверить привезённое; без внутренних полей. */
 const whOrder = o => ({ id: o.id, createdAt: o.createdAt, status: o.status, mode: o.mode, name: o.name, org: o.org || '', phone: o.phone, items: o.items || [], total: o.total, comment: o.comment || '', wh: o.wh || null, ship: !!o.ship, sent: !!o.sent, sat: o.sent ? o.sent.at : '' });
 /* Отправка разрешена и записана в долг: заказ уже нельзя отменить (долг в журнале расчётов закрывается оплатой, а не отменой заказа). */
@@ -3296,6 +3298,7 @@ export class Shop {
       const r = await this.buyerGot(b);
       return r.err ? json({ error: r.err, order: r.order ? publicOrder(r.order) : undefined }, r.err === 'not_found' ? 404 : r.err === 'bad_request' ? 400 : 409) : json({ order: publicOrder(r.order), closed: !!r.closed });
     }
+    if (path === '/__/ref-join') return json(await this.refJoin(b));
     if (path === '/__/my-rate') {
       const r = await this.buyerRate(b);
       return r.err ? json({ error: r.err, order: r.order ? publicOrder(r.order) : undefined }, r.err === 'not_found' ? 404 : r.err === 'bad_request' ? 400 : 409) : json({ order: publicOrder(r.order) });
@@ -3478,7 +3481,7 @@ export class Shop {
     if (path === '/api/bootstrap' && method === 'GET') {
       await this.ensureClients();
       const cl = await this.getClient(uid);
-      return json({ did: this.did, off: await this.isOff(), cfg: pubCfg(await this.getCfg(), admin), prod: await this.pubProd(admin), me: { id: uid, name: u.first_name || '', admin, courier: await this.courierMe(uid), profile: clientPublic(cl), blocked: !!(cl && cl.blocked), fav: await this.getFav(uid), wait: await this.getWait(uid) }, orders: await this.myOrders(uid) });
+      return json({ did: this.did, off: await this.isOff(), cfg: pubCfg(await this.getCfg(), admin), prod: await this.pubProd(admin), me: { id: uid, name: u.first_name || '', admin, courier: await this.courierMe(uid), profile: clientPublic(cl), blocked: !!(cl && cl.blocked), fav: await this.getFav(uid), wait: await this.getWait(uid), rcr: ((await this.refCredits(uid))[0] || {}).p || 0 }, orders: await this.myOrders(uid) });
     }
     if (path === '/api/profile' && method === 'PUT') {
       const r = await this.readBody(request, 6000);
@@ -3490,6 +3493,8 @@ export class Shop {
       if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
       return await this.saveFav(uid, r.body);
     }
+    // «Магазин приглашает магазин»: ссылка покупателя, кого он пригласил и его скидки
+    if (path === '/api/ref' && method === 'GET') return json(await this.refState(uid));
     // «Kelganda ayting»: покупатель просит написать, когда товар снова появится (on: false — передумал)
     if (path === '/api/wait' && method === 'PUT') {
       const r = await this.readBody(request, 400);
@@ -3954,6 +3959,68 @@ export class Shop {
 
   /* «Kelganda ayting». wt:<покупатель> — какие товары он ждёт (для кнопки в приложении), wn:<товар> — кто ждёт [{u, l}],
      wnx — товары, которые кто-то ждёт. Когда товар снова можно заказать (waitCheck), бот пишет каждому и список товара стирается. */
+  /* «Магазин приглашает магазин» (настройки cfg.shop.ref, см. cleanRef).
+     rk:<покупатель> — его ключ в ссылке, rq:<ключ> — чей ключ; ri:<покупатель> — кого он пригласил [{u, nm, at, st: join|ord|ok|lim}];
+     rj:<новый> — кто его пригласил {by, at, ord, ok}; rw:<покупатель> — его скидки за приглашения [{p, k: inv|new, nm, at}], по одной на заказ. */
+  async refCredits(uid) { const x = await this.st.get('rw:' + uid); return Array.isArray(x) ? x.filter(c => c && c.p > 0) : []; }
+  async refLink(uid) {
+    let tok = await this.st.get('rk:' + uid);
+    if (!tok) {
+      do { tok = randId(8).toLowerCase(); } while (await this.st.get('rq:' + tok));
+      await this.st.put({ ['rk:' + uid]: tok, ['rq:' + tok]: uid });
+    }
+    const bot = await this.botUser();
+    return bot ? 'https://t.me/' + bot + '?start=r_' + this.did + '_' + tok : '';
+  }
+  async refState(uid) {
+    const ref = cleanRef((await this.getCfg()).shop.ref);
+    if (!ref.on) return { on: false };
+    const list = ((await this.st.get('ri:' + uid)) || []).map(x => ({ nm: x.nm, at: x.at, st: x.st }));
+    return { on: true, p: ref.p, np: ref.np, mx: ref.mx, link: await this.refLink(uid), list, cr: (await this.refCredits(uid)).map(c => ({ p: c.p, k: c.k, nm: c.nm || '' })) };
+  }
+  /* Новый человек открыл ссылку магазина (бот передал её с площадки). Засчитывается только тому, кто здесь ещё ничего не заказывал. */
+  async refJoin(b) {
+    const ref = cleanRef((await this.getCfg()).shop.ref), uid = Number(b.uid), tok = String(b.tok || '');
+    if (!ref.on || !Number.isSafeInteger(uid) || !/^[a-z0-9]{6,12}$/.test(tok)) return { ok: false };
+    const by = await this.st.get('rq:' + tok);
+    if (!by || by === uid) return { ok: false };
+    if (await this.st.get('rj:' + uid)) return { ok: false, why: 'again' };
+    if (((await this.st.get('m:' + uid)) || []).length || await this.getClient(uid)) return { ok: false, why: 'old' };
+    const at = new Date().toISOString(), nm = cleanStr(b.nm || '', 60);
+    const ri = [{ u: uid, nm, at, st: 'join' }].concat((await this.st.get('ri:' + by)) || []).slice(0, 50);
+    const upd = { ['rj:' + uid]: { by, at }, ['ri:' + by]: ri };
+    if (ref.np > 0) upd['rw:' + uid] = [{ p: ref.np, k: 'new', at }];
+    await this.st.put(upd);
+    return { ok: true, by };
+  }
+  /* Новый магазин оформил заказ: у пригласившего в списке он «сделал заказ», с названием магазина. */
+  async refOrdered(uid, o) {
+    const rj = await this.st.get('rj:' + uid);
+    if (!rj || rj.ord) return {};
+    rj.ord = o.createdAt;
+    const ri = (await this.st.get('ri:' + rj.by)) || [], e = ri.find(x => x.u === uid);
+    if (e) { e.st = e.st === 'join' ? 'ord' : e.st; e.nm = cleanStr(o.org || o.name || e.nm, 60); }
+    return { ['rj:' + uid]: rj, ['ri:' + rj.by]: ri };
+  }
+  /* Первая выдача нового магазина: пригласивший получает скидку на следующий заказ (если в этом месяце предел не исчерпан) и сообщение. */
+  async refReward(o) {
+    const rj = await this.st.get('rj:' + o.uid);
+    if (!rj || rj.ok) return null;
+    const ref = cleanRef((await this.getCfg()).shop.ref), at = new Date().toISOString(), mon = at.slice(0, 7);
+    const ri = (await this.st.get('ri:' + rj.by)) || [], e = ri.find(x => x.u === o.uid), nm = cleanStr(o.org || o.name || (e && e.nm) || '', 60);
+    const got = ri.filter(x => x.st === 'ok' && String(x.ok || '').slice(0, 7) === mon).length;
+    const ok = ref.on && got < ref.mx;
+    rj.ok = at;
+    if (e) { e.st = ok ? 'ok' : 'lim'; e.nm = nm; if (ok) e.ok = at; }
+    const put = { ['rj:' + o.uid]: rj, ['ri:' + rj.by]: ri };
+    if (!ok) return { put, msg: null };
+    put['rw:' + rj.by] = (await this.refCredits(rj.by)).concat([{ p: ref.p, k: 'inv', nm, at }]).slice(0, 50);
+    const cfg = await this.getCfg();
+    const msg = { chat_id: rj.by, text: biL(() => L('🎉 ' + nm + ' получил свой первый заказ! Спасибо за приглашение: на следующий заказ в «' + (cfg.shop.name || '') + '» у вас скидка ' + ref.p + '%.',
+      '🎉 ' + nm + ' birinchi buyurtmasini oldi! Taklifingiz uchun rahmat: «' + (cfg.shop.name || '') + '»dagi keyingi buyurtmangizga ' + ref.p + '% chegirma.')),
+      reply_markup: openBtn(this.origin, btn2('Katalogni ochish', 'Открыть каталог'), shopUrl(this.origin, this.did)) };
+    return { put, msg };
+  }
   async getWait(uid) { const x = await this.st.get('wt:' + uid); return Array.isArray(x) ? x : []; }
   async waitSet(u, b) {
     const uid = u.id, id = b.id, on = b.on !== false;
@@ -4176,7 +4243,8 @@ export class Shop {
     const cfg = await this.getCfg();
     const prod = await this.getProd();
     const stk = await this.getStk();
-    const v = validateOrder(body, cfg, prod, stk);
+    const rw = ao ? [] : await this.refCredits(u.id);
+    const v = validateOrder(body, cfg, prod, stk, false, rw.length ? rw[0].p : 0);
     if (v.err) {
       const fresh = v.err === 'unavailable' || v.err === 'no_delivery' || v.err === 'no_region' || v.err === 'region_need' || v.err === 'stock' || v.err === 'min_order' || v.err === 'pack' || v.err === 'min_qty';
       return json({ error: v.err, short: v.short, min: v.min, id: v.id, step: v.step, minq: v.minq, cfg: fresh ? cfg : undefined, prod: fresh ? publicProd(prod, stk) : undefined }, fresh ? 409 : 400);
@@ -4206,11 +4274,14 @@ export class Shop {
     if (v.loc) order.loc = v.loc;   // только в заказе: в базу покупателей точка попадает после подтверждения агентом
     if (v.fee > 0 || v.disc > 0) order.sub = v.sub;
     if (v.disc > 0) { order.disc = v.disc; order.dpct = v.dpct; }
+    if (v.rfp > 0) { order.rfp = v.rfp; order.rfc = rw[0]; }   // часть скидки — за приглашение; при отмене заказа она вернётся покупателю
     if (v.fee > 0) order.fee = v.fee;
     if (v.far) order.far = v.far;   // дальняя доставка после оплаты: способ расчёта, вес, габариты, цена перевозки, как платят за неё, реквизиты
     ids.unshift(id); act.unshift(id);
     // откладываем товар под заказ: пока заказ не выдан и не отменён, эти штуки другим покупателям недоступны
     const upd = { ['o:' + id]: order, ['m:' + uid]: ids.slice(0, 40), act };
+    if (v.rfp > 0) upd['rw:' + uid] = rw.slice(1);
+    if (!ao) Object.assign(upd, await this.refOrdered(uid, order));
     const low = [];
     v.items.forEach(it => {
       const s = stk[it.id];
@@ -4257,7 +4328,7 @@ export class Shop {
     }
     if (!isVu(uid)) await this.tg('sendMessage', { chat_id: uid, text: customerText(order, 'placed', cfg.shop), reply_markup: openBtn(this.origin, order.lang === 'uz' ? 'Buyurtmalarim' : 'Мои заказы', this.origin + '/?v=mine') });
     await this.stockAlert(low);
-    return json({ order: publicOrder(order) });
+    return json({ order: publicOrder(order), rcr: ((v.rfp > 0 ? rw[1] : rw[0]) || {}).p || 0 });
   }
 
   /* --- каталог --- */
@@ -4833,7 +4904,7 @@ export class Shop {
       if (assign.phone) o.crp = assign.phone; else delete o.crp;
     }
     const upd = { ['o:' + id]: o };
-    let stats = null, ask = null;
+    let stats = null, ask = null, refMsg = null;
     if (!NEXT[to]) {
       const act = ((await this.st.get('act')) || []).filter(x => x !== id);
       const hist = ((await this.st.get('hist')) || []).filter(x => x !== id);
@@ -4892,6 +4963,9 @@ export class Shop {
         if (to === 'done') { cl.ds += 1; cl.sum += Number(o.total) || 0; } else cl.n = Math.max(0, cl.n - 1);
         upd['c:' + o.uid] = cl;
       }
+      // скидка за приглашение: при отмене заказа возвращается покупателю; первая выдача нового магазина награждает пригласившего
+      if (to === 'cancelled' && o.rfc && o.uid) { upd['rw:' + o.uid] = [o.rfc].concat(await this.refCredits(o.uid)).slice(0, 50); delete o.rfc; upd['o:' + o.id] = o; }
+      if (to === 'done' && o.uid && !o.fs) { const rr = await this.refReward(o); if (rr) { Object.assign(upd, rr.put); refMsg = rr.msg; } }
       // отложенный товар: при отмене возвращается в доступный, при выдаче списывается со склада
       if (o.rs) {
         const stk = await this.getStk(), rows = [];
@@ -4912,6 +4986,7 @@ export class Shop {
     }
     await this.st.put(upd);
     if (upd.stk) await this.waitCheck();   // отмена вернула отложенное: товар мог снова появиться
+    if (refMsg) { try { await this.tg('sendMessage', refMsg); } catch (e) { console.error('ref thanks failed', e && e.message || e); } }
     return { order: o, changed: true, stats: stats || undefined, ask: ask || undefined };
   }
 
@@ -9175,6 +9250,23 @@ export class Hub {
     let target = null;
     const m = payload.match(/^d_([a-z0-9]{2,12})$/);
     if (m) { const rec = await this.getRec(m[1]); if (rec && rec.on) target = rec; }
+    // «/start r_<продавец>_<ключ>» — магазин пригласил знакомый магазин: открываем каталог этого продавца, продавец запоминает, кто пригласил.
+    // Агент того, кто пригласил, получает и новый магазин (если у нового своего агента ещё нет)
+    const rm = payload.match(/^r_([a-z0-9]{2,12})_([a-z0-9]{6,12})$/);
+    if (rm) {
+      const rec = await this.getRec(rm[1]);
+      if (rec && rec.on) {
+        target = rec;
+        try {
+          const r = await shopCall(this.env, rec.id, '/__/ref-join', { tok: rm[2], uid, nm: whoName(msg.from || {}) });
+          if (r.ok && r.data && r.data.ok && Number.isSafeInteger(r.data.by) && !(await this.st.get('ref:' + uid))) {
+            const bid = await this.st.get('bu:' + r.data.by), br = bid ? await this.st.get('b:' + bid) : null;
+            const ag = br && validAid(br.agent) ? await this.st.get('a:' + br.agent) : null;
+            if (ag && ag.on) await this.st.put('ref:' + uid, ag.id);
+          }
+        } catch (e) { console.error('ref join failed', e && e.message || e); }
+      }
+    }
     await this.tg('sendMessage', {
       chat_id: chat,
       text: await this.welcome(lang, target ? target.name : ''),

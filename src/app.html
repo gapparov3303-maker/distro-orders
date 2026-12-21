@@ -749,6 +749,8 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .rtags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.rate textarea{width:100%;box-sizing:border-box}
 .rtsum .rtrow{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}.rtsum .rtrow:first-of-type{border-top:0}
 .mtag.wq{background:var(--accent-soft);color:var(--tx)}
+.refc{margin:10px 0}.refh{appearance:none;border:0;background:none;width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;font:inherit;font-weight:700;font-size:15px;color:var(--tx);cursor:pointer;padding:0}
+.refh b{background:var(--accent-soft);border-radius:999px;padding:3px 10px}.refrow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}.refrow span{color:var(--ink-2);text-align:right}.refrow span.ok{color:var(--tx)}
 .mtag.hid{background:var(--mute-soft);color:var(--ink-2)}
 .mtag.sale{background:var(--warn-soft);color:var(--warn)}
 .mtag.new{background:var(--info-soft);color:var(--info)}
@@ -1368,7 +1370,7 @@ const S={
   stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,
   profile:null,blocked:false,pfBusy:false,
   pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,
-  fav:[],favT:null,favSeq:0,wait:[],waitBusy:{},imp:null,impBusy:false,
+  fav:[],favT:null,favSeq:0,wait:[],waitBusy:{},rcr:0,rf:null,imp:null,impBusy:false,
   rep:{days:30,data:null,busy:false,err:false,sel:-1,hov:-1,allP:false,tab:false,seq:0,drag:false,skip:0},
   an:{days:30,sh:'',tab:'cats',sort:'sum',all:false,data:null,shops:[],err:false,seq:0},
   did:'',epoch:0,switching:false,leaving:false,vam:false,off:false,otherCart:null,
@@ -1663,7 +1665,7 @@ function askConfirm(msg,cb){
 function resetShopState(){
   Object.assign(S,{
     cfg:clone(DEFAULT),prod:{cats:[],items:[]},cart:{},otherCart:null,shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
-    admin:false,off:false,profile:null,blocked:false,fav:[],wait:[],allOrders:[],stats:{doneSum:0,doneCount:0},
+    admin:false,off:false,profile:null,blocked:false,fav:[],wait:[],rcr:0,rf:null,allOrders:[],stats:{doneSum:0,doneCount:0},
     sellerTab:'hub',pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
     stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
     pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,imp:null,impBusy:false,regOnly:null,
@@ -1846,7 +1848,8 @@ function cartQtyText(){
 }
 /* цена за штуку зависит от количества (ступени), скидка от суммы, доставка: всё считается так же, как на сервере (общие функции unitPrice, orderDiscount, deliveryFee) */
 const cartTotal=()=>cartLines().reduce((s,l)=>s+l.qty*unitPrice(l.p,l.qty),0);
-const cartDisc=()=>orderDiscount(S.cfg,cartTotal());
+/* скидка заказа: от суммы и (у самого покупателя, не у агента) скидка за приглашение S.rcr — та же формула, что на сервере */
+const cartDisc=()=>orderDiscountRef(S.cfg,cartTotal(),S.ao?0:S.rcr);
 /* вес, объём и цена перевозки по корзине (считает та же функция, что и сервер) */
 const farNow=()=>farCalc(S.cfg.shop,cartLines().map(l=>Object.assign({},l.p,{qty:l.qty})),cartTotal());
 const cartFee=()=>{if(farShop()){const c=farNow();return farFp()==='in'&&c.fee>0?c.fee:0}return deliveryFee(S.cfg,mode(),cartTotal(),orderRegion())};
@@ -2416,11 +2419,49 @@ function renderShop(){
   const modChip=pend?[['mod',L('На модерации','Tekshiruvda')+'<span class="cnt">'+pend+'</span>']]:[];
   const chips=cats.length>1||specials.length||pend?'<div class="pchips" role="group" aria-label="'+esc(L('Категории','Kategoriyalar'))+'">'
     +(aprN?[['all',L('Все','Barchasi')]].concat(specials,cats.length>1?cats.map(c=>[c.id,nm(c)]):[]):[]).concat(modChip).map(c=>'<button type="button" class="chip'+(c[0]==='mod'?' mod':'')+'" data-act="scat" data-id="'+esc(c[0])+'" aria-pressed="'+(S.shopCat===c[0])+'">'+(c[0]==='mod'?c[1]:esc(c[1]))+'</button>').join('')+'</div>':'';
-  const search=aprN+pend>8?'<div class="search"><input type="search" id="q" value="'+esc(S.q)+'" placeholder="'+esc(L('Поиск по названию и описанию','Nomi va tavsifi boʻyicha qidirish'))+'" autocomplete="off" aria-label="'+esc(L('Поиск по названию и описанию','Nomi va tavsifi boʻyicha qidirish'))+'"></div>':'';
+  const search=refCardHTML()+(aprN+pend>8?'<div class="search"><input type="search" id="q" value="'+esc(S.q)+'" placeholder="'+esc(L('Поиск по названию и описанию','Nomi va tavsifi boʻyicha qidirish'))+'" autocomplete="off" aria-label="'+esc(L('Поиск по названию и описанию','Nomi va tavsifi boʻyicha qidirish'))+'"></div>':'');
   view.innerHTML='<div class="wrap shop">'+backHTML()+offHTML()+aoBarHTML()+bannerSlot()+regionNoteHTML()+shopHeadHTML()+search+chips+'<div id="pgrid"></div></div><div class="bar" id="bar"></div>';
   paintGrid();paintShopBar();
 }
 /* Шапка каталога: название, юридическое название, строка адреса; слева фото компании, если оно есть */
+/* ---------- «Магазин приглашает магазин»: карточка в каталоге (только у вошедшего покупателя, когда продавец включил) ---------- */
+const refCfg=()=>cleanRef(S.cfg&&S.cfg.shop&&S.cfg.shop.ref);
+const REF_ST={join:['Открыл ссылку','Havolani ochdi'],ord:['Сделал заказ, ждём получения','Buyurtma berdi, olishini kutyapmiz'],ok:['Получил первый заказ ✓ скидка ваша','Birinchi buyurtmani oldi ✓ chegirma sizniki'],lim:['Получил заказ, но предел скидок в этом месяце исчерпан','Buyurtmani oldi, lekin bu oydagi chegirmalar chegarasi tugagan']};
+function refCardHTML(){
+  if(!S.auth||S.ao||!refCfg().on)return '';
+  return '<div class="card refc" id="refc">'+refInner()+'</div>';
+}
+function refInner(){
+  const c=refCfg(),f=S.rf,open=!!(f&&f.open);
+  let h='<button type="button" class="refh" data-act="refopen" aria-expanded="'+open+'"><span>🎁 '+L('Пригласите знакомого покупателя','Tanish xaridorni taklif qiling')+'</span><b>'+c.p+'%</b></button>';
+  if(S.rcr>0)h+='<div class="note">'+L('У вас скидка '+S.rcr+'% на следующий заказ за приглашение.','Taklif uchun keyingi buyurtmangizga '+S.rcr+'% chegirma bor.')+'</div>';
+  if(!open)return h;
+  if(!f.d)return h+(f.err?'<div class="note warnnote">'+L('Не удалось загрузить. Проверьте соединение.','Yuklab boʻlmadi. Ulanishni tekshiring.')+'</div>':loadingHTML());
+  const d=f.d;
+  if(!d.on||!d.link)return h+'<div class="note">'+L('Сейчас приглашения у этого продавца не действуют.','Hozir bu sotuvchida takliflar ishlamaydi.')+'</div>';
+  const msg=L('Заказываю товары у «'+(S.cfg.shop.name||'')+'» в Sarbon. Открой по ссылке:','«'+(S.cfg.shop.name||'')+'» mahsulotlarini Sarbon orqali buyurtma qilaman. Havola orqali oching:');
+  h+='<p class="lead">'+L('Отправьте ссылку знакомому покупателю. Когда он получит свой первый заказ, у вас будет скидка '+d.p+'% на следующий заказ.','Havolani tanish xaridorga yuboring. U birinchi buyurtmasini olganda, keyingi buyurtmangizga '+d.p+'% chegirma boʻladi.')
+    +(d.np>0?' '+L('А ему самому — '+d.np+'% на первый заказ.','Unga esa birinchi buyurtmaga '+d.np+'%.'):'')+'</p>'
+    +'<div class="row-btns"><a class="btn" data-act="contact" href="https://t.me/share/url?url='+encodeURIComponent(d.link)+'&amp;text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener">'+L('Отправить ссылку','Havolani yuborish')+'</a>'
+    +'<button type="button" class="btn ghost" data-act="refcopy">'+L('Скопировать ссылку','Havolani nusxalash')+'</button></div>';
+  if(d.list&&d.list.length)h+='<div class="lab" style="margin-top:10px">'+L('Кого вы пригласили','Siz taklif qilganlar')+'</div>'+d.list.map(x=>'<div class="refrow"><b>'+esc(x.nm||L('Покупатель','Xaridor'))+'</b><span'+(x.st==='ok'?' class="ok"':'')+'>'+esc(L((REF_ST[x.st]||REF_ST.join)[0],(REF_ST[x.st]||REF_ST.join)[1]))+'</span></div>').join('');
+  return h;
+}
+function paintRef(){const el=document.getElementById('refc');if(el)el.innerHTML=refInner()}
+async function refToggle(){
+  const f=S.rf||(S.rf={open:false,d:null,err:false});
+  f.open=!f.open;paintRef();
+  if(!f.open||f.d)return;
+  const did=S.did,r=await api('GET','/api/ref');
+  if(S.did!==did||S.rf!==f)return;
+  if(r.ok&&r.data){f.d=r.data;f.err=false}else f.err=true;
+  paintRef();
+}
+async function refCopy(){
+  const u=S.rf&&S.rf.d&&S.rf.d.link;if(!u)return;
+  try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(u);toast(L('Ссылка скопирована','Havola nusxalandi'));return}}catch(e){}
+  toast(u);
+}
 function shopHeadHTML(){
   const sh=S.cfg.shop,t='<h1>'+esc(sh.name||DEFAULT.shop.name)+'</h1>'+(sh.legal?'<div class="legal">'+esc(sh.legal)+'</div>':'')+(infoText(sh)?'<div class="sinfo">'+esc(infoText(sh))+'</div>':'');
   return sh.logo?'<div class="shead">'+logoBox(sh.name,S.did,sh.logo,'sm')+'<div class="stx">'+t+'</div></div>':t;
@@ -2483,7 +2524,7 @@ function paintCartSum(){
   const brk=showFee||dc.amount>0||!!farInfo;
   el.hidden=!brk;
   el.innerHTML=!brk?'':(showFee||dc.amount>0?'<div class="r"><span>'+L('Товары','Mahsulotlar')+'</span><span id="csubrow">'+money(sub)+'</span></div>':'')
-    +(dc.amount>0?'<div class="r disc"><span>'+L('Скидка '+dc.pct+'%','Chegirma '+dc.pct+'%')+'</span><span id="cdiscrow">−'+money(dc.amount)+'</span></div>':'')
+    +(dc.amount>0?'<div class="r disc"><span>'+(dc.rp>0?L('Скидка '+dc.pct+'%, из них '+dc.rp+'% за приглашение','Chegirma '+dc.pct+'%, shundan '+dc.rp+'% doʻst taklifi uchun'):L('Скидка '+dc.pct+'%','Chegirma '+dc.pct+'%'))+'</span><span id="cdiscrow">−'+money(dc.amount)+'</span></div>':'')
     +farInfo
     +(far?farRow:showFee?'<div class="r"><span>'+L('Доставка','Yetkazib berish')+'</span><span id="cfeerow">'+(fee>0?money(fee):L('бесплатно','bepul'))+'</span></div>':'')
     +'<div class="r t"><span>'+L('Итого','Jami')+'</span><span id="ctotalrow">'+money(cartPay())+'</span></div>'
@@ -2748,6 +2789,7 @@ async function submitOrder(){
     return;
   }
   S.cart={};saveCart();
+  if(r.data.rcr!==undefined){S.rcr=Number(r.data.rcr)>0?Number(r.data.rcr):0;S.rf=null}
   S.shopPlaced={order};S.shopStep='list';
   loadHub();   // покупатель уже в общей базе: поле района больше не нужно
   S.myOrders=[order].concat(S.myOrders.filter(o=>!(o.id===order.id&&(o.did||S.did)===S.did)));
@@ -6652,7 +6694,26 @@ function discEditHTML(){
       +'<span>'+L('сум — скидка','soʻm — chegirma')+'</span><input type="number" id="sdp-'+i+'" data-sd="pct" data-ti="'+i+'" inputmode="numeric" min="1" max="50" step="1" value="'+(x.pct||'')+'" aria-label="'+esc(L('Скидка '+(i+1)+': процент','Chegirma '+(i+1)+': foiz'))+'"><span>%</span></div>';
   }).join('');
   return '<div class="full"><span class="lab">'+L('Скидка на заказ от суммы','Buyurtma summasiga qarab chegirma')+'</span><div class="tiers" id="sdisc">'+rows+'</div><div class="err" id="sdw" role="status"></div>'
-    +'<div class="note">'+L('Считается от суммы товаров (уже с ценами по ступеням) и показывается покупателю отдельной строкой. На минимальную сумму заказа и порог бесплатной доставки скидка не влияет: они считаются по сумме до скидки. Процент от 1 до 50, он должен расти вместе с суммой.','Mahsulotlar summasidan (pogʻona narxlarida) hisoblanadi va xaridorga alohida qatorda koʻrsatiladi. Minimal buyurtma summasiga va bepul yetkazish chegarasiga chegirma taʼsir qilmaydi: ular chegirmagacha boʻlgan summa boʻyicha hisoblanadi. Foiz 1 dan 50 gacha, summa oshgani sari oshishi kerak.')+'</div></div>';
+    +'<div class="note">'+L('Считается от суммы товаров (уже с ценами по ступеням) и показывается покупателю отдельной строкой. На минимальную сумму заказа и порог бесплатной доставки скидка не влияет: они считаются по сумме до скидки. Процент от 1 до 50, он должен расти вместе с суммой.','Mahsulotlar summasidan (pogʻona narxlarida) hisoblanadi va xaridorga alohida qatorda koʻrsatiladi. Minimal buyurtma summasiga va bepul yetkazish chegarasiga chegirma taʼsir qilmaydi: ular chegirmagacha boʻlgan summa boʻyicha hisoblanadi. Foiz 1 dan 50 gacha, summa oshgani sari oshishi kerak.')+'</div></div>'+refEditHTML();
+}
+/* «Магазин приглашает магазин»: включить и задать скидки (S.cfg.shop.ref, см. cleanRef) */
+function refEditHTML(){
+  const r=cleanRef(S.cfg.shop.ref);
+  const n=(k,lab,min,max,hint)=>'<div><label class="lab" for="sref-'+k+'">'+lab+'</label><input type="number" id="sref-'+k+'" data-sref="'+k+'" inputmode="numeric" min="'+min+'" max="'+max+'" step="1" value="'+r[k]+'"><div class="hint">'+hint+'</div></div>';
+  return '<div class="full"><label class="chk"><input type="checkbox" id="sref-on" data-sref="on"'+(r.on?' checked':'')+'> '+L('Покупатель приглашает покупателя','Xaridor xaridorni taklif qiladi')+'</label>'
+    +'<div class="note">'+L('У покупателя в каталоге появится его ссылка для знакомых. Когда приглашённый получит первый заказ, пригласивший получает скидку на следующий заказ. Новый покупатель закрепляется за агентом пригласившего, если своего агента у него ещё нет.','Xaridor katalogida tanishlari uchun havolasi paydo boʻladi. Taklif qilingan xaridor birinchi buyurtmasini olganda, taklif qilgan xaridor keyingi buyurtmaga chegirma oladi. Yangi xaridor, oʻz agenti boʻlmasa, taklif qilgan xaridorning agentiga biriktiriladi.')+'</div></div>'
+    +'<div id="sref-box"'+(r.on?'':' hidden')+' class="settings full">'
+    +n('p',L('Скидка пригласившему, %','Taklif qilgan xaridorga chegirma, %'),1,20,L('Один раз за каждого нового покупателя, на следующий заказ.','Har bir yangi xaridor uchun bir marta, keyingi buyurtmaga.'))
+    +n('np',L('Скидка новому покупателю на первый заказ, %','Yangi xaridorga birinchi buyurtmaga chegirma, %'),0,20,L('0 — без скидки новому покупателю.','0 — yangi xaridorga chegirma yoʻq.'))
+    +n('mx',L('Наград одному покупателю в месяц, не больше','Bir xaridorga oyiga mukofot, koʻpi bilan'),1,50,L('Чтобы скидки не копились без меры.','Chegirma haddan tashqari koʻpaymasligi uchun.'))
+    +'</div>';
+}
+function syncRef(t){
+  const r=cleanRef(S.cfg.shop.ref),k=t.dataset.sref;
+  if(k==='on')r.on=t.checked;else{const v=Number(t.value);if(Number.isFinite(v))r[k]=v}
+  S.cfg.shop.ref=cleanRef(r);
+  if(k==='on'){const b=document.getElementById('sref-box');if(b)b.hidden=!r.on}
+  queueSave();
 }
 function syncDisc(){
   const rows=[];
@@ -8209,6 +8270,7 @@ async function openShop(did){
       S.admin=!!d.me.admin;S.courier=d.me.courier||null;S.profile=d.me.profile||null;S.blocked=!!d.me.blocked;
       S.fav=Array.isArray(d.me.fav)?d.me.fav:[];
       S.wait=Array.isArray(d.me.wait)?d.me.wait:[];
+      S.rcr=Number(d.me.rcr)>0?Number(d.me.rcr):0;
     }
     loadCart();pruneCart();normalizeMode();applyProfile();
     return true;
@@ -10654,6 +10716,8 @@ document.addEventListener('click',e=>{
   else if(a==='scat'){S.shopCat=t.dataset.id;renderShop()}
   else if(a==='fav')toggleFav(t.dataset.id);
   else if(a==='wait')toggleWait(t.dataset.id);
+  else if(a==='refopen')refToggle();
+  else if(a==='refcopy')refCopy();
   else if(a==='pdesc')t.classList.toggle('open');
   else if(a==='padd'||a==='pplus'||a==='pminus'){
     const id=t.dataset.id,cur=S.cart[id]||0;
@@ -11189,6 +11253,7 @@ document.addEventListener('input',e=>{
     queueSave();
   }
   else if(t.dataset.sd!==undefined)syncDisc();
+  else if(t.dataset.sref!==undefined)syncRef(t);
   else if(t.dataset.sreg!==undefined){
     const set=new Set(cleanRegions(S.cfg.shop.regions));
     if(t.checked)set.add(t.dataset.sreg);else set.delete(t.dataset.sreg);

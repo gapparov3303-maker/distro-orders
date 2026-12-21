@@ -47,7 +47,7 @@ function stOf(status,mode,o){
 
 const DEFAULT={
   v:3,
-  shop:{name:'Оптовая база',legal:'',info:'',infoUz:'',logo:'',phone:'',telegram:'',address:'',addressUz:'',delivery:true,leadHours:2,deliveryLeadHours:24,openFrom:9,openTo:20,minOrder:0,deliveryFee:0,freeDeliveryFrom:0,discounts:[],regions:[],rates:{},far:{},home:'',category:'',bazaar:''}
+  shop:{name:'Оптовая база',legal:'',info:'',infoUz:'',logo:'',phone:'',telegram:'',address:'',addressUz:'',delivery:true,leadHours:2,deliveryLeadHours:24,openFrom:9,openTo:20,minOrder:0,deliveryFee:0,freeDeliveryFrom:0,discounts:[],regions:[],rates:{},far:{},home:'',category:'',bazaar:'',ref:{}}
 };
 /* Категории дистрибьюторов на первом экране. Пустая категория — не выбрана: такой дистрибьютор показывается в «Дистрибьюторах».
    Продавец выбирает её в настройках, владелец может поменять; ключ хранится у дистрибьютора (shop.category), площадка держит копию в списке. */
@@ -107,6 +107,16 @@ function orderDiscount(cfg,sub){
   let pct=0;
   (((cfg&&cfg.shop&&cfg.shop.discounts)||[])).forEach(d=>{if(sub>=Number(d.from)&&Number(d.pct)>pct)pct=Number(d.pct)});
   return {pct,amount:pct?Math.round(sub*pct/100):0};
+}
+/* «Магазин приглашает магазин» (cfg.shop.ref): on — включено, p — скидка пригласившему (%, один раз за каждый новый магазин),
+   np — скидка новому магазину на первый заказ (%, 0 — нет), mx — сколько наград в месяц может получить один магазин. */
+const cleanRef=r=>{const o=r&&typeof r==='object'?r:{},n=(v,lo,hi,d)=>{const x=Math.round(Number(v));return Number.isFinite(x)&&x>=lo&&x<=hi?x:d};return {on:o.on===true,p:n(o.p,1,20,3),np:n(o.np,0,20,0),mx:n(o.mx,1,50,5)}};
+/* Скидка заказа вместе со скидкой за приглашение rp (%): проценты складываются, всего не больше 50. */
+function orderDiscountRef(cfg,sub,rp){
+  const d=orderDiscount(cfg,sub);
+  if(!(rp>0))return Object.assign(d,{rp:0});
+  const pct=Math.min(50,d.pct+rp);
+  return {pct,amount:Math.round(sub*pct/100),rp:pct-d.pct};
 }
 /* Следующая скидка, до которой не хватает суммы: {from, pct, left} или null. */
 function nextDiscount(cfg,sub){
