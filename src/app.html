@@ -1362,7 +1362,7 @@ const S={
   region:'',showFar:false,regSent:false,regOnly:null,
   myOrders:[],allOrders:[],stats:{doneSum:0,doneCount:0},crs:[],cp:null,
   tg:null,initData:'',uid:null,admin:false,auth:false,ready:false,authErr:'',
-  busy:false,dirty:false,saving:false,again:false,saveState:'',cc:null,ox:{},rt:{},rtHide:{},rtBusy:false,
+  busy:false,dirty:false,saving:false,again:false,saveState:'',cc:null,ox:{},rtg:{},rtgHide:{},rtgBusy:false,
   prod:{cats:[],items:[]},cart:{},shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
   pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,cd:null,
   stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,
@@ -2985,30 +2985,30 @@ function rateInner(id,od,st){
     +'<div class="rstars">'+[1,2,3,4,5].map(n=>'<button type="button" class="rst'+(n<=st.s?' on':'')+'" data-act="rstar" data-n="'+n+'"'+dd+' aria-label="'+n+'">★</button>').join('')+'</div>'
     +'<div class="rtags">'+RATE_K.map(r=>'<button type="button" class="chip" data-act="rtag" data-k="'+r[0]+'"'+dd+' aria-pressed="'+st.k.includes(r[0])+'">'+esc(L(r[1],r[2]))+'</button>').join('')+'</div>'
     +'<textarea id="rtc-'+esc(okey(id,od))+'" maxlength="300" rows="2" placeholder="'+esc(L('Комментарий (необязательно)','Izoh (ixtiyoriy)'))+'">'+esc(st.c||'')+'</textarea>'
-    +'<div class="acts"><button type="button" class="btn sm" data-act="rsend"'+dd+(st.s&&!S.rtBusy?'':' disabled')+'>'+L('Отправить','Yuborish')+'</button><button type="button" class="btn ghost sm" data-act="rhide"'+dd+'>'+L('Позже','Keyinroq')+'</button></div>';
+    +'<div class="acts"><button type="button" class="btn sm" data-act="rsend"'+dd+(st.s&&!S.rtgBusy?'':' disabled')+'>'+L('Отправить','Yuborish')+'</button><button type="button" class="btn ghost sm" data-act="rhide"'+dd+'>'+L('Позже','Keyinroq')+'</button></div>';
 }
 function rateHTML(o,od){
   if(o.rt)return '<div class="note">⭐ '+L('Ваша оценка доставки: ','Yetkazib berishga bahoyingiz: ')+starTxt(o.rt.s)+'</div>';
   const key=okey(o.id,od);
-  if(!canRate(o)||S.rtHide[key])return '';
-  return '<div class="rate" id="rt-'+esc(key)+'">'+rateInner(o.id,od,S.rt[key]||{s:0,k:[],c:''})+'</div>';
+  if(!canRate(o)||S.rtgHide[key])return '';
+  return '<div class="rate" id="rt-'+esc(key)+'">'+rateInner(o.id,od,S.rtg[key]||{s:0,k:[],c:''})+'</div>';
 }
 function rateSet(id,od,what,v){
-  const key=okey(id,od),st=S.rt[key]||(S.rt[key]={s:0,k:[],c:''});
+  const key=okey(id,od),st=S.rtg[key]||(S.rtg[key]={s:0,k:[],c:''});
   const ta=document.getElementById('rtc-'+key);if(ta)st.c=ta.value;
   if(what==='s')st.s=v;
   else st.k=st.k.includes(v)?st.k.filter(x=>x!==v):st.k.concat([v]);
   const el=document.getElementById('rt-'+key);if(el)el.innerHTML=rateInner(id,od,st);
 }
 async function rateSend(id,od){
-  const key=okey(id,od),st=S.rt[key];
-  if(!st||!st.s||S.rtBusy)return;
+  const key=okey(id,od),st=S.rtg[key];
+  if(!st||!st.s||S.rtgBusy)return;
   const ta=document.getElementById('rtc-'+key);if(ta)st.c=ta.value;
-  S.rtBusy=true;
+  S.rtgBusy=true;
   const el=document.getElementById('rt-'+key);if(el)el.innerHTML=rateInner(id,od,st);
   const r=await api('POST','/api/hub/orders/rate',{did:od,id,s:st.s,k:st.k,c:(st.c||'').trim()});
-  S.rtBusy=false;
-  if(r.data&&r.data.order){delete S.rt[key];applyOrder(r.data.order,undefined,od)}
+  S.rtgBusy=false;
+  if(r.data&&r.data.order){delete S.rtg[key];applyOrder(r.data.order,undefined,od)}
   if(r.ok){toast(L('Спасибо! Продавец увидит вашу оценку','Rahmat! Sotuvchi bahoyingizni koʻradi'));return}
   if(!(r.data&&r.data.order)){const e2=document.getElementById('rt-'+key);if(e2)e2.innerHTML=rateInner(id,od,st)}
   toast(r.data&&r.data.error==='not_rateable'?L('Этот заказ уже нельзя оценить','Bu buyurtmani endi baholab boʻlmaydi'):L('Не получилось отправить. Проверьте соединение.','Yuborib boʻlmadi. Ulanishni tekshiring.'));
@@ -10595,7 +10595,7 @@ document.addEventListener('click',e=>{
   else if(a==='rstar')rateSet(t.dataset.id,t.dataset.d||S.did,'s',Number(t.dataset.n))
   else if(a==='rtag')rateSet(t.dataset.id,t.dataset.d||S.did,'k',t.dataset.k)
   else if(a==='rsend')rateSend(t.dataset.id,t.dataset.d||S.did)
-  else if(a==='rhide'){const k=okey(t.dataset.id,t.dataset.d||S.did);S.rtHide[k]=1;const el=document.getElementById('rt-'+k);if(el)el.remove()}
+  else if(a==='rhide'){const k=okey(t.dataset.id,t.dataset.d||S.did);S.rtgHide[k]=1;const el=document.getElementById('rt-'+k);if(el)el.remove()}
   else if(a==='got')gotOrder(t.dataset.id,t.dataset.d||S.did)
   else if(a==='whitems'){const W=S.wh,k=t.dataset.k;if(W.open[k])delete W.open[k];else W.open[k]=1;paintWhList()}
   else if(a==='whedit'){S.wh.ed[t.dataset.k]=1;paintWhList()}

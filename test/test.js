@@ -18092,6 +18092,7 @@ await t('оценка доставки: экраны покупателя и п�
   assert.ok(html.includes("+(m==='mine'?rateHTML(o,od):'')"), 'блок оценки в карточке заказа покупателя');
   assert.ok(html.includes("'Yetkazib berish qanday boʻldi?'") && html.includes("'Bahoni faqat sotuvchi koʻradi.'") && html.includes("api('POST','/api/hub/orders/rate'"));
   assert.ok(html.includes('if(d.rt)h+=rtSumHTML(d.rt);'), 'сводка в разделе «Доставщики»');
+  assert.ok(html.includes('rtg:{},rtgHide:{},rtgBusy:false') && !html.includes('S.rt[key]'), 'черновик оценки хранится отдельно от «Маршрута на день» (S.rt)');
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   assert.ok(rd.includes('Оценка доставки') && rd.includes('POST /api/hub/orders/rate'), 'README');
 });
