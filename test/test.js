@@ -17126,7 +17126,7 @@ await t('«Доставщики»: сверху предупреждения, п
   const money = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' сум';
   const mk = (uz, over = {}, owner = true) => {
     const S0 = { dv: Object.assign({ ok: true, list: [], name: '', phone: '', busy: false, open: null, mode: '', det: null, amount: '', blk: {}, add: false }, over) };
-    const env = { S: S0, L: (ru, u) => (uz ? u : ru), esc, money: n => money(n).replace('сум', uz ? 'soʻm' : 'сум'), jrDate: x => 'D' + x, loadingHTML: () => '<div class="loading"></div>', crRowHTML: r => '<crrow ' + r.n + '>', nvRowHTML: x => '<nv>', isOwner: () => owner, uiOwner: () => owner, ICO: { del: '<svg/>' }, hintD: (a, b) => '<div class="hint">' + (uz ? b : a) + '</div>', ppGoalSum: () => uz ? 'maqsad' : 'цели', ppGoalsBlk: () => '<goals>', rateTagTxt: k => k.join(', ') };
+    const env = { S: S0, L: (ru, u) => (uz ? u : ru), esc, money: n => money(n).replace('сум', uz ? 'soʻm' : 'сум'), jrDate: x => 'D' + x, loadingHTML: () => '<div class="loading"></div>', crRowHTML: r => '<crrow ' + r.n + '>', nvRowHTML: x => '<nv>', isOwner: () => owner, uiOwner: () => owner, ICO: { del: '<svg/>' }, hintD: (a, b) => '<div class="hint">' + (uz ? b : a) + '</div>', ppGoalSum: () => uz ? 'maqsad' : 'цели', ppBonusRow: (k, c) => '<bonusrow ' + k + ' ' + c.id + '>', rateTagTxt: k => k.join(', ') };
     const f = new Function(...Object.keys(env), cst('dlName') + fn('dvState') + fn('dvAddHTML') + fn('dvBlkHTML') + card + '\nreturn { dvCardHTML, dvAddHTML };')(...Object.values(env));
     return Object.assign(f, { S: S0 });
   };
@@ -17136,8 +17136,9 @@ await t('«Доставщики»: сверху предупреждения, п
   // у каждого блока: заголовок + серая строка со значением, всё закрыто
   const c1h = nb(e.dvCardHTML(c1));
   const heads = [...c1h.matchAll(/class="dvbh" data-act="dvblk" data-id="k1" data-k="(\w+)" aria-expanded="(\w+)"[^>]*><span class="dvbt"><b>([^<]*)<\/b><small>([^<]*)<\/small>/g)].map(m => m.slice(1));
-  assert.deepEqual(heads, [['goals', 'false', 'Цели', 'цели'], ['money', 'false', 'Деньги', 'лимит 2 000 000 сум · срок 1 дн.'], ['terms', 'false', 'Условия', 'скидка до 10% · долг разрешён'], ['rate', 'false', 'Оценки', 'за 30 дней оценок пока нет'], ['hist', 'false', 'История', 'записи кассы доставщика'], ['access', 'false', '••• Ещё', 'работает · ссылка, отключить, удалить']]);
-  assert.equal((c1h.match(/<div class="dvbb" id="dvb-k1-\w+" hidden>/g) || []).length, 6, 'все шесть блоков скрыты');
+  assert.ok(c1h.indexOf('<bonusrow cr k1>') > c1h.indexOf('class="dvblks"') && c1h.indexOf('<bonusrow cr k1>') < c1h.indexOf('data-k="money"'), '«Бонус за месяц» первой строкой, ссылкой в «Цели»');
+  assert.deepEqual(heads, [['money', 'false', 'Деньги', 'лимит 2 000 000 сум · срок 1 дн.'], ['terms', 'false', 'Условия', 'скидка до 10% · долг разрешён'], ['rate', 'false', 'Оценки', 'за 30 дней оценок пока нет'], ['hist', 'false', 'История', 'записи кассы доставщика'], ['access', 'false', '••• Ещё', 'работает · ссылка, отключить, удалить']]);
+  assert.equal((c1h.match(/<div class="dvbb" id="dvb-k1-\w+" hidden>/g) || []).length, 5, 'все пять блоков скрыты');
   assert.ok(c1h.indexOf('data-act="dvhand"') < c1h.indexOf('class="dvblks"') && c1h.indexOf('data-act="dvnv"') < c1h.indexOf('class="dvblks"'), '«Принял деньги» и «Не сверено» стоят над блоками');
   assert.ok(c1h.indexOf('просрочка') >= 0 && c1h.indexOf('Доставщик не сдал деньги в срок') < c1h.indexOf('class="dvblks"'), 'предупреждение о просрочке над блоками');
   // старые кнопки-ряд ушли
@@ -18442,6 +18443,10 @@ await t('бонус по факту: у сумм и счётчиков бону�
   assert.ok(html.includes("L('По факту','Amalda')") && html.includes("Бонус по факту: сколько сделано, столько и бонуса."), 'форма объясняет');
   assert.ok(!/штраф|не выйдет|jarima/i.test(html.slice(html.indexOf('function ppNote('), html.indexOf('function goalPace('))), 'слова спокойные');
   assert.ok(rd.includes('**Бонус по факту.**') && rd.includes('`pp: 1`'), 'README');
+  // «Бонус за месяц» на странице человека: строка-ссылка во вкладку «Цели» к этому человеку, целей на странице нет
+  assert.ok(html.includes("const ppBonusRow=(k,c)=>") && html.includes("L('Бонус за месяц','Oylik bonus')") && html.includes('data-act="ppgl"') && !html.includes('function ppGoalsBlk('), 'строка «Бонус за месяц»');
+  assert.ok(html.includes("'+ppBonusRow('cr',c)+'") && html.includes("'+ppBonusRow('ag',c)") && html.includes("T.f=k;T.open[k+':'+id]=1;") && html.includes('id="tm-\'+x.k+\'-\'+esc(x.id)+\'"'), 'ведёт к человеку во вкладке «Цели»');
+  assert.ok(rd.includes('«Бонус за месяц»'), 'README про «Бонус за месяц»');
 });
 
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
