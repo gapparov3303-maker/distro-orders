@@ -2045,7 +2045,9 @@ function crSave(c, lg) {
   c.hna = lg.rows.filter(r => hOpen(r) && r.cf === 'na').length;
   return { ['cc:' + c.id]: lg, ['cr:' + c.id]: c };
 }
-const crPub = c => ({ id: c.id, name: c.name, phone: c.phone || '', joined: !!c.uid, on: c.on !== false, credit: c.credit !== false, dm: crDm(c), cash: Number(c.cash) || 0, lim: Number(c.lim) || 0, nvn: (c.nv || []).length, nva: (c.nv || []).reduce((t, x) => t + (Number(x.a) || 0), 0), dl: crDl(c), cs: c.cs || '', late: crLate(c, Date.now()), hf: crHf(c, Date.now()), hw: (c.hwt || []).length, since: c.since, kg: c.kg || {} });
+/* процент доставщика с выданной суммы месяца (продажи на месте входят, отменённые нет) */
+const crPct = c => Math.min(AG_PCT_MAX, Math.max(0, Number(c && c.pct) || 0));
+const crPub = c => ({ id: c.id, name: c.name, phone: c.phone || '', joined: !!c.uid, on: c.on !== false, credit: c.credit !== false, dm: crDm(c), cash: Number(c.cash) || 0, lim: Number(c.lim) || 0, nvn: (c.nv || []).length, nva: (c.nv || []).reduce((t, x) => t + (Number(x.a) || 0), 0), dl: crDl(c), cs: c.cs || '', late: crLate(c, Date.now()), hf: crHf(c, Date.now()), hw: (c.hwt || []).length, since: c.since, kg: c.kg || {}, pct: crPct(c) });
 /* Текст сообщения доставщику: продавец записал сдачу денег или отменил её. */
 function handText(r) {
   return biL(() => {
@@ -2871,8 +2873,8 @@ export class Shop {
   crStatsWith(c, mon, cur, data) {
     const t = crMonth(data.recs, data.rates, c.id, mon);
     t.d = Number((c.dco || {})[mon]) || 0;
-    const r = crGoals(c.kg, t);
-    return { mon, cur, id: c.id, name: c.name, n: t.n, s: t.s, f: t.f, d: t.d, rn: t.rn, goals: r.goals, bonus: r.bonus };
+    const r = crGoals(c.kg, t), pct = crPct(c), pe = agEarn(t.s, pct);
+    return { mon, cur, id: c.id, name: c.name, n: t.n, s: t.s, f: t.f, d: t.d, rn: t.rn, goals: r.goals, bonus: r.bonus, pct, pe, earn: pe + r.bonus };
   }
   /* цели доставщика за месяц (не позже текущего) */
   async crStats(c, monQ) {
@@ -6189,6 +6191,12 @@ export class Shop {
       if (b.dm !== undefined) {
         if (typeof b.dm !== 'number' || !Number.isInteger(b.dm) || b.dm < 0 || b.dm > DM_MAX) return json({ error: 'bad_dm' }, 400);
         c.dm = b.dm;
+      }
+      // процент доставщика с выданного им за месяц (0–AG_PCT_MAX, шаг 0,1), как у агента
+      if (b.pct !== undefined) {
+        const v = b.pct === null || b.pct === '' ? 0 : Number(b.pct);
+        if (!Number.isFinite(v) || v < 0 || v > AG_PCT_MAX || Math.round(v * 10) !== v * 10) return json({ error: 'bad_pct' }, 400);
+        if (v) c.pct = v; else delete c.pct;
       }
       // цели на месяц и бонусы (раздел «Команда → Цели»)
       if (b.kg !== undefined) {
