@@ -18515,5 +18515,30 @@ await t('рейтинг команды по заработку: доставщи
   assert.ok(rd.includes('**Рейтинг команды.**') && rd.includes('/__/agent-rank'), 'README');
 });
 
+await t('отступы: «‹ К людям» и «‹ К команде» — своя строка с отступом до карточки; «Ждут вас» без лишнего места снизу', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.equal((html.match(/class="btn ghost sm bkbtn" data-act="ppback"/g) || []).length, 2, 'обе кнопки «К людям»');
+  assert.ok(html.includes('class="btn ghost sm bkbtn" data-act="tmback"') && !/class="btn ghost sm" data-act="(pp|tm)back"/.test(html), '«К команде» тоже');
+  assert.ok(html.includes('.bkbtn{display:flex;width:max-content;margin:0 0 12px}') && html.includes('.ppw:last-child{padding-bottom:2px}.ppwait{margin-bottom:14px}'), 'стили');
+});
+
+await t('новая точка агента принимается сама, когда покупатель впервые получил заказ: знак снимается, точка идёт в цель агента; тексты', async () => {
+  const { sid, terr } = await fieldWorld();
+  const p = (await jsonOf(await baseSend('POST', '', { name: 'Анор', phone: '+998 90 222 33 44', addr: 'ул. Навои 7', terr: terr('Навои') }, iR()))).item;
+  assert.equal(p.nw, true, 'ждёт проверки');
+  const o = (await jsonOf(await agOrder(sid, ob(CART, { bid: p.id })))).order;
+  assert.equal((await shopSt(sid).get('o:' + o.id)).bid, p.id, 'заказ помнит точку');
+  // заказ принят и готов, но ещё не выдан — знак остаётся
+  for (const to of ['accepted', 'ready']) assert.equal((await crq(sid, 'POST', '/api/admin/status', iD(), { id: o.id, to })).status, 200);
+  assert.equal((await W.hubStorage.get('b:' + p.id)).nw, true);
+  assert.equal((await crq(sid, 'POST', '/api/admin/status', iD(), { id: o.id, to: 'done', pay: { m: 'cash' } })).status, 200);
+  const r = await W.hubStorage.get('b:' + p.id);
+  assert.deepEqual([r.nw, r.chk, r.oka], [undefined, true, 1], 'принята сама');
+  assert.equal(await W.hubStorage.get('bw:' + p.id), undefined, 'ушла из «Ждут проверки»');
+  assert.equal((await agStats()).pts, 1, 'идёт в цель «Новые точки»');
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes('Если не успеете, точка примется сама, когда покупатель впервые получит заказ.') && html.includes("L('засчитываются после проверки или первой выдачи'"), 'тексты');
+});
+
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);

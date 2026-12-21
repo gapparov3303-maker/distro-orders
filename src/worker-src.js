@@ -4551,7 +4551,7 @@ export class Shop {
       uid, tg: ao ? { username: '', name: '' } : { username: cleanStr(u.username || '', 40), name: cleanStr([u.first_name, u.last_name].filter(Boolean).join(' '), 80) },
       msgs: []
     };
-    if (ao) { order.agk = ao.k; order.agn = ao.n; if (isVu(uid)) order.vu = 1; }   // кто из агентов принял заказ (agk — ключ агента на площадке, наружу не уходит)
+    if (ao) { order.agk = ao.k; order.agn = ao.n; if (isVu(uid)) order.vu = 1; if (validBid(ao.bid)) order.bid = ao.bid; }   // bid — точка из базы: при первой выдаче новая точка агента принимается сама   // кто из агентов принял заказ (agk — ключ агента на площадке, наружу не уходит)
     if (cl0 && cl0.org) order.org = cl0.org;
     if (v.mode === 'delivery' && v.region) order.region = v.region;
     if (v.loc) order.loc = v.loc;   // только в заказе: в базу покупателей точка попадает после подтверждения агентом
@@ -5269,6 +5269,8 @@ export class Shop {
     }
     await this.st.put(upd);
     if (upd.stk) await this.waitCheck();   // отмена вернула отложенное: товар мог снова появиться
+    // покупатель получил заказ: новая точка агента настоящая, знак «Ждёт проверки» снимается сам
+    if (to === 'done' && this.env.HUB && (o.bid || o.uid)) { try { await hubCall(this.env, '/__/point-got', { bid: o.bid || '', uid: Number(o.uid) || 0 }); } catch (e) { console.error('point got failed', e && e.message || e); } }
     if (refMsg) { try { await this.tg('sendMessage', refMsg); } catch (e) { console.error('ref thanks failed', e && e.message || e); } }
     return { order: o, changed: true, stats: stats || undefined, ask: ask || undefined };
   }
@@ -7361,10 +7363,20 @@ export class Hub {
       return json({ ok: true, rk });
     }
     if (path === '/__/bought') {
-      // продажа на месте: у покупателя из базы обновляется дата последнего заказа у этой компании
+      // продажа на месте: у покупателя из базы обновляется дата последнего заказа у этой компании; товар отдан — новая точка принимается сама
       if (!validBid(b.bid) || !validDid(b.did)) return json({ ok: false });
       await this.markLo(b.bid, b.did);
+      await this.pointOk(b.bid, null, true);
       return json({ ok: true });
+    }
+    if (path === '/__/point-got') {
+      // компания выдала заказ: новая точка агента («Ждёт проверки») принимается сама — покупатель настоящий
+      let bid = validBid(b.bid) ? b.bid : '';
+      const uid = Number(b.uid);
+      if (!bid && Number.isSafeInteger(uid) && uid > 0) bid = (await this.st.get('bu:' + uid)) || '';
+      if (!bid) return json({ ok: false });
+      const r = await this.pointOk(bid, null, true);
+      return json({ ok: !r.err });
     }
     if (path === '/__/types') {
       // типы точек для выгрузки клиентов дистрибьютора: номер аккаунта -> тип (пусто, если не указан или магазина нет в базе)
@@ -8270,14 +8282,16 @@ export class Hub {
     await this.st.put({ ['b:' + id]: rec, ['bph:' + id]: bytes });
     return json({ item: baseOwn(rec) });
   }
-  /* Новая точка агента проверена: знак «Ждёт проверки» снимается. ks — каким агентам продавца можно (null — владелец площадки, любую). */
-  async pointOk(id, ks) {
+  /* Новая точка агента проверена: знак «Ждёт проверки» снимается. ks — каким агентам продавца можно (null — владелец площадки, любую).
+     auto — точка принята сама: покупатель впервые получил заказ (rec.oka = 1). */
+  async pointOk(id, ks, auto) {
     const rec = await this.st.get('b:' + id);
     if (!rec) return { err: 'not_found' };
     if (ks && !ks.includes(rec.agent)) return { err: 'forbidden' };
     if (rec.nw) {
       delete rec.nw;
       rec.chk = true;
+      if (auto) rec.oka = 1;
       rec.upd = new Date().toISOString();
       const upd = { ['b:' + id]: rec };
       // проверенная новая точка идёт в цель агента «Новые точки» за этот месяц
