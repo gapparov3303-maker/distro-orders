@@ -5516,7 +5516,7 @@ const crRtTxt=v=>(v/10).toFixed(1).replace('.',LANG==='uz'?'.':',');
 const crDlvTxt=n=>LANG==='uz'?n+' ta yetkazish':n+' '+ruPl(n,['доставка','доставки','доставок']);
 const CR_GOAL={n:[()=>L('Доставленные заказы','Yetkazilgan buyurtmalar'),crDlvTxt],s:[()=>L('Выданная сумма','Topshirilgan summa'),money],f:[()=>L('Продажи на месте','Joyida sotuv'),money],
   d:[()=>L('Собранные долги','Undirilgan qarzlar'),money],r:[()=>L('Средняя оценка','Oʻrtacha baho'),crRtTxt],o:[()=>L('Доставлено вовремя','Oʻz vaqtida yetkazilgan'),v=>v+'%']};
-const CR_FORM={n:[()=>L('Доставленных заказов за месяц','Oyiga yetkazilgan buyurtmalar'),''],s:[()=>L('Выдать на сумму за месяц, сум','Oyiga topshirish summasi, soʻm'),()=>L('доставка и продажи на месте вместе','yetkazish va joyida sotuv birga')],
+const CR_FORM={n:[()=>L('Доставленных заказов за месяц','Oyiga yetkazilgan buyurtmalar'),''],s:[()=>L('Выдать на сумму за месяц, сум','Oyiga topshirish summasi, soʻm'),()=>L('доставка и продажи на месте вместе; процент считается с этой суммы','yetkazish va joyida sotuv birga; foiz shu summadan hisoblanadi')],
   f:[()=>L('Продажи на месте за месяц, сум','Oyiga joyida sotuv, soʻm'),''],d:[()=>L('Собрать долгов за месяц, сум','Oyiga qarz undirish, soʻm'),()=>L('оплаты долга, которые принял доставщик','yetkazuvchi qabul qilgan qarz toʻlovlari')],
   r:[()=>L('Средняя оценка, например 4,7','Oʻrtacha baho, masalan 4,7'),()=>L('от 5 оценок покупателей за месяц','oyiga xaridorlarning 5 ta bahosidan')],o:[()=>L('Доставлено вовремя, %','Oʻz vaqtida yetkazilgan, %'),()=>L('оценки без пометки «Опоздал», от 5 оценок','«Kechikdi» belgisisiz baholar, 5 ta bahodan')]};
 const crGoalNum=(g,v)=>CR_GOAL[g][1](v);
@@ -5579,11 +5579,14 @@ function crGoalsHTML(){
   if(!d)return c.err?'<div class="empty"><b>'+L('Не удалось загрузить цели','Maqsadlarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и откройте раздел ещё раз.','Ulanishni tekshiring va boʻlimni qayta oching.')+'</div>':loadingHTML();
   const past=d.mon<d.cur,left=tmLeft(d.goals);
   let h=agMonBar(d,'crglmon');
-  h+='<div class="card tmhead"><div class="dmeta">'+esc(mFull(d.mon)+' · '+(S.cfg.shop.name||DEFAULT.shop.name))+'</div><div class="tmbig">'+esc((past?L('Заработали за месяц: ','Oy davomida ishlab topdingiz: '):L('Заработали сейчас: ','Hozircha ishlab topdingiz: '))+money(d.bonus||0))+'</div>'
+  h+='<div class="card tmhead"><div class="dmeta">'+esc(mFull(d.mon)+' · '+(S.cfg.shop.name||DEFAULT.shop.name))+'</div><div class="tmbig">'+esc((past?L('Заработали за месяц: ','Oy davomida ishlab topdingiz: '):L('Заработали сейчас: ','Hozircha ishlab topdingiz: '))+money(tmEarn(d)))+'</div>'
+    +'<div class="dmeta">'+esc(tmHow(d,d))+'</div>'
+    +'<div class="dmeta">'+esc(L('Выдано за месяц: ','Oy davomida topshirildi: ')+money(d.s||0))+'</div>'
     +(!past&&left>0?'<div class="dmeta">'+esc(L('Ещё можно получить ','Yana olish mumkin ')+money(left))+'</div>':'')+'</div>';
-  if(!d.goals.length)return h+'<div class="empty"><b>'+L('Целей пока нет','Hozircha maqsadlar yoʻq')+'</b>'+L('Когда продавец поставит вам цели с бонусом, здесь будет видно, сколько осталось до бонуса.','Sotuvchi sizga bonusli maqsad qoʻysa, bonusgacha qancha qolgani shu yerda koʻrinadi.')+'</div>';
+  const tail=hintD('Процент — с выданных заказов и продаж на месте. Бонус — сколько сделано, столько и бонуса. Выплачивает продавец.','Foiz — topshirilgan buyurtmalar va joyida sotuvdan. Bonus — qancha bajarilsa, shuncha. Sotuvchi toʻlaydi.');
+  if(!d.goals.length)return h+'<div class="empty"><b>'+L('Целей пока нет','Hozircha maqsadlar yoʻq')+'</b>'+L('Когда продавец поставит вам цели с бонусом, здесь будет видно, сколько осталось до бонуса.','Sotuvchi sizga bonusli maqsad qoʻysa, bonusgacha qancha qolgani shu yerda koʻrinadi.')+'</div>'+tail;
   h+=d.goals.map(x=>'<div class="card">'+crGoalHTML(x,past,d)+'</div>').join('');
-  return h+hintD('Бонус по факту: сколько сделано, столько и бонуса. Его считает приложение, выплачивает продавец.','Bonus amalda: qancha bajarilsa, shuncha bonus. Uni ilova hisoblaydi, sotuvchi toʻlaydi.');
+  return h+tail;
 }
 async function loadCrGoals(mon){
   const c=S.cr.gl,seq=++c.seq;
@@ -5607,13 +5610,26 @@ async function loadTeamGoals(mon){
   if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))paintSeller();
 }
 const tmRole=k=>k==='ag'?L('Агент','Agent'):L('Доставщик','Yetkazuvchi');
-/* сколько человек заработал за месяц на сейчас: агент — процент с выданных (pe) и бонусы, доставщик — бонусы (другой оплаты в приложении нет) */
-const tmEarn=x=>(x.k==='ag'?Number(x.pe)||0:0)+(Number(x.bonus)||0);
+/* сколько человек заработал за месяц на сейчас: процент с выданного (pe) и бонусы; у агента и у доставщика одинаково */
+const tmEarn=x=>(Number(x.pe)||0)+(Number(x.bonus)||0);
+/* прогноз процента к концу текущего месяца при таком темпе (pm = {mon, cur}); null — месяц не текущий или процента нет */
+function pePace(pe,pct,pm){
+  if(!pm||!pm.mon||pm.mon!==pm.cur||!(pct>0))return null;
+  const n=shopNow();if(ymd(n).slice(0,7)!==pm.mon)return null;
+  const D=n.getDate(),N=new Date(n.getFullYear(),n.getMonth()+1,0).getDate();
+  return Math.round((Number(pe)||0)*N/D/1000)*1000;
+}
+/* строка «N% с выданных: … · бонусы: …» и прогноз процента к концу месяца */
+function tmHow(x,pm){
+  const f=pePace(x.pe,x.pct,pm);
+  return L(fmtPct(x.pct||0)+'% с выданных: '+money(x.pe||0)+' · бонусы: '+money(x.bonus||0),fmtPct(x.pct||0)+'% topshirilgandan: '+money(x.pe||0)+' · bonuslar: '+money(x.bonus||0))
+    +(f!==null&&f>(Number(x.pe)||0)?L('. Процент к концу месяца при таком темпе ≈ '+money(f),'. Shu surʼatda oy oxirigacha foiz ≈ '+money(f)):'');
+}
 function tmRowHTML(x,past){
   const T=S.tmg,key=x.k+':'+x.id,open=!!T.open[key],n=x.goals.length,ok=x.goals.filter(g=>g.ok).length;
   const sub=n?L('Целей: '+n+' · выполнено: '+ok,'Maqsadlar: '+n+' · bajarildi: '+ok):L('Целей пока нет','Hozircha maqsadlar yoʻq');
   const st=!x.joined?' · '+L('ждёт входа по ссылке','havola orqali kirishini kutmoqda'):x.on===false?' · '+L('отключён','oʻchirilgan'):'';
-  const how=x.k==='ag'?L(fmtPct(x.pct||0)+'% с выданных: '+money(x.pe||0)+' · бонусы: '+money(x.bonus||0),fmtPct(x.pct||0)+'% topshirilgandan: '+money(x.pe||0)+' · bonuslar: '+money(x.bonus||0)):L('бонусы: '+money(x.bonus||0),'bonuslar: '+money(x.bonus||0));
+  const how=tmHow(x,S.tmg.d);
   let h='<div class="card tmrow" id="tm-'+x.k+'-'+esc(x.id)+'"><div class="tmtop"><b>'+esc(x.name)+'</b><span class="tmrole '+x.k+'">'+esc(tmRole(x.k))+'</span><b class="tmbon">'+esc(money(tmEarn(x)))+'</b></div>'
     +'<div class="tmearn">'+esc(past?L('заработал за месяц','oy davomida ishlab topdi'):L('заработал сейчас','hozircha ishlab topdi'))+'</div>'
     +'<div class="dmeta">'+esc(how)+'</div><div class="dmeta">'+esc(sub+st)+'</div>';
@@ -5630,10 +5646,10 @@ function teamGoalsHTML(){
   if(!T.d)return T.err?'<div class="empty"><b>'+L('Не удалось загрузить цели','Maqsadlarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и откройте раздел ещё раз.','Ulanishni tekshiring va boʻlimni qayta oching.')+'</div>':loadingHTML();
   const d=T.d,past=d.mon<d.cur;
   const rows=d.ag.map(x=>Object.assign({k:'ag'},x)).concat(d.cr.map(x=>Object.assign({k:'cr'},x)));
-  const tot=rows.reduce((a,x)=>a+tmEarn(x),0),tpe=d.ag.reduce((a,x)=>a+(Number(x.pe)||0),0),tbon=rows.reduce((a,x)=>a+(Number(x.bonus)||0),0),gn=rows.reduce((a,x)=>a+x.goals.length,0),gok=rows.reduce((a,x)=>a+x.goals.filter(g=>g.ok).length,0);
+  const tot=rows.reduce((a,x)=>a+tmEarn(x),0),tpe=rows.reduce((a,x)=>a+(Number(x.pe)||0),0),tbon=rows.reduce((a,x)=>a+(Number(x.bonus)||0),0),gn=rows.reduce((a,x)=>a+x.goals.length,0),gok=rows.reduce((a,x)=>a+x.goals.filter(g=>g.ok).length,0);
   let h=hintD('Бонус по факту: сколько сделано, столько и бонуса. Приложение считает, выплачиваете вы.','Bonus amalda: qancha bajarilsa, shuncha. Ilova hisoblaydi, siz toʻlaysiz.');
   h+=agMonBar(d,'tmmon')+'<div class="card tmhead"><div class="dmeta">'+esc(past?L('Команда заработала за месяц','Jamoa oy davomida ishlab topdi'):L('Команда заработала сейчас','Jamoa hozircha ishlab topdi'))+'</div><div class="tmbig">'+esc(money(tot))+'</div>'
-    +'<div class="dmeta">'+esc(L('проценты агентов '+money(tpe)+' · бонусы '+money(tbon),'agentlar foizi '+money(tpe)+' · bonuslar '+money(tbon)))+'</div>'
+    +'<div class="dmeta">'+esc(L('проценты '+money(tpe)+' · бонусы '+money(tbon),'foizlar '+money(tpe)+' · bonuslar '+money(tbon)))+'</div>'
     +'<div class="dmeta">'+esc(L('Выполнено целей: '+gok+' из '+gn,'Bajarilgan maqsadlar: '+gn+' tadan '+gok))+'</div></div>';
   h+='<div class="pchips" role="group" aria-label="'+esc(L('Кого показать','Kimni koʻrsatish'))+'">'+[['all',L('Все','Barchasi'),rows.length],['ag',L('Агенты','Agentlar'),d.ag.length],['cr',L('Доставщики','Yetkazuvchilar'),d.cr.length]]
     .map(c=>'<button type="button" class="chip" data-act="tmf" data-v="'+c[0]+'" aria-pressed="'+(T.f===c[0])+'">'+esc(c[1])+' '+c[2]+'</button>').join('')+'</div>';
@@ -5709,7 +5725,10 @@ function crKgRead(){
       kg[g]={t,b:bb};
     }
   }
-  return {kg};
+  const pe=$('#tmkpct');if(!pe)return {kg};   // «всем доставщикам»: процент не трогаем
+  const pr=val('tmkpct').replace(',','.'),pct=pr===''?0:Number(pr);
+  if(!Number.isFinite(pct)||pct<0||pct>50||Math.round(pct*10)!==pct*10)return 'bad_pct';
+  return {kg,pct};
 }
 const tmErr=e=>e==='bad_rate'?L('Оценка — от 1 до 5, например 4,7','Baho — 1 dan 5 gacha, masalan 4,7'):e==='bad_step'?L('Ступени: % цели от 1 до 500 и бонус целым числом, без повторов','Bosqichlar: maqsad % 1 dan 500 gacha va bonus butun son, takrorsiz'):e==='bad_goal'?L('Цель — целое число; «вовремя» — не больше 100 %','Maqsad — butun son; «oʻz vaqtida» — 100 % dan oshmasin'):e==='bad_bonus'?L('Бонус — целое число сум, без копеек','Bonus — butun son, soʻmda'):sgErr(e);
 function tmFormHTML(){
@@ -5726,10 +5745,14 @@ function tmFormHTML(){
   if(all){
     const a=tmAllVals(k);v=a.v;
     h+=hintD(a.same?'Цели получит каждый. Потом их можно поменять одному человеку.':'Сейчас у людей разные цели. Сохранение заменит цели каждого на эти.',a.same?'Maqsadni har biri oladi. Keyin uni bitta odamga oʻzgartirish mumkin.':'Hozir odamlarning maqsadlari har xil. Saqlash har birining maqsadini shularga almashtiradi.');
-  }else v=k==='cr'?{kg:(tmCrRec(f.id)||{}).kg||{}}:(tmAgRec(f.id)||{});
+  }else v=k==='cr'?{kg:(tmCrRec(f.id)||{}).kg||{},pct:Number((tmCrRec(f.id)||{}).pct)||0}:(tmAgRec(f.id)||{});
   if(T.err2)h+='<div class="bannerbad" role="alert">'+esc(T.err2)+'</div>';
   if(k==='ag')return h+agPlanForm('sg',f.id,v,'tmsave',dis,all);
-  h+='<div class="agfm">'+hintD('Впишите цель и бонус. Пустая цель не действует.','Maqsad va bonusni yozing. Boʻsh maqsad ishlamaydi.')
+  h+='<div class="agfm">'+hintD('Поставьте цель и бонус. Пустая цель не действует. Бонус идёт сверх процента: сколько цели выполнено, столько и бонуса.','Maqsad va bonusni kiriting. Boʻsh maqsad ishlamaydi. Bonus foizdan tashqari: maqsad qancha bajarilsa, shuncha bonus.')
+    +(all?'':'<div class="aggr">'+L('Процент доставщика','Yetkazuvchi foizi')+'</div>'   // «Цели всем доставщикам»: процент у каждого свой, в форме его нет
+      +'<div class="agcard'+(v.pct>0?' on':'')+'"><div class="agpair"><div><label for="tmkpct">'+L('С выданных заказов, %','Topshirilgan buyurtmalardan, %')+'</label><input type="text" id="tmkpct" inputmode="decimal" maxlength="5" value="'+(v.pct?fmtPct(v.pct):'')+'" placeholder="—"'+dis+'></div></div>'
+      +'<div class="ags">'+L('Выданные — заказы, которые доставщик отдал покупателю, и его продажи на месте. Отменённые не считаются.','Topshirilgan — yetkazuvchi xaridorga bergan buyurtmalar va uning joyida sotuvi. Bekor qilinganlar hisoblanmaydi.')+'</div></div>'
+      +'<div class="aggr">'+L('Цели месяца','Oylik maqsadlar')+'</div>')
     +CR_GOALS.map(g=>crKgCard(g,(v.kg||{})[g],dis)).join('')
     +'<div class="pyrow"><button type="button" class="btn" data-act="tmsave"'+dis+'>'+esc(all?L('Сохранить для всех: ','Hammaga saqlash: ')+ps.length:L('Сохранить','Saqlash'))+'</button></div></div>';
   return h;
@@ -9461,7 +9484,7 @@ function agPlanForm(pre,id,a,act,dis,nopct){
   const inp=(f,lab)=>'<div><label for="'+pre+f+'-'+esc(id)+'">'+lab+'</label><input type="number" id="'+pre+f+'-'+esc(id)+'" inputmode="numeric" min="0" step="1" value="'+(Number(a[f])||'')+'" placeholder="—"'+dis+'></div>';
   const cardH=c=>c[0]==='FOCUS'?agFocusCard(pre,id,a,dis):'<div class="agcard'+(Number(a[c[0]])>0?' on':'')+'"><div class="agt">'+c[2]+' '+esc(c[3])+'</div>'+(c[5]?'<div class="ags">'+esc(c[5])+'</div>':'')
     +'<div class="agpair">'+inp(c[0],esc(c[4]))+inp(c[1],esc(L('Бонус, сум','Bonus, soʻm')))+'</div>'+agMoreHTML(pre,id,AG_KEY[c[0]],kx[AG_KEY[c[0]]],dis,a.terr)+'</div>';
-  return '<div class="agfm">'+hintD('Поставьте цель и бонус. Пустая цель не действует. Бонус агент получает сверх процента, когда цель выполнена.','Maqsad va bonusni kiriting. Boʻsh maqsad ishlamaydi. Maqsad bajarilsa, agent foizdan tashqari bonus oladi.')
+  return '<div class="agfm">'+hintD('Поставьте цель и бонус. Пустая цель не действует. Бонус идёт сверх процента: сколько цели выполнено, столько и бонуса.','Maqsad va bonusni kiriting. Boʻsh maqsad ishlamaydi. Bonus foizdan tashqari: maqsad qancha bajarilsa, shuncha bonus.')
     +(nopct?'':'<div class="aggr">'+L('Процент агента','Agent foizi')+'</div>'   // «Цели всем агентам»: процент у каждого свой, в форме его нет
     +'<div class="agcard'+(a.pct>0?' on':'')+'"><div class="agpair"><div><label for="'+pre+'c-'+esc(id)+'">'+L('С выданных заказов, %','Topshirilgan buyurtmalardan, %')+'</label><input type="text" id="'+pre+'c-'+esc(id)+'" inputmode="decimal" maxlength="5" value="'+(a.pct?fmtPct(a.pct):'')+'" placeholder="—"'+dis+'></div></div></div>')
     +AG_CARDS().map(g=>{const cs=g[1].filter(c=>pre==='sg'||c[0]!=='FOCUS');return '<div class="aggr">'+esc(g[0])+'</div>'+cs.map(cardH).join('')}).join('')

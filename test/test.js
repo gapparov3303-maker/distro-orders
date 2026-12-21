@@ -18449,5 +18449,33 @@ await t('бонус по факту: у сумм и счётчиков бону�
   assert.ok(rd.includes('«Бонус за месяц»'), 'README про «Бонус за месяц»');
 });
 
+await t('процент доставщика: с выданного им за месяц (продажи на месте входят), в «Заработали сейчас», в итоге команды и у него в «Моих целях»; форма и тексты', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const cid = await hire(DRV, 'Рустам', sid);
+  const put = b => crq(sid, 'PUT', '/api/admin/couriers/' + cid, iD(), b);
+  for (const bad of [-1, 51, 2.55, 'x']) assert.deepEqual(await jsonOf(await put({ pct: bad })), { error: 'bad_pct' }, String(bad));
+  assert.equal((await put({ pct: 2.5, kg: { s: { t: 10000000, b: 100000 } } })).status, 200);
+  let list = (await jsonOf(await crq(sid, 'GET', '/api/admin/couriers', iD()))).couriers;
+  assert.equal(list[0].pct, 2.5);
+  const o = await readyDelivery(newUser(), CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200); assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const tg = await jsonOf(await crq(sid, 'GET', '/api/admin/team-goals', iD()));
+  const pe = Math.round(1394000 * 2.5 / 100), bon = Math.floor(100000 * 1394000 / 10000000);
+  assert.deepEqual(tg.cr.map(x => [x.pct, x.pe, x.bonus, x.earn]), [[2.5, pe, bon, pe + bon]]);
+  const mine = await jsonOf(await crq(sid, 'GET', '/api/courier/goals', iR()));
+  assert.deepEqual([mine.pct, mine.pe, mine.s, mine.earn], [2.5, pe, 1394000, pe + bon]);
+  // процент можно убрать; цели при этом остаются
+  assert.equal((await put({ pct: '' })).status, 200);
+  list = (await jsonOf(await crq(sid, 'GET', '/api/admin/couriers', iD()))).couriers;
+  assert.deepEqual([list[0].pct, Object.keys(list[0].kg)], [0, ['s']]);
+  assert.equal((await jsonOf(await crq(sid, 'GET', '/api/courier/goals', iR()))).pe, 0);
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(html.includes("const tmEarn=x=>(Number(x.pe)||0)+(Number(x.bonus)||0);") && html.includes("function tmHow(x,pm)") && html.includes("L('проценты '+money(tpe)"), 'процент у всех в «Целях»');
+  assert.ok(html.includes("L('Процент доставщика','Yetkazuvchi foizi')") && html.includes('id="tmkpct"') && html.includes("const pe=$('#tmkpct');if(!pe)return {kg};"), 'поле в форме, у «всех» его нет');
+  assert.ok(html.includes("money(tmEarn(d))") && html.includes("esc(tmHow(d,d))"), '«Мои цели» доставщика');
+  assert.ok(!html.includes('Бонус агент получает сверх процента, когда цель выполнена') && html.split('Бонус идёт сверх процента: сколько цели выполнено, столько и бонуса.').length === 3, 'текст вверху форм');
+  assert.ok(rd.includes('**Процент доставщика.**'), 'README');
+});
+
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);
