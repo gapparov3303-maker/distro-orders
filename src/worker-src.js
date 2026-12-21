@@ -1978,6 +1978,14 @@ function agSumWinsJoin(rows) {
    Наличные лежат у агента, пока продавец не запишет «Получил от агента». */
 const AGK_RE = /^(a[a-z0-9]{3,10}|[ou]\d{1,15})$/, AGC_KEEP = 100, AGC_SHOW = 20;
 const agEarn = (ds, pct) => Math.round((Number(ds) || 0) * (Number(pct) || 0) / 100);
+/* Место человека в команде по заработку за месяц (процент и бонусы): list [{id, earn}] — включённые люди одной роли.
+   {pl, n}: pl — место (у равных одно место), 0 — пока ни у кого нет заработка; null — человека в списке нет. Чужие суммы наружу не уходят. */
+function teamRank(list, id) {
+  const me = list.find(x => x.id === id);
+  if (!me) return null;
+  const e = x => Number(x.earn) || 0, top = list.reduce((a, x) => Math.max(a, e(x)), 0);
+  return { pl: top > 0 ? 1 + list.filter(x => e(x) > e(me)).length : 0, n: list.length };
+}
 /* «Новые заказы»: заказы по звонку, которые доставщик записал заранее. Не больше CALL_MAX записей у доставщика, дата не дальше CALL_DAYS вперёд;
    CALL_CHARS ограничивает весь список одного доставщика, чтобы он умещался в одно значение хранилища (128 КиБ). */
 const CALL_MAX = 50, CALL_DAYS = 30, CALL_NOTE = 200, CALL_CHARS = 55000, CALL_ID = /^q[a-z0-9]{7}$/;
@@ -2878,8 +2886,9 @@ export class Shop {
   }
   /* цели доставщика за месяц (не позже текущего) */
   async crStats(c, monQ) {
-    const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(monQ, cur);
-    return this.crStatsWith(c, mon, cur, await this.crMonData(mon));
+    const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(monQ, cur), data = await this.crMonData(mon);
+    const all = (await this.crList()).filter(x => x.on !== false).map(x => this.crStatsWith(x, mon, cur, data));
+    return Object.assign(this.crStatsWith(c, mon, cur, data), { rk: teamRank(all, c.id) });   // место среди доставщиков по заработку
   }
   /* «Команда → Цели»: свои агенты и доставщики, их цели и бонусы за месяц */
   async teamGoals(monQ) {
@@ -3623,6 +3632,14 @@ export class Shop {
       const sg = /^u\d{1,15}$/.test(String(b.k || '')) ? await this.sagentOf(Number(String(b.k).slice(1))) : null, sk = sg ? agKpi(sg) : null, fids = sk ? agFocusIds(sk) : [];
       const fn = await this.prodNames(fids), wq = sk ? await this.agWhatCtx(sk) : null;
       return json({ items: (await this.getOrders(ids)).map(o => this.agOrdRow(o, fids, sk, wq)), cash: c ? Number(c.cash) || 0 : 0, col: mon ? agCol(c, mon) : 0, fn, wl: wq ? wq.wl : {} });
+    }
+    // место своего агента среди агентов этой компании по заработку за месяц (процент и бонусы); суммы других агентов не уходят
+    if (path === '/__/agent-rank') {
+      const me = /^u\d{1,15}$/.test(String(b.k || '')) ? await this.sagentOf(Number(String(b.k).slice(1))) : null;
+      if (!me) return json({ rk: null });
+      const cur = dayOf(new Date().toISOString()).slice(0, 7), mon = agMon(b.mon, cur);
+      const all = await Promise.all((await this.sgList()).filter(g => g.on !== false).map(async g => ({ id: g.id, earn: (await this.sgStats(g, mon)).earn || 0 })));
+      return json({ rk: teamRank(all, me.id) });
     }
     // долг покупателя у этой компании и наличные агента здесь (для карточки покупателя у агента)
     if (path === '/__/agent-debt') {
@@ -7957,6 +7974,8 @@ export class Hub {
         const vq = agVisQ(kp, mon, today);
         if (Object.keys(vq).length) row.gv = (await this.agentActs(k, mon, vq)).gv;
         Object.assign(row, kp, agGoals(kp, row, acts.vis, acts.pts, acts.vo));
+        try { const rr = await shopCall(this.env, d, '/__/agent-rank', { k, mon }); row.rk = rr && rr.ok && rr.data ? rr.data.rk || null : null; }   // место среди агентов компании
+        catch (e) { console.error('agent rank failed', e && e.message || e); row.rk = null; }
       }
       rows.push(row);
     }
