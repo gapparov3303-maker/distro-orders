@@ -2549,6 +2549,13 @@ export class Shop {
     return list.map(o => need.includes(o) && info[o.uid] ? Object.assign({}, o, { bs: info[o.uid] }) : o);
   }
   async bs1(o) { return o ? (await this.withBs([o]))[0] : o; }
+  /* Районы покупателей для фильтра «Район или город» в «Заказах»: аккаунт -> название района из общей базы. Если площадка не ответила, фильтр просто без районов. */
+  async buyerTerrNames(uids) {
+    const ids = [...new Set(uids.filter(Number.isSafeInteger))].slice(0, 5000);
+    if (!ids.length || !this.env.HUB) return {};
+    try { const r = await hubCall(this.env, '/__/uterr', { uids: ids }); return r && r.tn && typeof r.tn === 'object' ? r.tn : {}; }
+    catch (e) { console.error('uterr failed', e && e.message || e); return {}; }
+  }
   async getCfg() { return mergeCfg(await this.st.get('cfg')); }
   async getClient(uid) { const c = await this.st.get('c:' + uid); return c && typeof c === 'object' ? c : null; }
   async clientsIdx() { const x = await this.st.get('cx'); return Array.isArray(x) ? x : []; }
@@ -3540,6 +3547,17 @@ export class Shop {
           live.forEach(([o, i]) => {
             const h = heads.get('lh:' + o.uid);
             if (h && h.bal > 0) { const d = lgDue(h.open, today); orders[i].debt = { bal: h.bal, over: d.over, days: d.days, due: d.due }; }
+          });
+        }
+        // для фильтров «Заказов»: район или город покупателя из общей базы (tn) и «в долг, долг ещё не закрыт» (dop)
+        const tnm = await this.buyerTerrNames(raw.map(o => o.uid));
+        raw.forEach((o, i) => { if (o.uid && tnm[o.uid]) orders[i].tn = tnm[o.uid]; });
+        const cr = raw.map((o, i) => [o, i]).filter(([o]) => o.uid && o.pay && o.pay.m === 'credit' && o.status !== 'cancelled');
+        if (cr.length) {
+          const cu = [...new Set(cr.map(([o]) => o.uid))], lgs = await this.getMany(cu.map(u => 'lg:' + u));
+          cu.forEach(u => {
+            const mine = cr.filter(([o]) => o.uid === u), done = lgClosed(lgs.get('lg:' + u), mine.map(([o]) => o.id));
+            mine.forEach(([o, i]) => { if (!done.has(o.id)) orders[i].dop = 1; });
           });
         }
         const stats = (await this.st.get('stats')) || { doneSum: 0, doneCount: 0 };
@@ -7071,6 +7089,15 @@ export class Hub {
       const ty = {};
       uids.forEach(u => { const r = recs.get('b:' + bu.get('bu:' + u)); if (r && r.ty) ty[u] = r.ty; });
       return json({ ty });
+    }
+    if (path === '/__/uterr') {
+      // район или город покупателя для фильтра заказов у продавца: аккаунт -> название района (заметки, статус и агент наружу не уходят)
+      const uids = (Array.isArray(b.uids) ? b.uids : []).slice(0, 5000).map(Number).filter(Number.isSafeInteger);
+      const bu = await this.getMany(uids.map(u => 'bu:' + u));
+      const recs = await this.getMany([...new Set([...bu.values()])].map(id => 'b:' + id));
+      const terrs = await this.terrs(), tn = {};
+      uids.forEach(u => { const r = recs.get('b:' + bu.get('bu:' + u)); const t = r && r.terr && terrs.find(x => x.id === r.terr); if (t) tn[u] = t.name; });
+      return json({ tn });
     }
     if (path === '/__/shopinfo') {
       // данные магазина из общей базы для карточки заказа у доставщика и продавца: аккаунт -> название, номера, адрес, сохранённая точка
