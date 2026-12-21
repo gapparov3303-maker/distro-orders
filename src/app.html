@@ -180,6 +180,9 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .pprow .pptop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pprow small{grid-column:1;color:var(--ink-2);font-size:12px}.pprow small.bad{color:var(--bad,#d33);font-weight:600}
 .pprow>svg{grid-row:1/3;grid-column:2}
 .ppwait h3{margin:0 0 6px}.ppw{display:flex;align-items:center;gap:8px;width:100%;padding:9px 0;background:none;border:0;border-top:1px solid var(--edge);font:inherit;color:inherit;cursor:pointer;text-align:left}
+.ppw:last-child{padding-bottom:2px}.ppwait{margin-bottom:14px}
+/* «‹ К людям» и «‹ К команде»: своя строка с отступом до карточки под ней */
+.bkbtn{display:flex;width:max-content;margin:0 0 12px}
 .ppw>span:first-child{flex:1}.badge.z{background:var(--surface-2);color:var(--ink-2)}
 .pprole{font-size:12px;font-weight:700;color:var(--ink-2);margin:10px 0 4px}
 .pphelp{margin:10px 0}.pphelp summary{cursor:pointer;font-weight:600;color:var(--accent)}
@@ -5426,7 +5429,7 @@ function agPtsHTML(){
   const l=S.sg.pts;if(!l)return '';
   if(!l.length)return '<div class="card"><h3>'+L('Новые точки агентов','Agentlarning yangi nuqtalari')+'</h3><div class="dmeta">'+L('Новых точек пока нет. Когда агент добавит покупателя, он появится здесь, и вы его примете.','Hozircha yangi nuqta yoʻq. Agent xaridor qoʻshsa, u shu yerda paydo boʻladi va siz uni qabul qilasiz.')+'</div></div>';
   const dis=S.sg.busy?' disabled':'';
-  return '<div class="card"><h3>'+L('Новые точки агентов','Agentlarning yangi nuqtalari')+'</h3><div class="dmeta">'+L('Проверьте фото и место, потом нажмите «Принять».','Rasm va joyni tekshiring, keyin «Qabul qilish» tugmasini bosing.')+'</div>'
+  return '<div class="card"><h3>'+L('Новые точки агентов','Agentlarning yangi nuqtalari')+'</h3><div class="dmeta">'+L('Проверьте фото и место, потом нажмите «Принять». Если не успеете, точка примется сама, когда покупатель впервые получит заказ.','Rasm va joyni tekshiring, keyin «Qabul qilish» tugmasini bosing. Ulgurmasangiz, xaridor birinchi buyurtmani olganda nuqta oʻzi qabul qilinadi.')+'</div>'
     +l.map(x=>'<div class="dvblk" style="padding:8px 0"><div class="dvrt"><b>'+esc(x.name)+'</b><small>'+esc([x.an?L('агент ','agent ')+x.an:'',sgTerrName(x.terr),x.created?dShort(String(x.created).slice(0,10)):''].filter(Boolean).join(' · '))+'</small></div>'
       +(x.addr?'<div class="dmeta">'+esc(x.addr)+'</div>':'')+lmHTML(x)
       +'<div class="pyrow">'+(x.loc?'<button type="button" class="lchip" data-act="map" data-lat="'+x.loc.lat+'" data-lng="'+x.loc.lng+'" data-t="'+esc(x.name)+'">'+ICO.pin+L('На карте','Xaritada')+'</button>':'')+ptChip(x)
@@ -5760,7 +5763,7 @@ const tmErr=e=>e==='bad_rate'?L('Оценка — от 1 до 5, наприме�
 function tmFormHTML(){
   const T=S.tmg,f=T.form,k=f.k,ps=tmPeople(k),all=f.id==='all',dis=T.busy?' disabled':'';
   const who=all?(k==='cr'?L('Всем доставщикам','Barcha yetkazuvchilarga'):L('Всем агентам','Barcha agentlarga')):(ps.find(p=>p.id===f.id)||{}).name||'';
-  let h='<button type="button" class="btn ghost sm" data-act="tmback">‹ '+L('К команде','Jamoaga')+'</button>'
+  let h='<button type="button" class="btn ghost sm bkbtn" data-act="tmback">‹ '+L('К команде','Jamoaga')+'</button>'
     +'<h3 class="dsub">'+esc(L('Цели на месяц','Oylik maqsadlar')+' · '+(k==='cr'?L('доставщики','yetkazuvchilar'):L('агенты','agentlar')))+'</h3>';
   // кому: всей роли или одному человеку
   h+='<div class="pt">'+L('Кому','Kimga')+'</div><div class="pchips" role="group" aria-label="'+esc(L('Кому','Kimga'))+'">'
@@ -5863,7 +5866,7 @@ function peopleHTML(){
 /* «Ждут вас» → список: новые точки агентов или оценки доставки; сдачи и просрочка — во вкладке «Наличные» */
 function ppSubHTML(){
   const v=S.pp.sub;
-  const back='<button type="button" class="btn ghost sm" data-act="ppback">‹ '+L('К людям','Odamlarga')+'</button>';
+  const back='<button type="button" class="btn ghost sm bkbtn" data-act="ppback">‹ '+L('К людям','Odamlarga')+'</button>';
   if(v==='pts')return back+(agPtsHTML()||loadingHTML());
   if(v==='low')return back+(S.dv.rt?rtSumHTML(S.dv.rt):'<div class="empty"><b>'+L('Оценок пока нет','Hozircha baholar yoʻq')+'</b>'+L('Когда покупатели оценят доставку, сводка за 30 дней появится здесь.','Xaridorlar yetkazib berishni baholasa, 30 kunlik xulosa shu yerda chiqadi.')+'</div>');
   return back;
@@ -5871,7 +5874,7 @@ function ppSubHTML(){
 /* страница человека: та же карточка агента или доставщика, по блокам */
 function ppPageHTML(){
   const o=S.pp.open,c=(o.k==='ag'?ppAg():ppCr()).find(x=>x.id===o.id);
-  const back='<button type="button" class="btn ghost sm" data-act="ppback">‹ '+L('К людям','Odamlarga')+'</button>';
+  const back='<button type="button" class="btn ghost sm bkbtn" data-act="ppback">‹ '+L('К людям','Odamlarga')+'</button>';
   if(!c)return back+((o.k==='ag'?S.sg.ok:S.dv.ok)?'<div class="empty"><b>'+L('Человека больше нет в команде','Bu odam endi jamoada yoʻq')+'</b></div>':loadingHTML());
   return back+'<div class="pprole">'+esc(ppRole(o.k))+'</div>'+(o.k==='ag'?sgCardHTML(c):dvCardHTML(c));
 }
@@ -9069,7 +9072,7 @@ const ICO={
 };
 /* знаки на карточке: что значит каждый — в окне «?»; нажатие на знак оставляет в списке только такие магазины */
 const SIGNS=()=>({
-  nw:{f:'nw',name:L('Ждёт проверки','Tekshiruv kutmoqda'),txt:L('Новую точку добавил агент: её ещё не проверил владелец площадки или продавец','Yangi nuqtani agent qoʻshgan: uni hali platforma egasi yoki sotuvchi tekshirmagan')},
+  nw:{f:'nw',name:L('Ждёт проверки','Tekshiruv kutmoqda'),txt:L('Новую точку добавил агент: её ещё не проверили. Точка работает и так, а примется сама, когда покупатель впервые получит заказ','Yangi nuqtani agent qoʻshgan: uni hali tekshirishmagan. Nuqta baribir ishlaydi, xaridor birinchi buyurtmani olganda oʻzi qabul qilinadi')},
   sleep:{f:'sleep',name:L('Спит 14+ дней','14+ kun buyurtmasiz'),txt:L('Покупатель заказывал раньше, но уже 14 дней и больше без заказов','Xaridor avval buyurtma bergan, lekin 14 kun va undan koʻp buyurtma yoʻq')},
   talk:{f:'talk',name:L('Переговоры','Muzokara'),txt:L('Идут переговоры','Muzokaralar bormoqda')},
   warn:{f:'chk',name:L('Не проверен','Tekshirilmagan'),txt:L('Данные ввёл сам покупатель (профиль или заказ), агент ещё не проверил','Maʼlumotlarni xaridorning oʻzi kiritgan (profil yoki buyurtma), agent hali tekshirmagan')},
@@ -9338,7 +9341,7 @@ const AG_CARDS=()=>[
   [L('Визиты и точки','Tashriflar va nuqtalar'),[
     ['kv','bv','🚶',L('Визиты','Tashriflar'),L('Цель, визитов','Maqsad, tashrif'),L('«Был здесь» у самой точки','nuqtaning oʻzida «Shu yerda boʻldim»')],
     ['kc','bc','🎯',L('Визиты с заказом','Buyurtmali tashriflar'),L('Цель, %','Maqsad, %'),L('считается от 10 визитов за месяц','oyiga 10 ta tashrifdan hisoblanadi')],
-    ['kp','bp','📍',L('Новые точки','Yangi nuqtalar'),L('Цель, точек','Maqsad, nuqta'),L('засчитываются после проверки','tekshiruvdan keyin hisoblanadi')],
+    ['kp','bp','📍',L('Новые точки','Yangi nuqtalar'),L('Цель, точек','Maqsad, nuqta'),L('засчитываются после проверки или первой выдачи','tekshiruvdan yoki birinchi topshirishdan keyin hisoblanadi')],
     ['ka','ba','🏪',L('Активные точки','Faol nuqtalar'),L('Цель, точек','Maqsad, nuqta'),L('точки с выданным заказом за месяц','oy davomida buyurtmasi topshirilgan nuqtalar')],
     ['kq','bq','📦',L('Разных товаров в заказе','Buyurtmadagi turli mahsulotlar'),L('Цель, в среднем','Maqsad, oʻrtacha'),'']]],
   [L('Покупатели и долги','Xaridorlar va qarzlar'),[
@@ -9562,7 +9565,7 @@ function renderAgPlan(){
       if(d.rows.some(x=>x.n))h+='<div class="card"><h3>'+L('По компаниям','Kompaniyalar boʻyicha')+'</h3>'+d.rows.filter(x=>x.n).map(x=>'<div class="dvr"><div class="dvrt"><b>'+esc(x.name||L('Компания','Kompaniya'))+'</b><small>'+esc(L('выдано ','topshirildi ')+money(x.ds)+' · '+L('в работе ','jarayonda ')+money(x.ws))+'</small>'+(x.err?'<small>'+L('компания не ответила','kompaniya javob bermadi')+'</small>':'')+'</div></div>').join('')+'</div>';
       else h+='<div class="empty"><b>'+L('Заказов за этот месяц нет','Bu oy buyurtmalar yoʻq')+'</b>'+L('Здесь появятся заказы, которые вы приняли у покупателей.','Bu yerda xaridorlardan qabul qilgan buyurtmalaringiz chiqadi.')+'</div>';
     }
-    h+='<p class="lead dvlead">'+L('Выдано — заказы, которые покупатель уже получил. Процент считается только с них. Отменённые заказы не считаются. За цели месяца вы получаете бонус сверх процента: сколько сделано, столько и бонуса. Визит засчитывается, когда вы нажимаете «Был здесь» у самой точки, новая точка — после проверки. План, процент и цели ставит тот, на кого вы работаете.','Topshirildi — xaridor allaqachon olgan buyurtmalar. Foiz faqat ulardan hisoblanadi. Bekor qilinganlar hisoblanmaydi. Oylik maqsadlar uchun foizdan tashqari bonus olasiz: qancha bajarilsa, shuncha bonus. Tashrif nuqtaning oʻzida «Shu yerda boʻldim»ni bossangiz hisoblanadi, yangi nuqta — tekshiruvdan keyin. Reja, foiz va maqsadlarni siz ishlaydigan kishi belgilaydi.')+'</p>';
+    h+='<p class="lead dvlead">'+L('Выдано — заказы, которые покупатель уже получил. Процент считается только с них. Отменённые заказы не считаются. За цели месяца вы получаете бонус сверх процента: сколько сделано, столько и бонуса. Визит засчитывается, когда вы нажимаете «Был здесь» у самой точки, новая точка — после проверки или когда покупатель впервые получит заказ. План, процент и цели ставит тот, на кого вы работаете.','Topshirildi — xaridor allaqachon olgan buyurtmalar. Foiz faqat ulardan hisoblanadi. Bekor qilinganlar hisoblanmaydi. Oylik maqsadlar uchun foizdan tashqari bonus olasiz: qancha bajarilsa, shuncha bonus. Tashrif nuqtaning oʻzida «Shu yerda boʻldim»ni bossangiz hisoblanadi, yangi nuqta — tekshiruvdan keyin yoki xaridor birinchi buyurtmani olganda. Reja, foiz va maqsadlarni siz ishlaydigan kishi belgilaydi.')+'</p>';
   }
   view.innerHTML=h+'</div>';
 }
