@@ -13159,6 +13159,7 @@ await t('заказы продавца: этапы сверху, «Фильтр 
   assert.ok(html.includes("L('Завершено за всё время: ','Hamma vaqt davomida yakunlangan: ')"), 'сумма завершённых за всё время — в «Отчётах»');
   const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
   for (const x of ['ostg', 'ostb', 'ofrow', 'ofsel', 'ototal', 'oqbox']) assert.ok(new RegExp('\\n\\.' + x + '\\{').test(css), 'стиль .' + x);
+  assert.ok(/\n#obar\{margin:0 0 12px\}/.test(css), 'между строкой «Фильтр» и списком отступ 12px');
   assert.ok(/\n\.ostb\[aria-pressed="true"\]\{border-color:var\(--accent\);background:var\(--accent\);color:var\(--accent-ink\)\}/.test(css), 'выбранный этап залит зелёным');
 });
 
