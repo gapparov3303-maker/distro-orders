@@ -163,6 +163,10 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .agbar i{display:block;height:100%;background:var(--accent)}
 .aggoal{margin-top:8px}
 .tmhead .tmbig{font-size:19px;font-weight:800;color:var(--accent);margin:2px 0}
+.rkcard{border:1.5px solid var(--accent)}.rkcard .tmbig{font-size:19px;font-weight:800;color:var(--accent);margin:2px 0}
+.rkdots{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.rkdots i{font-style:normal;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;background:var(--surface-2);color:var(--ink-2)}.rkdots i.on{background:var(--accent);color:#fff}
+.rkpl{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:12px;padding:0 6px;margin-right:6px;font-size:12px;font-weight:800;background:var(--surface-2);color:var(--ink-2)}.rkpl.top{background:var(--accent-soft);color:var(--accent)}.rkpl.first{background:var(--accent);color:#fff}
+.rklead{margin:-4px 0 8px}
 .tmtop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tmtop>b:first-child{font-size:15px}
 .tmrole{font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--surface-2);color:var(--ink-2)}
 .tmbon{margin-left:auto;color:var(--accent);white-space:nowrap}
@@ -5578,7 +5582,7 @@ function crGoalsHTML(){
   const c=S.cr.gl,d=c.d;
   if(!d)return c.err?'<div class="empty"><b>'+L('Не удалось загрузить цели','Maqsadlarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и откройте раздел ещё раз.','Ulanishni tekshiring va boʻlimni qayta oching.')+'</div>':loadingHTML();
   const past=d.mon<d.cur,left=tmLeft(d.goals);
-  let h=agMonBar(d,'crglmon');
+  let h=agMonBar(d,'crglmon')+rkHTML(d.rk,'cr',d.mon,S.cfg.shop.name||DEFAULT.shop.name);
   h+='<div class="card tmhead"><div class="dmeta">'+esc(mFull(d.mon)+' · '+(S.cfg.shop.name||DEFAULT.shop.name))+'</div><div class="tmbig">'+esc((past?L('Заработали за месяц: ','Oy davomida ishlab topdingiz: '):L('Заработали сейчас: ','Hozircha ishlab topdingiz: '))+money(tmEarn(d)))+'</div>'
     +'<div class="dmeta">'+esc(tmHow(d,d))+'</div>'
     +'<div class="dmeta">'+esc(L('Выдано за месяц: ','Oy davomida topshirildi: ')+money(d.s||0))+'</div>'
@@ -5619,6 +5623,24 @@ function pePace(pe,pct,pm){
   const D=n.getDate(),N=new Date(n.getFullYear(),n.getMonth()+1,0).getDate();
   return Math.round((Number(pe)||0)*N/D/1000)*1000;
 }
+/* Рейтинг команды по заработку за месяц (процент и бонусы); агенты и доставщики — каждый в своём списке, у равных одно место.
+   Агент и доставщик видят только своё место (rk = {pl, n} от сервера, pl 0 — пока ни у кого нет заработка), продавец — весь список. */
+const rkWho=(k,n)=>LANG==='uz'?(k==='ag'?'agent':'yetkazuvchi'):(k==='ag'?(n%10===1&&n%100!==11?'агента':'агентов'):(n%10===1&&n%100!==11?'доставщика':'доставщиков'));
+function rkHTML(rk,k,mon,co){
+  if(!rk||!(rk.n>0))return '';
+  const n=rk.n,pl=rk.pl;
+  const big=n===1?L('В команде пока только вы','Jamoada hozircha faqat siz'):pl>0?L('Вы '+pl+'-й из '+n+' '+rkWho(k,n),n+' ta '+rkWho(k,n)+'dan '+pl+'-oʻrindasiz'):L('Место: — из '+n,'Oʻrin: '+n+' tadan —');
+  const sub=pl>0||n===1?L('по заработку за ','daromad boʻyicha, ')+mFull(mon):L('Место появится, когда в этом месяце появится первый заработок.','Bu oyda birinchi daromad paydo boʻlganda oʻrin chiqadi.');
+  const dots=n>1&&n<=10?'<div class="rkdots" aria-hidden="true">'+Array.from({length:n},(_,i)=>'<i'+(i+1===pl?' class="on"':'')+'>'+(i+1)+'</i>').join('')+'</div>':'';
+  return '<div class="card rkcard"><div class="dmeta">'+esc((k==='ag'?L('Место среди агентов','Agentlar orasidagi oʻrin'):L('Место в команде','Jamoadagi oʻrin'))+(co?' · '+co:''))+'</div><div class="tmbig">'+esc(big)+'</div><div class="dmeta">'+esc(sub)+'</div>'+dots
+    +(n>1?'<div class="dmeta">'+L('Чужие суммы не видны, только ваше место.','Boshqalarning summasi koʻrinmaydi, faqat oʻrningiz.')+'</div>':'')+'</div>';
+}
+/* места у продавца: включённые люди роли по заработку (tmEarn), у равных одно место; 0 — пока ни у кого нет заработка */
+function tmPlaces(rows){
+  const on=rows.filter(x=>x.on!==false),top=on.reduce((a,x)=>Math.max(a,tmEarn(x)),0),pl={};
+  on.forEach(x=>{pl[x.id]=top>0?1+on.filter(y=>tmEarn(y)>tmEarn(x)).length:0});
+  return pl;
+}
 /* строка «N% с выданных: … · бонусы: …» и прогноз процента к концу месяца */
 function tmHow(x,pm){
   const f=pePace(x.pe,x.pct,pm);
@@ -5630,7 +5652,8 @@ function tmRowHTML(x,past){
   const sub=n?L('Целей: '+n+' · выполнено: '+ok,'Maqsadlar: '+n+' · bajarildi: '+ok):L('Целей пока нет','Hozircha maqsadlar yoʻq');
   const st=!x.joined?' · '+L('ждёт входа по ссылке','havola orqali kirishini kutmoqda'):x.on===false?' · '+L('отключён','oʻchirilgan'):'';
   const how=tmHow(x,S.tmg.d);
-  let h='<div class="card tmrow" id="tm-'+x.k+'-'+esc(x.id)+'"><div class="tmtop"><b>'+esc(x.name)+'</b><span class="tmrole '+x.k+'">'+esc(tmRole(x.k))+'</span><b class="tmbon">'+esc(money(tmEarn(x)))+'</b></div>'
+  const pl=x.pl>0?'<span class="rkpl'+(x.pl===1?' first':x.pl<=3?' top':'')+'" title="'+esc(L('Место по заработку','Daromad boʻyicha oʻrin'))+'">'+x.pl+'</span>':'';
+  let h='<div class="card tmrow" id="tm-'+x.k+'-'+esc(x.id)+'"><div class="tmtop">'+pl+'<b>'+esc(x.name)+'</b><span class="tmrole '+x.k+'">'+esc(tmRole(x.k))+'</span><b class="tmbon">'+esc(money(tmEarn(x)))+'</b></div>'
     +'<div class="tmearn">'+esc(past?L('заработал за месяц','oy davomida ishlab topdi'):L('заработал сейчас','hozircha ishlab topdi'))+'</div>'
     +'<div class="dmeta">'+esc(how)+'</div><div class="dmeta">'+esc(sub+st)+'</div>';
   if(n)h+='<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+tmPct(x.goals)+'" aria-label="'+esc(L('Выполнение целей','Maqsadlar bajarilishi'))+'"><i style="width:'+tmPct(x.goals)+'%"></i></div>';
@@ -5645,7 +5668,9 @@ function teamGoalsHTML(){
   if(T.form)return tmFormHTML();
   if(!T.d)return T.err?'<div class="empty"><b>'+L('Не удалось загрузить цели','Maqsadlarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и откройте раздел ещё раз.','Ulanishni tekshiring va boʻlimni qayta oching.')+'</div>':loadingHTML();
   const d=T.d,past=d.mon<d.cur;
-  const rows=d.ag.map(x=>Object.assign({k:'ag'},x)).concat(d.cr.map(x=>Object.assign({k:'cr'},x)));
+  // рейтинг: каждая роль по местам (заработок), отключённые в конце без места
+  const byPl=(k,a)=>{const pl=tmPlaces(a);return a.map(x=>Object.assign({k,pl:pl[x.id]||0},x)).sort((x,y)=>(x.on===false)-(y.on===false)||tmEarn(y)-tmEarn(x)||String(x.name).localeCompare(String(y.name)))};
+  const rows=byPl('ag',d.ag).concat(byPl('cr',d.cr));
   const tot=rows.reduce((a,x)=>a+tmEarn(x),0),tpe=rows.reduce((a,x)=>a+(Number(x.pe)||0),0),tbon=rows.reduce((a,x)=>a+(Number(x.bonus)||0),0),gn=rows.reduce((a,x)=>a+x.goals.length,0),gok=rows.reduce((a,x)=>a+x.goals.filter(g=>g.ok).length,0);
   let h=hintD('Бонус по факту: сколько сделано, столько и бонуса. Приложение считает, выплачиваете вы.','Bonus amalda: qancha bajarilsa, shuncha. Ilova hisoblaydi, siz toʻlaysiz.');
   h+=agMonBar(d,'tmmon')+'<div class="card tmhead"><div class="dmeta">'+esc(past?L('Команда заработала за месяц','Jamoa oy davomida ishlab topdi'):L('Команда заработала сейчас','Jamoa hozircha ishlab topdi'))+'</div><div class="tmbig">'+esc(money(tot))+'</div>'
@@ -5654,6 +5679,7 @@ function teamGoalsHTML(){
   h+='<div class="pchips" role="group" aria-label="'+esc(L('Кого показать','Kimni koʻrsatish'))+'">'+[['all',L('Все','Barchasi'),rows.length],['ag',L('Агенты','Agentlar'),d.ag.length],['cr',L('Доставщики','Yetkazuvchilar'),d.cr.length]]
     .map(c=>'<button type="button" class="chip" data-act="tmf" data-v="'+c[0]+'" aria-pressed="'+(T.f===c[0])+'">'+esc(c[1])+' '+c[2]+'</button>').join('')+'</div>';
   const list=rows.filter(x=>T.f==='all'||x.k===T.f);
+  if(list.length)h+='<div class="pt">'+esc(L('Рейтинг по заработку','Daromad boʻyicha reyting'))+'</div><div class="dmeta rklead">'+esc(L('Место у агентов и у доставщиков считается отдельно. Каждый видит только своё место.','Agentlar va yetkazuvchilar oʻrni alohida hisoblanadi. Har kim faqat oʻz oʻrnini koʻradi.'))+'</div>';
   if(!list.length)h+='<div class="empty"><b>'+(T.f==='cr'?L('Доставщиков пока нет','Hozircha yetkazuvchilar yoʻq'):T.f==='ag'?L('Агентов пока нет','Hozircha agentlar yoʻq'):L('В команде пока никого','Jamoada hozircha hech kim yoʻq'))+'</b>'
     +L('Добавьте людей в «Агенты» и «Доставщики», и здесь можно будет поставить им цели.','«Agentlar» va «Yetkazuvchilar»ga odam qoʻshing, shunda bu yerda ularga maqsad qoʻyish mumkin.')+'</div>';
   else h+=list.map(x=>tmRowHTML(x,past)).join('');
@@ -9528,7 +9554,7 @@ function renderAgPlan(){
     const bad='<div class="dmeta">'+L('Компания сейчас не ответила: суммы показаны по заказам, как вы их приняли.','Kompaniya hozir javob bermadi: summalar siz qabul qilgan buyurtmalar boʻyicha koʻrsatilgan.')+'</div>';
     if(d.own){   // свой агент продавца: план и процент у каждой компании свои
       if(!d.rows.length)h+='<div class="empty"><b>'+L('Пока пусто','Hozircha boʻsh')+'</b>'+L('Здесь появятся заказы, которые вы приняли у покупателей.','Bu yerda xaridorlardan qabul qilgan buyurtmalaringiz chiqadi.')+'</div>';
-      h+=d.rows.map(x=>'<div class="card"><h3>'+esc(x.name||L('Компания','Kompaniya'))+'</h3>'+agSumHTML(x,Number(x.plan)||0,Number(x.pct)||0,x.earn||0,Object.assign({},x,{mon:d.mon,cur:d.cur}))+(x.cash>0?'<div class="note">'+esc(L('У вас на руках: ','Qoʻlingizda: ')+money(x.cash)+L('. Отдайте продавцу.','. Sotuvchiga topshiring.'))+'</div>':'')+(x.err?bad:'')+'</div>').join('');
+      h+=d.rows.map(x=>rkHTML(x.rk,'ag',d.mon,x.name||'')+'<div class="card"><h3>'+esc(x.name||L('Компания','Kompaniya'))+'</h3>'+agSumHTML(x,Number(x.plan)||0,Number(x.pct)||0,x.earn||0,Object.assign({},x,{mon:d.mon,cur:d.cur}))+(x.cash>0?'<div class="note">'+esc(L('У вас на руках: ','Qoʻlingizda: ')+money(x.cash)+L('. Отдайте продавцу.','. Sotuvchiga topshiring.'))+'</div>':'')+(x.err?bad:'')+'</div>').join('');
       if(d.rows.length>1&&d.earn>0)h+='<div class="note">'+esc(L('Заработок за месяц всего: ','Oy boʻyicha jami daromad: ')+money(d.earn))+'</div>';
     }else{
       h+='<div class="card">'+agSumHTML(d.tot,Number(d.plan)||0,Number(d.pct)||0,d.earn||0,d)+'</div>';

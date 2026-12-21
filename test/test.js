@@ -18477,5 +18477,43 @@ await t('процент доставщика: с выданного им за м
   assert.ok(rd.includes('**Процент доставщика.**'), 'README');
 });
 
+await t('рейтинг команды по заработку: доставщик и свой агент видят только своё место, у равных одно место, без заработка места нет; продавец видит список по местам', async () => {
+  // доставщики
+  const { sid } = await shopWorld('Альфа Трейд');
+  const c1 = await hire(DRV, 'Рустам', sid), u2 = newUser(), c2 = await hire(u2.u, 'Бахром', sid);
+  assert.equal((await crq(sid, 'PUT', '/api/admin/couriers/' + c1, iD(), { pct: 2 })).status, 200);
+  let mine = await jsonOf(await crq(sid, 'GET', '/api/courier/goals', iR()));
+  assert.deepEqual(mine.rk, { pl: 0, n: 2 }, 'пока ни у кого нет заработка — места нет');
+  const o = await readyDelivery(newUser(), CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200); assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200);
+  mine = await jsonOf(await crq(sid, 'GET', '/api/courier/goals', iR()));
+  assert.deepEqual([mine.rk, mine.earn > 0], [{ pl: 1, n: 2 }, true]);
+  const other = await jsonOf(await crq(sid, 'GET', '/api/courier/goals', u2.init()));
+  assert.deepEqual(other.rk, { pl: 2, n: 2 });
+  assert.ok(!JSON.stringify(other).includes(String(mine.earn)), 'чужой заработок не уходит');
+  // отключённый доставщик в рейтинг не входит
+  assert.equal((await crq(sid, 'PUT', '/api/admin/couriers/' + c2, iD(), { on: false })).status, 200);
+  assert.deepEqual((await jsonOf(await crq(sid, 'GET', '/api/courier/goals', iR()))).rk, { pl: 1, n: 1 });
+  // свои агенты продавца
+  const F = await fieldWorld();
+  const made = await jsonOf(await sgAdmin(F.sid, 'POST', '', { name: 'Азиз', terr: [F.terr('Навои')] }));
+  const m = String(made.agent.link).match(/start=g_([a-z0-9]+)_([a-z0-9]+)$/);
+  await startMsg(DRV2, 'g_' + m[1] + '_' + m[2]);
+  assert.equal((await sgAdmin(F.sid, 'POST', '', { name: 'Бобур', terr: [F.terr('Навои')] })).status, 200);
+  assert.equal((await sgAdmin(F.sid, 'PUT', '/' + made.agent.id, { pct: 3 })).status, 200);
+  let d = await agStats(iR2());
+  assert.deepEqual(d.rows[0].rk, { pl: 0, n: 2 });
+  const o1 = (await jsonOf(await agOrder(F.sid, ob(CART, { bid: F.rec.id }), iR2()))).order;
+  await ordSet(F.sid, o1.id, 'done');
+  d = await agStats(iR2());
+  assert.deepEqual(d.rows[0].rk, { pl: 1, n: 2 });
+  // экраны
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(html.includes("function rkHTML(rk,k,mon,co)") && html.includes("rkHTML(d.rk,'cr',d.mon,") && html.includes("rkHTML(x.rk,'ag',d.mon,x.name||'')"), 'карточка места у доставщика и у агента');
+  assert.ok(html.includes("L('Место появится, когда в этом месяце появится первый заработок.'") && html.includes("L('Чужие суммы не видны, только ваше место.'"), 'нулевое состояние и пояснение');
+  assert.ok(html.includes("function tmPlaces(rows)") && html.includes("L('Рейтинг по заработку','Daromad boʻyicha reyting')") && html.includes('class="rkpl'), 'список продавца по местам');
+  assert.ok(rd.includes('**Рейтинг команды.**') && rd.includes('/__/agent-rank'), 'README');
+});
+
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);
