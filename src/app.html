@@ -533,6 +533,14 @@ button.lrow[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .ord.sc:not(.ex):not(.hp) .acts{display:none}
 .xtools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px}
 .xmenu{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.xdocs{display:grid;gap:8px;margin:0 0 10px}.xdocs .unit{margin:0}
+.xdoc{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 8px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.xdoc b{font-size:15px}.xdoc small{grid-column:1;color:var(--ink-2);font-size:12px}.xdoc .chev{grid-row:1/3;grid-column:2}.xdoc:disabled{opacity:.5;cursor:default}
+.psend{position:absolute;inset:0;overflow:auto;background:var(--bg);padding:12px 14px 24px;z-index:2}
+.pshead{display:flex;align-items:center;gap:10px;margin:0 0 8px}.psend h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;color:var(--ink-2)}
+.psrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.psrow input{width:20px;height:20px;margin:0;flex:none}
+.psrow span{display:grid;flex:1}.psrow small{color:var(--ink-2);font-size:12px}.psrow small.bad{color:var(--bad)}.psrow.off b{color:var(--ink-2);font-weight:400}
+.psres{font-weight:700;font-size:18px}.psres.ok{color:var(--accent)}.psres.bad{color:var(--bad)}.psgo{width:100%;margin:14px 0 8px}
 .xmenu .chip[disabled]{opacity:.45;cursor:default}
 .xtools .unit{width:100%;font-size:12px;color:var(--ink-2)}
 .dxb::after{content:" ▾"}
@@ -1616,7 +1624,7 @@ function navUp(){
 function navOver(){
   if(document.getElementById('lb'))return closeViewer;
   const bg=document.querySelector('.fs-bg');if(bg)return ()=>bg.click();
-  const pv=document.getElementById('pov');if(pv&&!pv.hidden)return closePick;
+  const pv=document.getElementById('pov');if(pv&&!pv.hidden)return S.ps?()=>{S.ps=null;psPaint()}:closePick;
   if(menuIsOpen())return ()=>menuSet(false);
   if(S.sv)return svClose;   // окно «Удалить продажу»: пока идёт запрос, «Назад» ничего не делает, а не уводит с экрана
   if(S.view==='seller'&&(S.pay||S.cp))return ()=>{S.pay=null;S.cp=null;paintSeller()};   // «Как оплатил покупатель?», «Кто повезёт?»
@@ -5979,15 +5987,22 @@ function dvTrash(id){
 const XLAB={orders:['Заказы в Excel','Buyurtmalar Excelda'],clients:['Покупатели в Excel','Xaridorlar Excelda'],backup:['Получить резервную копию','Zaxira nusxasini olish'],pick:['Файлом в чат','Chatga fayl sifatida'],dlv:['Итоги в Excel','Natijalar Excelda'],catalog:['Каталог в Excel','Katalog Excelda'],report:['Отчёт в Excel','Hisobot Excelda'],debts:['Долги в Excel','Qarzlar Excelda']};
 const xlab=k=>S.xbusy===k?L('Отправляем…','Yuborilmoqda…'):L(XLAB[k][0],XLAB[k][1]);
 const xbtn=(k,cls,act)=>'<button type="button" class="btn ghost sm'+(cls?' '+cls:'')+'" data-act="'+(act||(k==='pick'?'xpick':'xport'))+'" data-k="'+k+'" data-xk="'+k+'"'+(S.xbusy?' disabled':'')+'>'+xlab(k)+'</button>';
+/* «⋯» в «Заказах»: три документа по тому, что на экране (выбранный этап, «Фильтр», агент и поиск), и «Заказы в Excel».
+   В документ идут не больше DOC_MAX заказов списка; если заказов нет, кнопки видны, но не нажимаются. */
+const DOC_MAX=100;
+const DOCS=[['pick',['Сборочный лист','Yigʻish roʻyxati'],['что достать со склада, всего','ombordan nima olish, jami']],['reg',['Реестр','Reyestr'],['список заказов для развоза и сверки','yetkazish va tekshirish uchun buyurtmalar roʻyxati']],['inv',['Накладные','Yuk xatlari'],['на каждый заказ своя, для покупателя','har bir buyurtmaga alohida, xaridor uchun']]];
+const docName=k=>{const d=DOCS.find(x=>x[0]===k);return d?L(d[1][0],d[1][1]):''};
 function xtoolsHTML(){
-  const work=S.allOrders.filter(o=>o.status==='new'||o.status==='accepted');
-  const d=shopNow(),today=ymd(d);d.setDate(d.getDate()+1);
-  const tom=ymd(d);
-  const chip=(lab,day)=>{const n=day?work.filter(o=>String(o.pickupAt).slice(0,10)===day).length:work.length;return '<button type="button" class="chip" data-act="pick" data-day="'+day+'"'+(n&&!S.pickBusy?'':' disabled')+'>'+lab+' · '+n+'</button>'};
-  return '<div class="xtools"><button type="button" class="btn ghost sm" data-act="pmenu" aria-expanded="'+(S.pm?'true':'false')+'">'+L('Сборочный лист','Yigʻish roʻyxati')+(S.pm?' ▴':' ▾')+'</button>'+xbtn('orders')
-    +(S.pm?'<div class="xmenu">'+chip(L('Все','Hammasi'),'')+chip(L('Сегодня','Bugun'),today)+chip(L('Завтра','Ertaga'),tom)+'</div><div class="unit">'+L('Что достать со склада: общий список и страница на каждый заказ. Берутся новые заказы и заказы в работе. Один заказ можно открыть кнопкой в его карточке.','Ombordan nimalarni olish kerak: umumiy roʻyxat va har bir buyurtma uchun alohida sahifa. Yangi va ishdagi buyurtmalar olinadi. Bitta buyurtmani uning kartochkasidagi tugma bilan ochish mumkin.')+'</div>':'')
-    +'</div>';
+  const l=ordList(),n=l.length,st=ORD_ST.find(x=>x[0]===ordStage()),ft=ordFiltTxt(),q=String(S.oq||'').trim();
+  const scr=[st?L(st[1],st[2]):'',ft,q?L('поиск «'+q+'»','qidiruv «'+q+'»'):''].filter(Boolean).join(', ');
+  let h='<div class="xdocs"><div class="dmeta">'+esc(L('По экрану: ','Ekrandagi: ')+scr+' · '+ordTxt(n))+'</div>';
+  if(!n)h+='<div class="dmeta">'+esc(L('На экране нет заказов: выберите другой этап или фильтр.','Ekranda buyurtma yoʻq: boshqa bosqich yoki filtrni tanlang.'))+'</div>';
+  else if(n>DOC_MAX)h+='<div class="dmeta">'+esc(L('В документ войдут первые '+DOC_MAX+' заказов. Сузьте фильтр, чтобы взять остальные.','Hujjatga dastlabki '+DOC_MAX+' ta buyurtma kiradi. Qolganlari uchun filtrni toraytiring.'))+'</div>';
+  h+=DOCS.map(d=>'<button type="button" class="xdoc" data-act="pdoc" data-doc="'+d[0]+'"'+(n&&!S.pickBusy?'':' disabled')+'><b>'+esc(L(d[1][0],d[1][1]))+'</b><small>'+esc(L(d[2][0],d[2][1]))+'</small>'+HUB_CHEV+'</button>').join('');
+  h+='<div class="unit">'+L('Документ открывается здесь же: «Печать», «Файлом в чат» и «Отправить» тем, кому он нужен.','Hujjat shu yerda ochiladi: «Chop etish», «Chatga fayl sifatida» va kerakli odamlarga «Yuborish».')+'</div></div>';
+  return h+'<div class="xtools">'+xbtn('orders')+'</div>';
 }
+const docIds=()=>ordList().slice(0,DOC_MAX).map(o=>o.id);
 function paintX(){
   document.querySelectorAll('[data-xk]').forEach(b=>{b.disabled=!!S.xbusy;b.textContent=xlab(b.dataset.xk)});
 }
@@ -6017,16 +6032,71 @@ async function openPick(body){
   ov.setAttribute('aria-label',L('Сборочный лист','Yigʻish roʻyxati')+', '+r.data.n);
   const canPrint=!(S.tg&&/^(android|ios)$/.test(S.tg.platform||''));
   ov.innerHTML='<div class="pbar"><button type="button" class="btn ghost sm" data-act="pclose">← '+L('Назад','Orqaga')+'</button><span class="grow"></span>'
-    +(canPrint?'<button type="button" class="btn ghost sm" data-act="pprint">'+L('Печать','Chop etish')+'</button>':'')+xbtn('pick')+'</div>'
+    +(canPrint?'<button type="button" class="btn ghost sm" data-act="pprint">'+L('Печать','Chop etish')+'</button>':'')+xbtn('pick')+(body.doc?'<button type="button" class="btn sm" data-act="psend">'+L('Отправить','Yuborish')+'</button>':'')+'</div>'
+    +'<div class="psend" id="psend" hidden></div>'
     +'<iframe class="pframe" id="pframe" title="'+esc(L('Сборочный лист','Yigʻish roʻyxati'))+'" sandbox="allow-same-origin allow-modals"></iframe>';
   $('#pframe').srcdoc=r.data.html;
   ov.hidden=false;
   const cb=ov.querySelector('[data-act="pclose"]');if(cb)cb.focus();
 }
 function closePick(){
+  S.ps=null;
   const ov=document.getElementById('pov');
   if(ov){ov.hidden=true;ov.innerHTML=''}
   S.pick=null;
+}
+/* «Отправить» в документе: кому можно (сервер считает сам: доставщики — только их заказы, покупатели — только свой, другие продавцы — весь документ),
+   галочки по умолчанию (реестр — доставщики, накладные — доставщики и покупатели), «Отправить?», потом у каждого ✓ или ✕ */
+const PS_GR=[['cr',['Доставщикам','Yetkazuvchilarga']],['b',['Покупателям','Xaridorlarga']],['sl',['Продавцам компании','Kompaniya sotuvchilariga']]];
+async function psOpen(){
+  if(!S.pick||!S.pick.body.doc)return;
+  const body=S.pick.body;
+  S.ps={busy:true,d:null,sel:{},res:null,err:false};psPaint();
+  const r=await api('POST','/api/admin/docsend',{doc:body.doc,ids:body.ids,lang:LANG});
+  if(!S.ps)return;
+  S.ps.busy=false;
+  if(!r.ok||!r.data||!Array.isArray(r.data.to)){S.ps.err=true;psPaint();return}
+  S.ps.d=r.data;
+  r.data.to.forEach(x=>{if(x.ok&&(x.g==='cr'||(x.g==='b'&&body.doc==='inv')))S.ps.sel[x.k]=1});
+  psPaint();
+}
+const psMsgs=()=>{const p=S.ps;if(!p||!p.d)return 0;return p.d.to.filter(x=>p.sel[x.k]&&x.ok).reduce((a,x)=>a+(x.g==='sl'?x.n:1),0)};
+function psRowHTML(x){
+  const p=S.ps,r=p.res&&p.res.find(y=>y.k===x.k),on=!!p.sel[x.k];
+  const why={nojoin:L('нет в боте: ждёт входа по ссылке','botda yoʻq: havola orqali kirishini kutmoqda'),off:L('отключён','oʻchirilgan'),noapp:L('нет в боте: заказ не через приложение','botda yoʻq: buyurtma ilova orqali emas'),none:L('других продавцов нет','boshqa sotuvchilar yoʻq')}[x.why]||'';
+  const sub=!x.ok?why:x.g==='cr'?L('заказов: '+x.n,'buyurtmalar: '+x.n):x.g==='b'?(x.ids||[]).join(', '):L('других продавцов: '+x.n+' · весь документ','boshqa sotuvchilar: '+x.n+' · butun hujjat');
+  const name=x.g==='sl'?L('Другие продавцы','Boshqa sotuvchilar'):x.name;
+  return '<label class="psrow'+(x.ok?'':' off')+'"><input type="checkbox" data-act="pssel" data-k="'+esc(x.k)+'"'+(on?' checked':'')+(x.ok&&!p.busy&&!p.res?'':' disabled')+'><span><b>'+esc(name)+'</b><small class="'+(x.ok?'':'bad')+'">'+esc(sub)+'</small></span>'
+    +(r?'<span class="psres '+(r.ok?'ok':'bad')+'">'+(r.ok?'✓':'✕')+'</span>':'')+'</label>';
+}
+function psPaint(){
+  const el=document.getElementById('psend');if(!el)return;
+  const p=S.ps;el.hidden=!p;if(!p){el.innerHTML='';return}
+  let h='<div class="pshead"><button type="button" class="btn ghost sm" data-act="psclose">← '+L('К документу','Hujjatga')+'</button><b>'+esc(L('Отправить: ','Yuborish: ')+docName(S.pick.body.doc).toLowerCase())+'</b></div>';
+  if(p.err)h+='<div class="empty"><b>'+L('Не удалось загрузить, кому отправить','Kimga yuborishni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и нажмите «Отправить» ещё раз.','Ulanishni tekshiring va «Yuborish»ni yana bosing.')+'</div>';
+  else if(!p.d)h+=loadingHTML();
+  else{
+    h+='<div class="dmeta">'+esc(ordTxt(p.d.n))+'</div>';
+    PS_GR.forEach(g=>{const l=p.d.to.filter(x=>x.g===g[0]);if(!l.length)return;h+='<h4>'+esc(L(g[1][0],g[1][1]))+'</h4>'+l.map(psRowHTML).join('')});
+    const m=psMsgs();
+    if(p.res){const ok=p.res.filter(x=>x.ok).length;h+='<div class="note">'+esc(L('Отправлено: '+ok+' из '+p.res.length+'. У кого ✕, документ не дошёл: человек мог закрыть бота. Его можно распечатать или переслать самому.','Yuborildi: '+p.res.length+' tadan '+ok+'. ✕ boʻlganlarga hujjat yetmadi: odam botni yopgan boʻlishi mumkin. Uni chop etish yoki oʻzingiz yuborish mumkin.'))+'</div>'}
+    else h+='<button type="button" class="btn psgo" data-act="psgo"'+(m&&!p.busy?'':' disabled')+'>'+(p.busy?L('Отправляем…','Yuborilmoqda…'):L('Отправить: ','Yuborish: ')+m+' '+L(ruPl(m,['сообщение','сообщения','сообщений']),'ta xabar'))+'</button>'
+      +'<div class="dmeta">'+esc(L('Кого нет в боте, отправить нельзя: такой документ можно распечатать или переслать самому.','Botda yoʻqlarga yuborib boʻlmaydi: hujjatni chop etish yoki oʻzingiz yuborish mumkin.'))+'</div>';
+  }
+  el.innerHTML=h;
+}
+function psGo(){
+  const p=S.ps,m=psMsgs();if(!p||!p.d||!m||p.busy)return;
+  askConfirm(L('Отправить '+m+' '+ruPl(m,['сообщение','сообщения','сообщений'])+' через бота?',m+' ta xabarni bot orqali yuborilsinmi?'),async()=>{
+    if(!S.ps||S.ps!==p)return;
+    p.busy=true;psPaint();
+    const r=await api('POST','/api/admin/docsend',{doc:S.pick.body.doc,ids:S.pick.body.ids,lang:LANG,send:Object.keys(p.sel).filter(k=>p.sel[k])});
+    if(S.ps!==p)return;
+    p.busy=false;
+    if(r.ok&&r.data&&Array.isArray(r.data.res))p.res=r.data.res;
+    else toast(r.data&&r.data.error==='busy'?L('Документы уже отправляются. Подождите несколько секунд.','Hujjatlar yuborilmoqda. Bir necha soniya kuting.'):L('Не удалось отправить. Проверьте соединение и повторите.','Yuborib boʻlmadi. Ulanishni tekshiring va qayta urining.'));
+    psPaint();
+  });
 }
 function printPick(){
   const f=$('#pframe');
@@ -11462,6 +11532,11 @@ document.addEventListener('click',e=>{
   else if(a==='pprint')printPick();
   else if(a==='xport')doExport(t.dataset.k,t.dataset.k==='report'?{days:S.rep.days}:t.dataset.k==='dlv'?{days:S.cs.days,scope:csScope()}:undefined);
   else if(a==='xpick'){if(S.pick)doExport('pick',S.pick.body)}
+  else if(a==='pdoc'){const ids=docIds();if(ids.length)openPick({doc:t.dataset.doc,ids})}
+  else if(a==='psend')psOpen();
+  else if(a==='psclose'){S.ps=null;psPaint()}
+  else if(a==='psgo')psGo();
+  else if(a==='pssel'){if(S.ps){if(t.checked)S.ps.sel[t.dataset.k]=1;else delete S.ps.sel[t.dataset.k];psPaint()}}
   else if(a==='pfsave')saveProfile();
   else if(a==='repeat')repeatOrder(t.dataset.id,t.dataset.d);
   else if(a==='addr'){
