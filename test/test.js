@@ -18030,6 +18030,72 @@ await t('«Kelganda ayting»: галочка «В наличии», скрыты
   assert.ok(rd.includes('«🔔 Сообщить о поступлении» («Kelganda ayting»)') && rd.includes('`waitCheck()`'), 'README');
 });
 
+/* ---------- оценка доставки ---------- */
+await t('оценка доставки: магазин ставит звёзды, продавец видит сводку, при низкой оценке ему сообщение, за 5 звёзд — спасибо доставщику', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  await hire(DRV, 'Рустам', sid);
+  const rate = (u, id, body, did) => call('POST', '/api/hub/orders/rate', { init: u.init(), body: Object.assign({ did: did || sid, id }, body) });
+  const deliver = async u => { const o = await readyDelivery(u, CART, sid); assert.equal((await drvTake(o.id, iR(), sid)).status, 200); assert.equal((await drvDone(o.id, { m: 'cash' }, iR(), sid)).status, 200); return o; };
+  const A = newUser(), B = newUser(), C = newUser();
+  const oA = await deliver(A), oB = await deliver(B);
+  // ещё не выданный заказ оценить нельзя
+  const oC = await readyDelivery(C, CART, sid);
+  let r = await rate(C, oC.id, { s: 5 });
+  assert.equal(r.status, 409); assert.equal((await jsonOf(r)).error, 'not_rateable');
+  // чужой заказ, без входа, мусор
+  assert.equal((await rate(B, oA.id, { s: 5 })).status, 404);
+  assert.equal((await call('POST', '/api/hub/orders/rate', { body: { did: sid, id: oA.id, s: 5 } })).status, 401);
+  for (const bad of [{ s: 0 }, { s: 6 }, { s: 4.5 }, { s: '5' }, {}]) assert.equal((await rate(A, oA.id, bad)).status, 400, JSON.stringify(bad));
+  // 5 звёзд: доставщику спасибо (только хорошие пометки), продавцу ничего
+  tgLog = [];
+  r = await rate(A, oA.id, { s: 5, k: ['ontime', 'polite', 'late', 'zzz', 'ontime'], c: '  Спасибо, быстро  ' });
+  assert.equal(r.status, 200);
+  const rt = (await jsonOf(r)).order.rt;
+  assert.deepEqual([rt.s, rt.k, rt.c], [5, ['ontime', 'polite', 'late'], 'Спасибо, быстро']);
+  const thx = tgAll('sendMessage', p => p.chat_id === DRV.id);
+  assert.equal(thx.length, 1);
+  assert.ok(thx[0].payload.text.includes('sizga yetkazib berish uchun 5 yulduz qoʻydi: «Oʻz vaqtida, Xushmuomala»') && thx[0].payload.text.includes('поставил вам 5 звёзд'), thx[0].payload.text);
+  assert.ok(!thx[0].payload.text.includes('Kechikdi') && !thx[0].payload.text.includes('Спасибо, быстро'), 'доставщику — только хорошее');
+  assert.equal(tgAll('sendMessage', p => p.chat_id === DIL.id).length, 0);
+  // повторно нельзя
+  r = await rate(A, oA.id, { s: 1 });
+  assert.equal(r.status, 409); assert.equal((await jsonOf(r)).error, 'rated');
+  // 2 звезды: продавцу сообщение, доставщику ничего
+  tgLog = [];
+  assert.equal((await rate(B, oB.id, { s: 2, k: ['late', 'miss'], c: 'Две коробки не довезли' })).status, 200);
+  const low = tgAll('sendMessage', p => p.chat_id === DIL.id);
+  assert.equal(low.length, 1);
+  assert.ok(low[0].payload.text.includes('yetkazib berishni baholadi: ★★☆☆☆') && low[0].payload.text.includes('Пометки: Опоздал, Чего-то не хватало') && low[0].payload.text.includes('«Две коробки не довезли»') && low[0].payload.text.includes('доставщик Рустам'), low[0].payload.text);
+  assert.equal(tgAll('sendMessage', p => p.chat_id === DRV.id).length, 0, 'за низкую оценку доставщику не пишем');
+  // сводка у продавца
+  const sm = (await jsonOf(await callS(sid, 'GET', '/api/admin/couriers', { init: iD() }))).rt;
+  assert.equal(sm.n, 2); assert.equal(sm.avg, 3.5); assert.equal(sm.ontime, 50);
+  assert.equal(sm.cr.length, 1); assert.deepEqual([sm.cr[0].name, sm.cr[0].n, sm.cr[0].avg, sm.cr[0].good], ['Рустам', 2, 3.5, ['ontime', 'polite']]);
+  assert.equal(sm.low.length, 1); assert.equal(sm.low[0].id, oB.id);
+  // в «Моих заказах» покупатель видит свою оценку
+  const mine = (await jsonOf(await call('GET', '/api/hub/orders', { init: A.init() }))).orders.find(o => o.id === oA.id);
+  assert.equal(mine.rt.s, 5);
+  // самовывоз без доставщика не оценивается; старый заказ тоже
+  const P = newUser();
+  const op = (await jsonOf(await callS(sid, 'POST', '/api/order', { init: P.init(), body: ob(CART, {}, 'pickup') }))).order;
+  for (const to of ['accepted', 'ready', 'done']) await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id: op.id, to } });
+  assert.equal((await rate(P, op.id, { s: 4 })).status, 409);
+  const st = W.getShop(sid).storage, old = await st.get('o:' + oC.id);
+  assert.equal((await drvTake(oC.id, iR(), sid)).status, 200); assert.equal((await drvDone(oC.id, { m: 'cash' }, iR(), sid)).status, 200);
+  const oc2 = await st.get('o:' + oC.id); oc2.statusAt = new Date(Date.now() - 15 * 86400000).toISOString(); await st.put('o:' + oC.id, oc2);
+  assert.equal((await rate(C, oC.id, { s: 4 })).status, 409, 'через 15 дней уже нельзя');
+  assert.ok(old);
+});
+
+await t('оценка доставки: экраны покупателя и продавца, README', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("+(m==='mine'?rateHTML(o,od):'')"), 'блок оценки в карточке заказа покупателя');
+  assert.ok(html.includes("'Yetkazib berish qanday boʻldi?'") && html.includes("'Bahoni faqat sotuvchi koʻradi.'") && html.includes("api('POST','/api/hub/orders/rate'"));
+  assert.ok(html.includes('if(d.rt)h+=rtSumHTML(d.rt);'), 'сводка в разделе «Доставщики»');
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rd.includes('Оценка доставки') && rd.includes('POST /api/hub/orders/rate'), 'README');
+});
+
 /* ---------- итог ---------- */
 let bad = 0;
 for (const r of results) {

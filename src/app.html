@@ -743,6 +743,11 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .ppills:empty{display:none}
 .psum[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .mtag.off{background:var(--bad-soft);color:var(--bad)}
+.rate{margin-top:10px;padding:12px;border:1.5px solid var(--accent);border-radius:14px;background:var(--bg)}
+.rate .rth{font-weight:700;font-size:15px}.rate .hint{font-size:12px;color:var(--ink-2);margin:2px 0 8px}
+.rstars{display:flex;gap:6px;margin-bottom:8px}.rst{appearance:none;border:0;background:none;font-size:32px;line-height:1;color:var(--edge);cursor:pointer;padding:2px}.rst.on{color:#F5A524}
+.rtags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.rate textarea{width:100%;box-sizing:border-box}
+.rtsum .rtrow{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}.rtsum .rtrow:first-of-type{border-top:0}
 .mtag.wq{background:var(--accent-soft);color:var(--tx)}
 .mtag.hid{background:var(--mute-soft);color:var(--ink-2)}
 .mtag.sale{background:var(--warn-soft);color:var(--warn)}
@@ -1357,7 +1362,7 @@ const S={
   region:'',showFar:false,regSent:false,regOnly:null,
   myOrders:[],allOrders:[],stats:{doneSum:0,doneCount:0},crs:[],cp:null,
   tg:null,initData:'',uid:null,admin:false,auth:false,ready:false,authErr:'',
-  busy:false,dirty:false,saving:false,again:false,saveState:'',cc:null,ox:{},
+  busy:false,dirty:false,saving:false,again:false,saveState:'',cc:null,ox:{},rt:{},rtHide:{},rtBusy:false,
   prod:{cats:[],items:[]},cart:{},shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
   pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,cd:null,
   stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,
@@ -2944,6 +2949,7 @@ function orderCard(o,m){
     +((m==='seller'||m==='courier')?orderBaseHTML(o):'')
     +((m==='seller'||m==='courier')&&(o.loc||(o.bs&&o.bs.loc))?(l=>'<div class="oloc"><button type="button" class="lchip" data-act="map" data-lat="'+l.lat+'" data-lng="'+l.lng+'" data-t="'+esc(o.org||o.name)+'">'+ICO.pin+L('Точка на карте','Xaritadagi nuqta')+'</button></div>')(o.loc||o.bs.loc):'')
     +(o.comment?'<div class="cm">'+esc(o.comment)+'</div>':'')
+    +(m==='mine'?rateHTML(o,od):'')
     +((m==='seller'||m==='courier')&&o.debt?'<div class="note warnnote">'+L('Долг покупателя: ','Xaridor qarzi: ')+money(o.debt.bal)+(o.debt.days?' · '+L('просрочка '+o.debt.days+' дн.',o.debt.days+' kun kechikdi'):'')+'</div>':'')
     +'<div class="tot">'+(sc?'':'<b>'+money(o.total)+'</b>')+'<span>'+(o.vd?L('продажа отменена','sotuv bekor qilindi'):o.pay?esc(payText(o)):o.far?L('оплата до отправки','joʻnatishdan oldin toʻlov'):noWhen(o)?L('оплата по договорённости','toʻlov kelishuv boʻyicha'):L('оплата при получении','olganda toʻlanadi'))+'</span></div>';
   if(!sc)return '<article class="ord'+(fold?' fold'+(open?' open':''):'')+'" data-st="'+esc(o.status)+'"><div class="otop">'+orderThumbs(o,od)+pill(o)+'</div><div class="ob">'+inner+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
@@ -2960,6 +2966,52 @@ function ordSyncOpen(card,on){
   const h=card.querySelector('.odh'),d=card.querySelector('.odet');
   if(h)h.setAttribute('aria-expanded',String(on));
   if(d)d.hidden=!on;
+}
+/* ---------- оценка доставки: магазин ставит звёзды выданному заказу (только продавец видит) ---------- */
+const RATE_K=[['ontime','Вовремя','Oʻz vaqtida'],['intact','Товар целый','Mahsulot butun'],['polite','Вежливый','Xushmuomala'],['late','Опоздал','Kechikdi'],['miss','Чего-то не хватало','Nimadir yetishmadi']];
+const RATE_DAYS_UI=14;
+const starTxt=n=>'★'.repeat(n)+'☆'.repeat(5-n);
+const rateTagTxt=k=>(k||[]).map(x=>{const r=RATE_K.find(y=>y[0]===x);return r?L(r[1],r[2]):''}).filter(Boolean).join(', ');
+function canRate(o){
+  if(!o||o.status!=='done'||o.rt||o.fs||o.vd)return false;
+  if(o.mode!=='delivery'&&!o.crn&&!o.far)return false;
+  const t=Date.parse(o.statusAt||o.createdAt||'');
+  return Number.isFinite(t)&&Date.now()-t<=RATE_DAYS_UI*86400000;
+}
+function rateInner(id,od,st){
+  const dd=' data-id="'+esc(id)+'" data-d="'+esc(od)+'"';
+  return '<div class="rth">'+L('Как прошла доставка?','Yetkazib berish qanday boʻldi?')+'</div>'
+    +'<div class="hint">'+L('Оценку видит только продавец.','Bahoni faqat sotuvchi koʻradi.')+'</div>'
+    +'<div class="rstars">'+[1,2,3,4,5].map(n=>'<button type="button" class="rst'+(n<=st.s?' on':'')+'" data-act="rstar" data-n="'+n+'"'+dd+' aria-label="'+n+'">★</button>').join('')+'</div>'
+    +'<div class="rtags">'+RATE_K.map(r=>'<button type="button" class="chip" data-act="rtag" data-k="'+r[0]+'"'+dd+' aria-pressed="'+st.k.includes(r[0])+'">'+esc(L(r[1],r[2]))+'</button>').join('')+'</div>'
+    +'<textarea id="rtc-'+esc(okey(id,od))+'" maxlength="300" rows="2" placeholder="'+esc(L('Комментарий (необязательно)','Izoh (ixtiyoriy)'))+'">'+esc(st.c||'')+'</textarea>'
+    +'<div class="acts"><button type="button" class="btn sm" data-act="rsend"'+dd+(st.s&&!S.rtBusy?'':' disabled')+'>'+L('Отправить','Yuborish')+'</button><button type="button" class="btn ghost sm" data-act="rhide"'+dd+'>'+L('Позже','Keyinroq')+'</button></div>';
+}
+function rateHTML(o,od){
+  if(o.rt)return '<div class="note">⭐ '+L('Ваша оценка доставки: ','Yetkazib berishga bahoyingiz: ')+starTxt(o.rt.s)+'</div>';
+  const key=okey(o.id,od);
+  if(!canRate(o)||S.rtHide[key])return '';
+  return '<div class="rate" id="rt-'+esc(key)+'">'+rateInner(o.id,od,S.rt[key]||{s:0,k:[],c:''})+'</div>';
+}
+function rateSet(id,od,what,v){
+  const key=okey(id,od),st=S.rt[key]||(S.rt[key]={s:0,k:[],c:''});
+  const ta=document.getElementById('rtc-'+key);if(ta)st.c=ta.value;
+  if(what==='s')st.s=v;
+  else st.k=st.k.includes(v)?st.k.filter(x=>x!==v):st.k.concat([v]);
+  const el=document.getElementById('rt-'+key);if(el)el.innerHTML=rateInner(id,od,st);
+}
+async function rateSend(id,od){
+  const key=okey(id,od),st=S.rt[key];
+  if(!st||!st.s||S.rtBusy)return;
+  const ta=document.getElementById('rtc-'+key);if(ta)st.c=ta.value;
+  S.rtBusy=true;
+  const el=document.getElementById('rt-'+key);if(el)el.innerHTML=rateInner(id,od,st);
+  const r=await api('POST','/api/hub/orders/rate',{did:od,id,s:st.s,k:st.k,c:(st.c||'').trim()});
+  S.rtBusy=false;
+  if(r.data&&r.data.order){delete S.rt[key];applyOrder(r.data.order,undefined,od)}
+  if(r.ok){toast(L('Спасибо! Продавец увидит вашу оценку','Rahmat! Sotuvchi bahoyingizni koʻradi'));return}
+  if(!(r.data&&r.data.order)){const e2=document.getElementById('rt-'+key);if(e2)e2.innerHTML=rateInner(id,od,st)}
+  toast(r.data&&r.data.error==='not_rateable'?L('Этот заказ уже нельзя оценить','Bu buyurtmani endi baholab boʻlmaydi'):L('Не получилось отправить. Проверьте соединение.','Yuborib boʻlmadi. Ulanishni tekshiring.'));
 }
 function renderMine(){
   let h='<div class="wrap page"><h1>'+L('Мои заказы','Mening buyurtmalarim')+'</h1>'+bannerSlot();
@@ -4817,7 +4869,7 @@ async function loadCouriers(){
   const r=await api('GET','/api/admin/couriers');
   if(!r.ok||!r.data||!Array.isArray(r.data.couriers))return;
   const d=S.dv,same=d.ok&&JSON.stringify(r.data.couriers)===JSON.stringify(d.list),was=dvAlerts();
-  d.ok=true;d.list=r.data.couriers;
+  d.ok=true;d.list=r.data.couriers;d.rt=r.data.rt&&r.data.rt.n?r.data.rt:null;
   if(dvAlerts()!==was){renderNav();if(S.view==='seller')paintTabs()}
   if(same||S.view!=='seller'||S.sellerTab!=='dlv')return;
   const ae=document.activeElement;
@@ -4839,6 +4891,19 @@ function dvAddHTML(forced){
     +'<div class="pyrow"><button type="button" class="btn sm" data-act="dvadd"'+(d.busy?' disabled':'')+'>'+L('Получить ссылку','Havolani olish')+'</button></div>'
     +'</div></div>';
 }
+/* Оценки доставки за 30 дней: средняя, «вовремя», по доставщикам и низкие оценки, которые стоит выяснить у покупателя. */
+function rtSumHTML(rt){
+  const f=v=>String(v).replace('.',',');
+  let h='<div class="card rtsum" style="margin-top:8px"><h3>⭐ '+L('Оценки доставки за 30 дней','30 kunlik yetkazib berish baholari')+'</h3>'
+    +'<div class="rtrow"><span>'+L('Средняя оценка','Oʻrtacha baho')+'</span><b>'+f(rt.avg)+' ★ · '+rt.n+' '+L('оц.','ta baho')+'</b></div>'
+    +'<div class="rtrow"><span>'+L('Отметили «Вовремя»','«Oʻz vaqtida» deb belgilagan')+'</span><b>'+rt.ontime+'%</b></div>';
+  (rt.cr||[]).forEach(c=>{h+='<div class="rtrow"><span>🚚 '+esc(c.name||'')+(c.good&&c.good.length?' · '+esc(rateTagTxt(c.good)):'')+'</span><b>'+f(c.avg)+' ★ · '+c.n+'</b></div>'});
+  if(rt.low&&rt.low.length){
+    h+='<h3 style="margin-top:10px">'+L('Стоит уточнить у покупателя','Xaridordan aniqlab olish kerak')+'</h3>';
+    rt.low.forEach(x=>{h+='<div class="note warnnote" style="margin-top:6px">'+starTxt(x.s)+' · '+esc(x.nm||'')+' · '+esc(x.id)+(x.crn?' · 🚚 '+esc(x.crn):'')+(x.k&&x.k.length?'<br>'+esc(rateTagTxt(x.k)):'')+(x.c?'<br>«'+esc(x.c)+'»':'')+'</div>'});
+  }
+  return h+'</div>';
+}
 function couriersHTML(){
   const d=S.dv;
   let h='';
@@ -4849,6 +4914,7 @@ function couriersHTML(){
     if(total>0)h+='<div class="note warnnote">'+L('Наличные у доставщиков: ','Yetkazuvchilardagi naqd pul: ')+money(total)+'</div>';
     const lateN=d.list.filter(c=>c.late>0).length;
     if(lateN>0)h+='<div class="note warnnote" style="margin-top:8px">'+L('Не сдали деньги в срок: '+lateN+'. Они выделены ниже.','Pulni muddatida topshirmaganlar: '+lateN+'. Ular quyida belgilangan.')+'</div>';
+    if(d.rt)h+=rtSumHTML(d.rt);
     h+='<div class="dlist" style="margin-top:8px">'+d.list.map(dvCardHTML).join('')+'</div>';
   }
   h+=dvAddHTML(d.ok&&!d.list.length);
@@ -10526,6 +10592,10 @@ document.addEventListener('click',e=>{
   else if(a==='whtab'){S.wh.tab=['ok','in','sent'].includes(t.dataset.v)?t.dataset.v:'wait';renderWh()}
   else if(a==='whsent'||a==='whunsent')whSent(t.dataset.k,a==='whunsent')
   else if(a==='unship')unshipOrder(t.dataset.id)
+  else if(a==='rstar')rateSet(t.dataset.id,t.dataset.d||S.did,'s',Number(t.dataset.n))
+  else if(a==='rtag')rateSet(t.dataset.id,t.dataset.d||S.did,'k',t.dataset.k)
+  else if(a==='rsend')rateSend(t.dataset.id,t.dataset.d||S.did)
+  else if(a==='rhide'){const k=okey(t.dataset.id,t.dataset.d||S.did);S.rtHide[k]=1;const el=document.getElementById('rt-'+k);if(el)el.remove()}
   else if(a==='got')gotOrder(t.dataset.id,t.dataset.d||S.did)
   else if(a==='whitems'){const W=S.wh,k=t.dataset.k;if(W.open[k])delete W.open[k];else W.open[k]=1;paintWhList()}
   else if(a==='whedit'){S.wh.ed[t.dataset.k]=1;paintWhList()}

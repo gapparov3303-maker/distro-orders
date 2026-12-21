@@ -23,7 +23,20 @@ const MAX_CLIENTS = 3000;     // покупателей в базе
 const MAX_ADDRS = 5;
 const MAX_FAV = 100;
 const WAIT_MAX = 50;           // «Kelganda ayting»: товаров, которые ждёт один покупатель
-const WAIT_PER = 300;          // магазинов, которые ждут один товар          // товаров в избранном у одного покупателя          // адресов доставки у одного покупателя
+const WAIT_PER = 300;          // магазинов, которые ждут один товар
+/* Оценка доставки: магазин ставит 1–5 звёзд и отмечает короткие пометки. RATE_DAYS — сколько дней после доставки можно оценить,
+   RATE_KEEP — сколько последних оценок хранится для сводки продавца, RATE_LOW — с какой оценки продавцу приходит сообщение. */
+const RATE_DAYS = 14, RATE_KEEP = 400, RATE_LOW = 3, RATE_C = 300;
+const RATE_TAGS = { ontime: ['Вовремя', 'Oʻz vaqtida'], intact: ['Товар целый', 'Mahsulot butun'], polite: ['Вежливый', 'Xushmuomala'], late: ['Опоздал', 'Kechikdi'], miss: ['Чего-то не хватало', 'Nimadir yetishmadi'] };
+const RATE_GOOD = ['ontime', 'intact', 'polite'];
+/* Можно ли оценить доставку: выданный заказ с доставкой (или привёз доставщик), не продажа на месте, не старше RATE_DAYS. */
+function rateable(o, now) {
+  if (!o || o.status !== 'done' || o.rt || o.fs || o.vd) return false;
+  if (o.mode !== 'delivery' && !o.cr && !o.far) return false;
+  const t = Date.parse(o.statusAt || o.createdAt || '');
+  return Number.isFinite(t) && (now || Date.now()) - t <= RATE_DAYS * 86400000;
+}
+const rateTags = k => (Array.isArray(k) ? k : []).map(x => RATE_TAGS[x] ? L(RATE_TAGS[x][0], RATE_TAGS[x][1]) : '').filter(Boolean).join(', ');          // товаров в избранном у одного покупателя          // адресов доставки у одного покупателя
 const TEXT_MAX = 4000;        // сообщение Telegram до 4096 знаков, берём с запасом
 const INIT_MAX_AGE = 2 * 24 * 3600; // initData старше двух суток не принимаем
 const MAIN = 'main';          // первый продавец: его данные лежали в хранилище ещё до появления площадки
@@ -3283,6 +3296,10 @@ export class Shop {
       const r = await this.buyerGot(b);
       return r.err ? json({ error: r.err, order: r.order ? publicOrder(r.order) : undefined }, r.err === 'not_found' ? 404 : r.err === 'bad_request' ? 400 : 409) : json({ order: publicOrder(r.order), closed: !!r.closed });
     }
+    if (path === '/__/my-rate') {
+      const r = await this.buyerRate(b);
+      return r.err ? json({ error: r.err, order: r.order ? publicOrder(r.order) : undefined }, r.err === 'not_found' ? 404 : r.err === 'bad_request' ? 400 : 409) : json({ order: publicOrder(r.order) });
+    }
     if (path === '/__/mine') return json({ rows: await this.mineRows(b.items) });
     if (path === '/__/mine-ids') return json({ uids: await this.mineIds() });
     if (path === '/__/mine-set') return await this.mineSet(b);
@@ -4700,6 +4717,54 @@ export class Shop {
     const r = await this.afterGot(o);
     return { order: r.order, closed: r.closed };
   }
+  /* Магазин оценил доставку. Оценка пишется в заказ (rt) и в короткий список rtl для сводки продавца.
+     Оценка RATE_LOW и ниже — сообщение продавцу; 5 звёзд — спасибо доставщику (ему приходят только хорошие оценки). */
+  async buyerRate(b) {
+    if (/^https:\/\/(?!internal)/.test(b.origin || '')) this.origin = b.origin;
+    const id = String(b.id || ''), uid = Number(b.uid), sc = b.s;
+    if (!validId(id) || !Number.isSafeInteger(uid) || !Number.isInteger(sc) || sc < 1 || sc > 5) return { err: 'bad_request' };
+    const k = Array.isArray(b.k) ? [...new Set(b.k.filter(x => typeof x === 'string' && RATE_TAGS[x]))] : [];
+    const c = cleanMsg(b.c || '', RATE_C);
+    const o = await this.st.get('o:' + id);
+    if (!o || o.uid !== uid) return { err: 'not_found' };
+    if (o.rt) return { err: 'rated', order: o };
+    if (!rateable(o)) return { err: 'not_rateable', order: o };
+    const at = new Date().toISOString();
+    o.rt = { s: sc, k, c, at };
+    const row = { id, s: sc, k, c, at, nm: cleanStr(o.org || o.name || '', 60), cr: o.cr || '', crn: cleanStr(o.crn || '', 40) };
+    const rtl = [row].concat((await this.st.get('rtl')) || []).slice(0, RATE_KEEP);
+    await this.st.put({ ['o:' + id]: o, rtl });
+    const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+    if (sc <= RATE_LOW) {
+      await this.notifyAdmins(biL(() => L('⚠️ ' + row.nm + ' оценил доставку: ' + stars(sc) + ' (' + sc + ' из 5).\nЗаказ ' + id + (row.crn ? ', доставщик ' + row.crn : '') + '.'
+        + (k.length ? '\nПометки: ' + rateTags(k) + '.' : '') + (c ? '\nКомментарий: «' + c + '»' : '') + '\nПозвоните покупателю и узнайте, что случилось.',
+        '⚠️ ' + row.nm + ' yetkazib berishni baholadi: ' + stars(sc) + ' (5 dan ' + sc + ').\nBuyurtma ' + id + (row.crn ? ', yetkazuvchi ' + row.crn : '') + '.'
+        + (k.length ? '\nBelgilar: ' + rateTags(k) + '.' : '') + (c ? '\nIzoh: «' + c + '»' : '') + '\nXaridorga qoʻngʻiroq qilib, nima boʻlganini bilib oling.')), btn2('Buyurtmalar', 'Заказы'));
+    } else if (sc === 5 && o.cr) {
+      const cr = await this.st.get('cr:' + o.cr), good = k.filter(x => RATE_GOOD.includes(x));
+      if (cr && cr.uid) {
+        try { await this.tg('sendMessage', { chat_id: cr.uid, text: biL(() => L('🌟 ' + row.nm + ' поставил вам 5 звёзд за доставку' + (good.length ? ': «' + rateTags(good) + '»' : '') + '. Спасибо!', '🌟 ' + row.nm + ' sizga yetkazib berish uchun 5 yulduz qoʻydi' + (good.length ? ': «' + rateTags(good) + '»' : '') + '. Rahmat!')) }); }
+        catch (e) { console.error('rate thanks failed', e && e.message || e); }
+      }
+    }
+    return { order: o };
+  }
+  /* Сводка оценок за 30 дней для продавца: средняя, доля «вовремя», по доставщикам, низкие оценки (последние 10). */
+  async rateSummary() {
+    const from = Date.now() - 30 * 86400000;
+    const rows = ((await this.st.get('rtl')) || []).filter(r => Date.parse(r.at) >= from);
+    if (!rows.length) return { n: 0 };
+    const avg = a => Math.round(a.reduce((t, r) => t + r.s, 0) / a.length * 10) / 10;
+    const by = new Map();
+    rows.forEach(r => { if (!r.cr) return; if (!by.has(r.cr)) by.set(r.cr, { id: r.cr, name: r.crn, rows: [] }); by.get(r.cr).rows.push(r); });
+    const top = a => { const m = {}; a.forEach(r => (r.k || []).forEach(x => { if (RATE_GOOD.includes(x)) m[x] = (m[x] || 0) + 1; })); return Object.keys(m).sort((x, y) => m[y] - m[x]).slice(0, 2); };
+    return {
+      n: rows.length, avg: avg(rows),
+      ontime: Math.round(rows.filter(r => (r.k || []).includes('ontime')).length / rows.length * 100),
+      cr: [...by.values()].map(x => ({ id: x.id, name: x.name, n: x.rows.length, avg: avg(x.rows), good: top(x.rows) })).sort((x, y) => y.avg - x.avg || y.n - x.n),
+      low: rows.filter(r => r.s <= RATE_LOW).slice(0, 10).map(r => ({ id: r.id, s: r.s, k: r.k, c: r.c, at: r.at, nm: r.nm, crn: r.crn }))
+    };
+  }
   async afterGot(o) {
     const who = [o.name, o.phone].filter(Boolean).join(', ');
     const lab = btn2('Buyurtmalar', 'Заказы');
@@ -5738,7 +5803,7 @@ export class Shop {
   }
   async adminCouriers(request, path, method, uid, u) {
     if (path === '/api/admin/couriers') {
-      if (method === 'GET') return json({ couriers: await Promise.all((await this.crList()).map(c => this.crOut(c))) });
+      if (method === 'GET') return json({ couriers: await Promise.all((await this.crList()).map(c => this.crOut(c))), rt: await this.rateSummary() });
       if (method === 'POST') {
         const r = await this.readBody(request, 2000);
         if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
@@ -8502,6 +8567,18 @@ export class Hub {
       const tag = o => o ? Object.assign({}, o, { did: b.did, shopName: rec ? rec.name : b.did }) : undefined;
       if (!sc.ok) return json({ error: (sc.data && sc.data.error) || 'server', order: tag(sc.data && sc.data.order) }, sc.status || 500);
       return json({ order: tag(sc.data.order), closed: !!sc.data.closed });
+    }
+    // оценка доставки: магазин ставит звёзды своему выданному заказу
+    if (path === '/api/hub/orders/rate' && method === 'POST') {
+      const r = await this.readBody(request, 2000);
+      const b = r.body && typeof r.body === 'object' ? r.body : null;
+      if (r.err || !b || !validDid(b.did) || !validId(b.id)) return json({ error: 'bad_request' }, 400);
+      if (!(await this.userShops(uid)).includes(b.did) || !(await this.getRec(b.did))) return json({ error: 'not_found' }, 404);
+      const sc = await shopCall(this.env, b.did, '/__/my-rate', { id: b.id, uid, s: b.s, k: b.k, c: b.c, origin: this.origin });
+      const rec = await this.getRec(b.did);
+      const tag = o => o ? Object.assign({}, o, { did: b.did, shopName: rec ? rec.name : b.did }) : undefined;
+      if (!sc.ok) return json({ error: (sc.data && sc.data.error) || 'server', order: tag(sc.data && sc.data.order) }, sc.status || 500);
+      return json({ order: tag(sc.data.order) });
     }
 
     // выход из роли продавца: человек теряет доступ только к одной компании; компания, данные и другие продавцы не меняются
