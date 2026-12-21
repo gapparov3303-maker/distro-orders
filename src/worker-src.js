@@ -1634,12 +1634,16 @@ function agKxClean(v, own) {
   return out;
 }
 /* бонус по цели x {g, t, v, b} с настройкой o: {got заработано, step пройденная ступень, next следующая} */
-function agGoalBonus(x, o) {
+/* Бонус «по факту» (pp): у целей-сумм и счётчиков бонус за цель платится пропорционально сделанному:
+   сделано 11 % цели — 11 % бонуса, цель выполнена — весь бонус. У средних и долей (средний чек, оценка, доля визитов с заказом)
+   бонус только за выполненную цель. Ступени считаются, как раньше: бонус пройденной ступени. */
+const goalPart = (x, pp) => x.v >= x.t ? x.b : pp && x.t > 0 && x.v > 0 ? Math.floor(x.b * x.v / x.t) : 0;
+function agGoalBonus(x, o, pp) {
   const met = x.v >= x.t;
-  if (!o || o.bt === 'fix' || !o.bt) return { got: met ? x.b : 0 };
+  if (!o || o.bt === 'fix' || !o.bt) return { got: goalPart(x, pp) };
   let got = 0, extra = {};
   if (o.bt === 'over') {
-    got = met ? x.b : 0;
+    got = goalPart(x, pp);
     if (x.v > x.t) got += AG_KX_MONEY.includes(x.g) ? Math.round((x.v - x.t) * o.r / 100) : Math.floor(x.v - x.t) * o.r;
   } else if (o.bt === 'step') {
     const pc = x.t > 0 ? x.v * 100 / x.t : 0;
@@ -1676,6 +1680,8 @@ function agCol(c, mon) {
 }
 /* Цели месяца и заработок: t — итоги заказов (agSum, col — собранные долги), vis — визиты у точки, pts — проверенные новые точки.
    goals: [{g, t цель, v сделано, b бонус, ok}] только для поставленных целей; earn = процент + бонусы выполненных. */
+/* цели агента, где бонус по факту: всё, кроме средних и долей (c — доля визитов с заказом, m — средний чек, q — товаров в заказе) */
+const AG_PP = g => !['c', 'm', 'q'].includes(g);
 function agGoals(k, t, vis, pts, vo) {
   const goals = [], add = (g, tgt, v, b, can) => { if (tgt > 0) goals.push(Object.assign({ g, t: tgt, v, b, ok: can !== false && v >= tgt }, can === false ? { wait: 1 } : {})); };
   // у цели с «что считать», «каких покупателей» или «где» свои итоги (agSumGoals, визиты — t.gv), у остальных — общие
@@ -1709,7 +1715,7 @@ function agGoals(k, t, vis, pts, vo) {
     x.pw = ws.map((w, j) => {
       const r = agVal(x.g, w.tt || {}, vw[j] || { vis: 0, vo: 0 }), days = Math.round((Date.parse(w.t) - Date.parse(w.f)) / 86400000) + 1;
       const tg = o.pd === 'w' && AG_PD_SUM.includes(x.g) && days < 7 ? Math.max(1, Math.ceil(x.t * days / 7)) : x.t;
-      const bo = r.wait ? { got: 0 } : agGoalBonus({ g: x.g, t: tg, v: r.v, b: x.b }, o);
+      const bo = r.wait ? { got: 0 } : agGoalBonus({ g: x.g, t: tg, v: r.v, b: x.b }, o, AG_PP(x.g));
       return Object.assign({ f: w.f, t: w.t, tg, v: r.v, ok: !r.wait && r.v >= tg }, r.wait ? { wait: 1 } : {}, bo);
     });
     const cur = x.pw[x.pw.length - 1];
@@ -1725,9 +1731,10 @@ function agGoals(k, t, vis, pts, vo) {
       if (o.wr) x.wn = o.wr.map(id => cleanStr(String(t.tn && t.tn[id] || ''), 40)).filter(Boolean).join(', ') || '…';   // районы цели
       if (o.wh) x.wl = cleanStr(String(t.wl && t.wl[x.g] || ''), 200) || '…';   // что считается: названия категорий или товаров
     }
-    if (x.pw) { const c = x.pw[x.pw.length - 1]; if (c.step) x.step = c.step; if (c.next) x.next = c.next; continue; }   // бонус уже сложен по отрезкам
+    if (x.pw) { const c = x.pw[x.pw.length - 1]; if (c.step) x.step = c.step; if (c.next) x.next = c.next; if (AG_PP(x.g) && (!o || o.bt !== 'step')) x.pp = 1; continue; }   // бонус уже сложен по отрезкам
     // доля визитов с заказом, пока визитов мало, бонуса не даёт ни при каком виде бонуса
-    Object.assign(x, x.wait ? { got: 0 } : agGoalBonus(x, o));
+    if (AG_PP(x.g) && (!o || o.bt !== 'step')) x.pp = 1;   // бонус по факту
+    Object.assign(x, x.wait ? { got: 0 } : agGoalBonus(x, o, AG_PP(x.g)));
   }
   const pe = agEarn(t.ds, k.pct), bonus = goals.reduce((a, x) => a + (x.got || 0), 0);
   return { goals, pe, bonus, earn: pe + bonus };
@@ -1799,7 +1806,9 @@ function crGoals(kg, t) {
     if ((g === 'r' || g === 'o') && t.rn < CR_RATE_MIN) { x.wait = 1; x.rn = t.rn; }
     x.ok = !x.wait && x.v >= x.t;
     if (k.bt === 'step') { x.bt = 'step'; x.st = k.st; }
-    Object.assign(x, x.wait ? { got: 0 } : agGoalBonus(x, k.bt === 'step' ? { bt: 'step', st: k.st } : null));
+    const pp = CR_STEP.includes(g) && k.bt !== 'step';   // суммы и счётчики — бонус по факту; оценки — только за выполненную цель
+    if (pp) x.pp = 1;
+    Object.assign(x, x.wait ? { got: 0 } : agGoalBonus(x, k.bt === 'step' ? { bt: 'step', st: k.st } : null, pp));
     goals.push(x);
   }
   return { goals, bonus: goals.reduce((a, x) => a + (x.got || 0), 0) };
