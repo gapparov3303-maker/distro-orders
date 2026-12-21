@@ -7405,9 +7405,12 @@ await t('«Товары»: «Отправить на проверку» с не�
 await t('недоступный товар: покупатель видит «Скоро будет» / «Tez orada», продавец в строке товара — «Нет в наличии»', async () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = name => { const i = html.indexOf('function ' + name + '('); assert.ok(i > 0, 'функция ' + name); const j = html.indexOf('\nfunction ', i + 10); return html.slice(i, j > 0 ? j : i + 4000); };
-  const mk = lang => new Function('soldOut', 'soonTxt', fn('productCtl') + '\nreturn productCtl;')(() => true, new Function('L', 'return ' + html.match(/const soonTxt=(\(\)=>[^\n]*);\n/)[1])((ru, uz) => lang === 'ru' ? ru : uz));
-  assert.equal(mk('ru')({ id: 'a' }), '<button type="button" class="btn ghost sm padd" disabled>Скоро будет</button>', 'серая кнопка по-русски');
+  const mk = (lang, auth, wait) => { const Lf = (ru, uz) => lang === 'ru' ? ru : uz;
+    return new Function('soldOut', 'soonTxt', 'S', 'apr', 'esc', 'L', fn('waitBtn') + '\n' + fn('productCtl') + '\nreturn productCtl;')(() => true, new Function('L', 'return ' + html.match(/const soonTxt=(\(\)=>[^\n]*);\n/)[1])(Lf), { auth, wait: wait || [], waitBusy: {} }, () => true, x => x, Lf); };
+  assert.equal(mk('ru')({ id: 'a' }), '<button type="button" class="btn ghost sm padd" disabled>Скоро будет</button>', 'серая кнопка по-русски (без входа)');
   assert.equal(mk('uz')({ id: 'a' }), '<button type="button" class="btn ghost sm padd" disabled>Tez orada</button>', 'и по-узбекски');
+  assert.ok(mk('uz', true)({ id: 'a' }).includes('data-act="wait"') && mk('uz', true)({ id: 'a' }).includes('🔔 Kelganda ayting'), 'вошедший покупатель: «Kelganda ayting»');
+  assert.ok(mk('uz', true, ['a'])({ id: 'a' }).includes('✓ Kelganda yozamiz') && mk('ru', true, ['a'])({ id: 'a' }).includes('aria-pressed="true"'), 'уже ждёт: кнопка нажата');
   // значок на фото карточки
   assert.ok(/\(off\?'<span class="tag">'\+soonTxt\(\)\+'<\/span>'/.test(fn('productCard')), 'значок на фото карточки покупателя');
   // повтор заказа
@@ -17928,6 +17931,103 @@ await t('меню ☰: «Профиль» и «Доставка» — при о�
   assert.ok(mg.includes("if(S.auth&&S.did)top.push(mk('profile'") && mg.includes("if(uiCourier()&&S.did)work.push({k:'courier'"), '«Профиль» и «Доставка» показываются при открытой компании');
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser] = rd.split('## Для разработчика');
   assert.ok(rdUser.includes('- В меню ☰ «Профиль» и «Доставка» видны, когда открыта компания'), 'README');
+});
+
+/* ---------- «Kelganda ayting»: сообщить о поступлении ---------- */
+const waitReq = (c, id, on, lang) => call('PUT', '/api/wait', { init: c.init(), body: { id, on, lang } });
+const bootOf = async init => jsonOf(await call('GET', '/api/bootstrap', { init }));
+const waitMsgs = uid => tgAll('sendMessage', p => p.chat_id === uid && /Siz kutgan|Товар, который вы ждали/.test(String(p.text)));
+
+await t('«Kelganda ayting»: магазин ждёт товар, продавец видит сколько, бот пишет, когда товар появился', async () => {
+  await stockWorld();
+  const A = newUser(), B = newUser(), C = newUser();
+  assert.equal((await call('PUT', '/api/wait', { body: { id: 'p2', on: true } })).status, 401, 'без входа нельзя');
+  // товар в продаже: ждать нечего
+  let r = await waitReq(A, 'p2', true, 'ru');
+  assert.equal(r.status, 409);
+  assert.equal((await jsonOf(r)).error, 'in_stock');
+  assert.equal((await waitReq(A, 'zz9', true)).status, 404, 'нет такого товара');
+  assert.equal((await waitReq(A, '../x', true)).status, 400);
+  await setSt('p2', 0);
+  r = await waitReq(A, 'p2', true, 'ru');
+  assert.equal(r.status, 200);
+  assert.deepEqual((await jsonOf(r)).wait, ['p2']);
+  assert.deepEqual((await jsonOf(await waitReq(A, 'p2', true, 'ru'))).wait, ['p2'], 'повтор не дублирует');
+  assert.equal((await waitReq(B, 'p2', true, 'uz')).status, 200);
+  assert.equal((await waitReq(C, 'p2', true, 'uz')).status, 200);
+  assert.deepEqual((await jsonOf(await waitReq(C, 'p2', false))).wait, [], 'передумал');
+  assert.deepEqual((await bootOf(A.init())).me.wait, ['p2'], 'покупатель видит свою кнопку нажатой');
+  // продавец видит число ждущих, покупатели — нет
+  assert.equal((await bootOf(iS())).prod.items.find(x => x.id === 'p2').wq, 2);
+  assert.equal((await bootOf(A.init())).prod.items.find(x => x.id === 'p2').wq, undefined);
+  assert.equal((await pubItem('p2')).wq, undefined);
+  // число не сохраняется в каталог
+  const sp = (await bootOf(iS())).prod;
+  assert.equal((await putProd(sp)).status, 200);
+  tgLog = [];
+  // мало пришло — меньше нуля не бывает, сообщений нет, пока товар нельзя заказать
+  assert.equal(waitMsgs(A.u.id).length, 0);
+  // приход: оба получают сообщение на своём языке, с кнопкой на товар
+  await stockOp({ id: 'p2', op: 'in', n: 10 });
+  const ma = waitMsgs(A.u.id), mb = waitMsgs(B.u.id);
+  assert.equal(ma.length, 1); assert.equal(mb.length, 1);
+  assert.equal(waitMsgs(C.u.id).length, 0, 'кто передумал — не получает');
+  assert.ok(ma[0].payload.text.startsWith('✅ Товар, который вы ждали, снова в продаже!') && ma[0].payload.text.includes('Цена: '), ma[0].payload.text);
+  assert.ok(mb[0].payload.text.startsWith('✅ Siz kutgan mahsulot yana sotuvda!') && mb[0].payload.text.includes('Narxi: ') && mb[0].payload.text.includes('Sotuvchi: '), mb[0].payload.text);
+  const btn = mb[0].payload.reply_markup.inline_keyboard[0][0];
+  assert.equal(btn.text, '🛒 Buyurtma berish');
+  assert.ok(/^https:\/\/t\.me\/distro_test_bot\/\w+\?startapp=p_[a-z0-9]+_p2$/.test(btn.url), btn.url);
+  // ожидание снято: повторный приход сообщений не шлёт, кнопка у покупателя отжата, у продавца пометки нет
+  assert.deepEqual((await bootOf(A.init())).me.wait, []);
+  assert.equal((await bootOf(iS())).prod.items.find(x => x.id === 'p2').wq, undefined);
+  tgLog = [];
+  await setSt('p2', 0); await stockOp({ id: 'p2', op: 'in', n: 5 });
+  assert.equal(waitMsgs(A.u.id).length + waitMsgs(B.u.id).length, 0);
+});
+
+await t('«Kelganda ayting»: галочка «В наличии», скрытый товар, удалённый товар, пределы', async () => {
+  await stockWorld();
+  const A = newUser(), B = newUser();
+  let prod = SAMPLE_PROD();
+  prod.items.find(x => x.id === 'p1').on = false;
+  assert.equal((await putProd(prod)).status, 200);
+  assert.equal((await waitReq(A, 'p1', true, 'uz')).status, 200);
+  assert.equal((await waitReq(B, 'p1', true, 'uz')).status, 200);
+  tgLog = [];
+  // продавец скрыл товар: всё ещё нельзя заказать, сообщений нет
+  prod = SAMPLE_PROD(); prod.items.find(x => x.id === 'p1').on = false; prod.items.find(x => x.id === 'p1').hid = true;
+  assert.equal((await putProd(prod)).status, 200);
+  assert.equal(waitMsgs(A.u.id).length, 0);
+  assert.equal((await waitReq(newUser(), 'p1', true)).status, 404, 'скрытый товар ждать нельзя');
+  // вернул галочку и показал: сообщения уходят
+  assert.equal((await putProd(SAMPLE_PROD())).status, 200);
+  assert.equal(waitMsgs(A.u.id).length, 1);
+  assert.equal(waitMsgs(B.u.id).length, 1);
+  // удалённый товар: ожидание тихо снимается
+  await setSt('p2', 0);
+  assert.equal((await waitReq(A, 'p2', true)).status, 200);
+  tgLog = [];
+  prod = SAMPLE_PROD(); prod.items = prod.items.filter(x => x.id !== 'p2');
+  assert.equal((await putProd(prod)).status, 200);
+  assert.equal(waitMsgs(A.u.id).length, 0);
+  assert.deepEqual((await bootOf(A.init())).me.wait, []);
+  // отмена заказа возвращает отложенное — товар снова можно заказать
+  assert.equal((await putProd(SAMPLE_PROD())).status, 200);
+  await setSt('p4', 3);
+  const O = newUser();
+  const pr = await place(O, [{ id: 'p4', qty: 3 }]);
+  assert.equal(pr.status, 200);
+  const oid = (await jsonOf(pr)).order.id;
+  assert.equal((await waitReq(A, 'p4', true, 'ru')).status, 200, 'всё отложено под заказ — товара нет');
+  tgLog = [];
+  assert.equal((await setStatus(oid, 'cancelled')).status, 200);
+  assert.equal(waitMsgs(A.u.id).length, 1, 'после отмены заказа ждавший получает сообщение');
+  // сам код: кнопка у покупателя и пометка у продавца
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("if(soldOut(p))return waitBtn(p);") && html.includes("'Kelganda ayting'") && html.includes("api('PUT','/api/wait',{id,on,lang:LANG})"));
+  assert.ok(html.includes("p.wq+' ta xaridor kutmoqda'"));
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rd.includes('«🔔 Сообщить о поступлении» («Kelganda ayting»)') && rd.includes('`waitCheck()`'), 'README');
 });
 
 /* ---------- итог ---------- */

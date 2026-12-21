@@ -21,7 +21,9 @@ const MAX_STOCK = 1000000;    // предел для остатка и поро�
 const JR_CAP = 200;           // сколько последних движений остатков хранить в журнале
 const MAX_CLIENTS = 3000;     // покупателей в базе
 const MAX_ADDRS = 5;
-const MAX_FAV = 100;          // товаров в избранном у одного покупателя          // адресов доставки у одного покупателя
+const MAX_FAV = 100;
+const WAIT_MAX = 50;           // «Kelganda ayting»: товаров, которые ждёт один покупатель
+const WAIT_PER = 300;          // магазинов, которые ждут один товар          // товаров в избранном у одного покупателя          // адресов доставки у одного покупателя
 const TEXT_MAX = 4000;        // сообщение Telegram до 4096 знаков, берём с запасом
 const INIT_MAX_AGE = 2 * 24 * 3600; // initData старше двух суток не принимаем
 const MAIN = 'main';          // первый продавец: его данные лежали в хранилище ещё до появления площадки
@@ -360,6 +362,27 @@ function publicProd(prod, stk, admin) {
     items.push(!v ? pub : Object.assign({}, pub, v.lw ? { av: v.av, lw: 1 } : { av: v.av }));
   });
   return { cats: prod.cats, items };
+}
+/* «Kelganda ayting»: можно ли сейчас заказать товар (то же, что soldOut в приложении, наоборот). */
+function canOrder(it, stk) {
+  if (!it || it.hid || it.ms || it.on === false) return false;
+  const v = stk ? stkPublic(stk[it.id], MAX_QTY) : undefined;
+  if (!v) return true;
+  if (!(v.av > 0)) return false;
+  if (packOnly(it) && v.av < packStep(it)) return false;
+  if (minQty(it) > 0 && v.av < minQty(it)) return false;
+  return true;
+}
+/* Сообщение магазину, который ждал товар: на его языке. */
+function waitText(it, lang, shopName) {
+  setLang(lang);
+  const t = (lang === 'uz' ? uzTitle(it) : ruTitle(it));
+  setLang(lang);
+  const out = L('✅ Товар, который вы ждали, снова в продаже!\n\n', '✅ Siz kutgan mahsulot yana sotuvda!\n\n') + t
+    + (Number(it.price) > 0 ? '\n' + L('Цена: ', 'Narxi: ') + money(it.price) : '')
+    + (shopName ? '\n' + L('Продавец: ', 'Sotuvchi: ') + shopName : '');
+  setLang('ru');
+  return out;
 }
 /* Название для журнала и сообщений: «Рис, 25 кг». */
 function ruTitle(it) {
@@ -2805,7 +2828,7 @@ export class Shop {
   }
   async getProd() { return normProd(await this.st.get('prod')); }
   async getStk() { const s = await this.st.get('stk'); return s && typeof s === 'object' ? s : {}; }
-  async pubProd(admin) { return publicProd(await this.getProd(), await this.getStk(), !!admin); }
+  async pubProd(admin) { const p = publicProd(await this.getProd(), await this.getStk(), !!admin); return admin ? await this.withWait(p) : p; }
   /* Новые строки журнала + прежние (последние JR_CAP). Возвращает массив для записи. */
   async jrWith(rows) { return rows.concat((await this.st.get('jr')) || []).slice(0, JR_CAP); }
   /* Сколько штук товара сейчас отложено под активные заказы (нужно, когда учёт товара включают заново). */
@@ -3438,7 +3461,7 @@ export class Shop {
     if (path === '/api/bootstrap' && method === 'GET') {
       await this.ensureClients();
       const cl = await this.getClient(uid);
-      return json({ did: this.did, off: await this.isOff(), cfg: pubCfg(await this.getCfg(), admin), prod: await this.pubProd(admin), me: { id: uid, name: u.first_name || '', admin, courier: await this.courierMe(uid), profile: clientPublic(cl), blocked: !!(cl && cl.blocked), fav: await this.getFav(uid) }, orders: await this.myOrders(uid) });
+      return json({ did: this.did, off: await this.isOff(), cfg: pubCfg(await this.getCfg(), admin), prod: await this.pubProd(admin), me: { id: uid, name: u.first_name || '', admin, courier: await this.courierMe(uid), profile: clientPublic(cl), blocked: !!(cl && cl.blocked), fav: await this.getFav(uid), wait: await this.getWait(uid) }, orders: await this.myOrders(uid) });
     }
     if (path === '/api/profile' && method === 'PUT') {
       const r = await this.readBody(request, 6000);
@@ -3449,6 +3472,12 @@ export class Shop {
       const r = await this.readBody(request, 4000);
       if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
       return await this.saveFav(uid, r.body);
+    }
+    // «Kelganda ayting»: покупатель просит написать, когда товар снова появится (on: false — передумал)
+    if (path === '/api/wait' && method === 'PUT') {
+      const r = await this.readBody(request, 400);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      return await this.waitSet(u, r.body);
     }
     if (path === '/api/my-orders' && method === 'GET') return json({ orders: await this.myOrders(uid) });
 
@@ -3906,6 +3935,90 @@ export class Shop {
     return json({ fav: ids });
   }
 
+  /* «Kelganda ayting». wt:<покупатель> — какие товары он ждёт (для кнопки в приложении), wn:<товар> — кто ждёт [{u, l}],
+     wnx — товары, которые кто-то ждёт. Когда товар снова можно заказать (waitCheck), бот пишет каждому и список товара стирается. */
+  async getWait(uid) { const x = await this.st.get('wt:' + uid); return Array.isArray(x) ? x : []; }
+  async waitSet(u, b) {
+    const uid = u.id, id = b.id, on = b.on !== false;
+    if (!validId(id)) return json({ error: 'bad_request' }, 400);
+    const prod = await this.getProd(), it = prod.items.find(x => x.id === id);
+    let mine = await this.getWait(uid);
+    if (!on) {
+      if (mine.includes(id)) {
+        mine = mine.filter(x => x !== id);
+        const list = ((await this.st.get('wn:' + id)) || []).filter(w => w.u !== uid);
+        const upd = {}, del = [];
+        if (mine.length) upd['wt:' + uid] = mine; else del.push('wt:' + uid);
+        if (list.length) upd['wn:' + id] = list; else { del.push('wn:' + id); upd.wnx = ((await this.st.get('wnx')) || []).filter(x => x !== id); }
+        if (Object.keys(upd).length) await this.st.put(upd);
+        if (del.length) await this.st.delete(del);
+      }
+      return json({ wait: mine });
+    }
+    if (!it || it.hid || (it.ms && it.ms !== 'wait')) return json({ error: 'not_found' }, 404);
+    if (canOrder(it, await this.getStk())) return json({ error: 'in_stock', wait: mine }, 409);
+    if (mine.includes(id)) return json({ wait: mine });
+    if (mine.length >= WAIT_MAX) return json({ error: 'limit', wait: mine }, 409);
+    const list = (await this.st.get('wn:' + id)) || [];
+    if (list.length >= WAIT_PER) return json({ error: 'full', wait: mine }, 409);
+    list.push({ u: uid, l: u.language_code === 'ru' ? 'ru' : 'uz' });
+    const lang = cleanStr(b.lang || '', 2);
+    if (lang === 'ru' || lang === 'uz') list[list.length - 1].l = lang;
+    mine = mine.concat([id]);
+    const idx = (await this.st.get('wnx')) || [];
+    await this.st.put({ ['wt:' + uid]: mine, ['wn:' + id]: list, wnx: idx.includes(id) ? idx : idx.concat([id]) });
+    return json({ wait: mine });
+  }
+  /* Сколько магазинов ждёт каждый товар: продавцу в каталоге (поле wq у товара). */
+  async waitCounts() {
+    const idx = (await this.st.get('wnx')) || [];
+    if (!idx.length) return {};
+    const map = await this.getMany(idx.map(id => 'wn:' + id)), out = {};
+    idx.forEach(id => { const l = map.get('wn:' + id); if (Array.isArray(l) && l.length) out[id] = l.length; });
+    return out;
+  }
+  async withWait(pub) {
+    const c = await this.waitCounts();
+    if (Object.keys(c).length) pub.items = pub.items.map(it => c[it.id] ? Object.assign({}, it, { wq: c[it.id] }) : it);
+    return pub;
+  }
+  /* После всего, что может вернуть товар в продажу (остаток, «есть в наличии», проверка, отмена заказа): кто ждал — получает сообщение. */
+  async waitCheck() {
+    const idx = (await this.st.get('wnx')) || [];
+    if (!idx.length) return 0;
+    const prod = await this.getProd(), stk = await this.getStk();
+    const byId = new Map(prod.items.map(i => [i.id, i]));
+    const ready = idx.filter(id => !byId.has(id) || canOrder(byId.get(id), stk));
+    if (!ready.length) return 0;
+    const lists = await this.getMany(ready.map(id => 'wn:' + id));
+    const users = new Map(), shopName = (await this.getCfg()).shop.name || '';
+    const bot = await this.botUser();
+    let sent = 0;
+    for (const id of ready) {
+      const it = byId.get(id), list = lists.get('wn:' + id) || [];
+      for (const w of list) {
+        if (!users.has(w.u)) users.set(w.u, []);
+        users.get(w.u).push(id);
+        if (!it) continue;   // товар удалили: ждать больше нечего, сообщения нет
+        const btn = w.l === 'ru' ? '🛒 Заказать' : '🛒 Buyurtma berish';
+        const markup = bot ? { inline_keyboard: [[{ text: btn, url: miniLink(bot, this.did, id) }]] } : openBtn(this.origin, btn, shopUrl(this.origin, this.did));
+        try { const r = await this.tg('sendMessage', { chat_id: w.u, text: waitText(it, w.l, shopName), reply_markup: markup }); if (r && r.ok) sent++; }
+        catch (e) { console.error('wait notify failed', e && e.message || e); }
+      }
+    }
+    const upd = { wnx: idx.filter(id => !ready.includes(id)) }, del = ready.map(id => 'wn:' + id);
+    if (users.size) {
+      const wts = await this.getMany([...users.keys()].map(x => 'wt:' + x));
+      for (const [uid, ids] of users) {
+        const left = (wts.get('wt:' + uid) || []).filter(x => !ids.includes(x));
+        if (left.length) upd['wt:' + uid] = left; else del.push('wt:' + uid);
+      }
+    }
+    await this.st.put(upd);
+    await this.st.delete(del);
+    return sent;
+  }
+
   /* Склад принял заказ: кладовщик ввёл вес, перевозка = вес × ставка. Статус заказа не меняется. Первый приём пишет покупателю и продавцу,
      повторный (поправили вес) только покупателю. */
   async whReceive(b) {
@@ -4159,7 +4272,8 @@ export class Shop {
       const fresh = prod.items.filter(i => i.ms === 'wait' && !oldIds.has(i.id));
       if (fresh.length) await this.modNotifyOwner(fresh.length);
     }
-    return publicProd(prod, stk, true);
+    await this.waitCheck();
+    return await this.withWait(publicProd(prod, stk, true));
   }
   /* Продавец отправляет новые (или возвращённые) товары на проверку. ids — какие; без них — все черновики и возвращённые.
      Нужны название, цена и категория: у остальных в ответе bad (что исправить), они остаются как были. */
@@ -4216,6 +4330,7 @@ export class Shop {
     if (done.length) {
       await this.st.put('prod', prod);
       await this.hubSync();
+      await this.waitCheck();
       await this.modTellSellers(biL(() => {
         const nmOf = i => LANG === 'uz' ? i.uz || i.name : i.name;
         const names = done.slice(0, 8).map(i => '• ' + nmOf(i)).join('\n') + (done.length > 8 ? L('\n… и ещё ', '\n… va yana ') + (done.length - 8) : '');
@@ -4250,6 +4365,7 @@ export class Shop {
     await this.st.put('prod', prod);
     await this.videoResync(old.items, prod);
     await this.hubSync();
+    await this.waitCheck();
     return json({ item: prod.items.find(x => x.id === b.id) });
   }
   /* Фото товара от владельца (через площадку): то же, что у продавца, с теми же проверками. del=1 — убрать. */
@@ -4326,6 +4442,7 @@ export class Shop {
     if (rows.length) upd.jr = await this.jrWith(rows);
     await this.st.put(upd);
     await this.stockAlert(low);
+    await this.waitCheck();
     return json({ stk });
   }
   /* Видео товара (см. VIDEO_CH). Бот спрашивает название, привязывает пост и убирает прежний; продавец и владелец убирают видео сами. */
@@ -4729,6 +4846,7 @@ export class Shop {
       }
     }
     await this.st.put(upd);
+    if (upd.stk) await this.waitCheck();   // отмена вернула отложенное: товар мог снова появиться
     return { order: o, changed: true, stats: stats || undefined, ask: ask || undefined };
   }
 
@@ -5200,6 +5318,7 @@ export class Shop {
     }
     await this.st.put(upd);
     if (del.length) await this.st.delete(del);
+    if (upd.stk) await this.waitCheck();   // товар вернулся на склад
 
     // --- сообщения: после записи, ошибки Telegram откат не трогают
     try {

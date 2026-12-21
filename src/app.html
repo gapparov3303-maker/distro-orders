@@ -694,6 +694,7 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .pdesc.open{display:block}
 .pprice{font:700 15px var(--f-display);margin-top:auto;padding-top:6px;font-variant-numeric:tabular-nums}
 .padd{margin-top:8px;width:100%;min-height:41px}
+.btn.wbtn{color:var(--tx);font-size:13px}.btn.wbtn.on{background:var(--accent-soft);border-color:var(--accent)}
 .stepper{display:flex;align-items:center;justify-content:space-between;margin-top:8px;height:41px;box-sizing:border-box;border:1.5px solid var(--accent);border-radius:12px;overflow:hidden;background:var(--surface)}
 .stepper button{appearance:none;border:0;background:var(--accent-soft);color:var(--tx);width:40px;height:100%;flex:none;font-size:20px;font-weight:700;line-height:1;cursor:pointer}
 .stepper button[disabled]{opacity:.4;cursor:not-allowed}
@@ -742,6 +743,7 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .ppills:empty{display:none}
 .psum[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .mtag.off{background:var(--bad-soft);color:var(--bad)}
+.mtag.wq{background:var(--accent-soft);color:var(--tx)}
 .mtag.hid{background:var(--mute-soft);color:var(--ink-2)}
 .mtag.sale{background:var(--warn-soft);color:var(--warn)}
 .mtag.new{background:var(--info-soft);color:var(--info)}
@@ -1361,7 +1363,7 @@ const S={
   stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,
   profile:null,blocked:false,pfBusy:false,
   pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,
-  fav:[],favT:null,favSeq:0,imp:null,impBusy:false,
+  fav:[],favT:null,favSeq:0,wait:[],waitBusy:{},imp:null,impBusy:false,
   rep:{days:30,data:null,busy:false,err:false,sel:-1,hov:-1,allP:false,tab:false,seq:0,drag:false,skip:0},
   an:{days:30,sh:'',tab:'cats',sort:'sum',all:false,data:null,shops:[],err:false,seq:0},
   did:'',epoch:0,switching:false,leaving:false,vam:false,off:false,otherCart:null,
@@ -1656,7 +1658,7 @@ function askConfirm(msg,cb){
 function resetShopState(){
   Object.assign(S,{
     cfg:clone(DEFAULT),prod:{cats:[],items:[]},cart:{},otherCart:null,shopCat:'all',shopStep:'list',shopPlaced:null,q:'',
-    admin:false,off:false,profile:null,blocked:false,fav:[],allOrders:[],stats:{doneSum:0,doneCount:0},
+    admin:false,off:false,profile:null,blocked:false,fav:[],wait:[],allOrders:[],stats:{doneSum:0,doneCount:0},
     sellerTab:'hub',pcat:'',medit:{},pxo:{},psv:null,vid:null,plink:null,upl:{},dirtyC:false,dirtyP:false,dirty:false,saving:false,again:false,saveState:'',cd:null,cc:null,
     stk:{},stkLoaded:false,sfilter:'all',scat:'',spanel:'',snote:false,sopen:{},sbusy:{},sc:null,jr:[],jrOpen:false,dbt:newDebts(),pay:null,courier:null,cr:newCour(),ons:newOns(),sv:null,dv:newDv(),sg:newSg(),sca:newSca(),cs:newCs(),tr:newTr(),
     pm:false,op:'',oo:{},xbusy:'',pick:null,pickBusy:false,imp:null,impBusy:false,regOnly:null,
@@ -2289,8 +2291,30 @@ function packChips(p,pre){
   }).join('');
   return out?'<div class="ppack">'+out+'</div>':'';
 }
+/* «Kelganda ayting»: у товара, которого сейчас нет, покупатель просит написать ему, когда товар появится. Без входа — серая кнопка, как раньше. */
+const isWait=id=>S.wait.includes(id);
+function waitBtn(p){
+  if(!S.auth||!apr(p))return '<button type="button" class="btn ghost sm padd" disabled>'+soonTxt()+'</button>';
+  const on=S.wait.includes(p.id),busy=!!S.waitBusy[p.id];
+  return '<button type="button" class="btn ghost sm padd wbtn'+(on?' on':'')+'" data-act="wait" data-id="'+esc(p.id)+'" aria-pressed="'+on+'"'+(busy?' disabled':'')+'>'
+    +(on?'✓ '+L('Напишем, когда появится','Kelganda yozamiz'):'🔔 '+L('Сообщить о поступлении','Kelganda ayting'))+'</button>';
+}
+async function toggleWait(id){
+  if(!S.auth||S.waitBusy[id])return;
+  const on=!isWait(id),did=S.did;
+  S.waitBusy[id]=1;paintShopCtl(id);
+  const r=await api('PUT','/api/wait',{id,on,lang:LANG});
+  delete S.waitBusy[id];
+  if(r.stale||S.did!==did)return;
+  if(r.data&&Array.isArray(r.data.wait))S.wait=r.data.wait;
+  if(r.ok){if(on)toast(L('Когда товар появится, напишем вам в Telegram','Mahsulot kelganda Telegramga yozamiz'))}
+  else if(r.data&&r.data.error==='in_stock'){toast(L('Товар уже есть в продаже. Обновите каталог.','Mahsulot sotuvda bor. Katalogni yangilang.'))}
+  else if(r.data&&(r.data.error==='limit'||r.data.error==='full')){toast(L('Сейчас больше нельзя: вы уже ждёте много товаров.','Hozircha boshqa qoʻshib boʻlmaydi: koʻp mahsulot kutyapsiz.'))}
+  else toast(L('Не получилось. Проверьте соединение.','Boʻlmadi. Ulanishni tekshiring.'));
+  paintShopCtl(id);
+}
 function productCtl(p){
-  if(soldOut(p))return '<button type="button" class="btn ghost sm padd" disabled>'+soonTxt()+'</button>';
+  if(soldOut(p))return waitBtn(p);
   const q=S.cart[p.id]||0;
   if(!q)return '<button type="button" class="btn sm padd" data-act="padd" data-id="'+esc(p.id)+'">'+L('В корзину','Savatga')+'</button>'+packChips(p,'p');
   return qtyHTML(p.id,q,false)+packChips(p,'p');
@@ -5707,6 +5731,7 @@ function pxPills(p){
   if(p.hid)h+='<span class="mtag hid">'+L('Скрыт','Yashirin')+'</span>';
   if(p.on===false)h+='<span class="mtag off">'+L('Нет в наличии','Mavjud emas')+'</span>';
   else if(p.av===0)h+='<span class="mtag off">'+L('Остаток закончился','Qoldiq tugagan')+'</span>';
+  if(p.wq>0)h+='<span class="mtag wq">🔔 '+esc(L('Ждут: '+p.wq+' '+plShop(p.wq),p.wq+' ta xaridor kutmoqda'))+'</span>';
   if(p.tag==='sale'||p.tag==='new')h+='<span class="mtag '+p.tag+'">'+tagName(p.tag)+'</span>';
   if(packOnly(p))h+='<span class="mtag pko">'+esc(packOnlyText(p))+'</span>';
   if(minQty(p))h+='<span class="mtag pko">'+esc(minText(p))+'</span>';
@@ -8117,6 +8142,7 @@ async function openShop(did){
     if(d.me){
       S.admin=!!d.me.admin;S.courier=d.me.courier||null;S.profile=d.me.profile||null;S.blocked=!!d.me.blocked;
       S.fav=Array.isArray(d.me.fav)?d.me.fav:[];
+      S.wait=Array.isArray(d.me.wait)?d.me.wait:[];
     }
     loadCart();pruneCart();normalizeMode();applyProfile();
     return true;
@@ -10557,6 +10583,7 @@ document.addEventListener('click',e=>{
   }
   else if(a==='scat'){S.shopCat=t.dataset.id;renderShop()}
   else if(a==='fav')toggleFav(t.dataset.id);
+  else if(a==='wait')toggleWait(t.dataset.id);
   else if(a==='pdesc')t.classList.toggle('open');
   else if(a==='padd'||a==='pplus'||a==='pminus'){
     const id=t.dataset.id,cur=S.cart[id]||0;
