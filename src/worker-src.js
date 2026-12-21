@@ -2811,7 +2811,7 @@ export class Shop {
     const cr = (await this.crList()).map(c => Object.assign(this.crStatsWith(c, mon, cur, data), { on: c.on !== false, joined: !!c.uid }));
     const ag = await Promise.all((await this.sgList()).map(async g => {
       const x = await this.sgStats(g, mon);
-      return { id: g.id, name: g.name, on: g.on !== false, joined: !!g.uid, goals: x.goals, bonus: x.bonus, pe: x.pe, err: x.err };
+      return { id: g.id, name: g.name, on: g.on !== false, joined: !!g.uid, goals: x.goals, bonus: x.bonus, pe: x.pe, pct: Number(x.pct) || 0, err: x.err };
     }));
     return { mon, cur, ag, cr };
   }

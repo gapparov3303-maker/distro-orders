@@ -166,6 +166,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .tmtop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tmtop>b:first-child{font-size:15px}
 .tmrole{font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--surface-2);color:var(--ink-2)}
 .tmbon{margin-left:auto;color:var(--accent);white-space:nowrap}
+.tmearn{text-align:right;font-size:11px;color:var(--ink-2);margin:-2px 0 4px}
+.agpace{color:var(--ink-2)}
 .tmrow .pyrow{margin-top:8px}
 .tmnew{display:grid;gap:8px;margin:12px 0}
 .tmst{margin-top:6px}
@@ -5509,7 +5511,28 @@ const CR_FORM={n:[()=>L('Доставленных заказов за месяц
   f:[()=>L('Продажи на месте за месяц, сум','Oyiga joyida sotuv, soʻm'),''],d:[()=>L('Собрать долгов за месяц, сум','Oyiga qarz undirish, soʻm'),()=>L('оплаты долга, которые принял доставщик','yetkazuvchi qabul qilgan qarz toʻlovlari')],
   r:[()=>L('Средняя оценка, например 4,7','Oʻrtacha baho, masalan 4,7'),()=>L('от 5 оценок покупателей за месяц','oyiga xaridorlarning 5 ta bahosidan')],o:[()=>L('Доставлено вовремя, %','Oʻz vaqtida yetkazilgan, %'),()=>L('оценки без пометки «Опоздал», от 5 оценок','«Kechikdi» belgisisiz baholar, 5 ta bahodan')]};
 const crGoalNum=(g,v)=>CR_GOAL[g][1](v);
-function crGoalHTML(x,past){
+/* Прогноз «при таком темпе» (pm = {mon, cur} месяца целей): только текущий месяц, только цели-суммы и счётчики за весь месяц
+   (не средние и не оценки, не недельные и не со своим сроком), ещё не выполненные. Сделанное за прошедшие дни делится на число дней
+   и умножается на дни месяца; «в день нужно» — остаток цели на оставшиеся дни. Слова спокойные: их видят и агент, и доставщик. */
+const MO_G_RU=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+function goalPace(x,pm,avg){
+  if(!pm||!pm.mon||pm.mon!==pm.cur||avg||x.wait||x.pd==='w'||x.pd==='r'||!(x.t>0))return null;
+  const n=shopNow();if(ymd(n).slice(0,7)!==pm.mon)return null;
+  const D=n.getDate(),N=new Date(n.getFullYear(),n.getMonth()+1,0).getDate(),v=Number(x.v)||0;
+  if(v>=x.t)return null;
+  const f=v*N/D;
+  return {f,p:Math.round(f*100/x.t),need:N>D?(x.t-v)/(N-D):0,ok:f>=x.t,day:LANG==='uz'?N+'-'+UZ_MO[n.getMonth()]:N+' '+MO_G_RU[n.getMonth()]};
+}
+/* строка прогноза; mon — цель в деньгах (тогда округляем до тысяч, иначе до целого) */
+function paceHTML(x,pm,avg,fmt,mon){
+  const pc=goalPace(x,pm,avg);if(!pc)return '';
+  const r=v=>fmt(mon?Math.round(v/1000)*1000:Math.ceil(v));
+  const t=pc.ok?L('При таком темпе к '+pc.day+' цель будет выполнена.','Shu surʼatda '+pc.day+'gacha maqsad bajariladi.')
+    :L('При таком темпе к '+pc.day+' ≈ '+r(pc.f)+' ('+pc.p+'%).','Shu surʼatda '+pc.day+'gacha ≈ '+r(pc.f)+' ('+pc.p+'%).')
+      +(pc.need>0?' '+L('Чтобы выполнить цель, в день нужно ≈ '+r(pc.need)+'.','Maqsadni bajarish uchun kuniga ≈ '+r(pc.need)+' kerak.'):'');
+  return '<div class="dmeta agpace">'+esc(t)+'</div>';
+}
+function crGoalHTML(x,past,pm){
   const G=CR_GOAL[x.g];if(!G||!(x.t>0))return '';
   const p=Math.round(x.v*100/x.t),w=Math.min(100,p),pc=x.g==='r'||x.g==='o';
   const val=v=>x.g==='n'?String(v):crGoalNum(x.g,v);
@@ -5526,7 +5549,7 @@ function crGoalHTML(x,past){
   else{const left=G[1](x.t-x.v);note=x.b>0?L('До бонуса '+money(x.b)+' осталось '+left,money(x.b)+' bonusgacha yana '+left):L('Осталось '+left,'Yana '+left)}
   return '<div class="aggoal"><div class="dmeta"><b>'+esc(G[0]())+'</b> · '+esc((x.wait?'—':val(x.v))+L(' из ',' / ')+val(x.t)+(x.wait?'':' · '+p+'%'))+'</div>'
     +'<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+(x.wait?0:w)+'" aria-label="'+esc(G[0]())+'"><i style="width:'+(x.wait?0:w)+'%"></i></div>'
-    +ex+(note?'<div class="dmeta">'+esc(note)+'</div>':'')+'</div>';
+    +ex+(note?'<div class="dmeta">'+esc(note)+'</div>':'')+(past?'':paceHTML(x,pm,pc,v=>x.g==='n'?crDlvTxt(v):crGoalNum(x.g,v),x.g!=='n'))+'</div>';
 }
 /* сколько ещё можно получить по невыполненным целям (у ступеней — до верхней ступени) */
 const tmLeft=goals=>goals.reduce((a,x)=>a+Math.max(0,(x.bt==='step'?Math.max(0,...(x.st||[]).map(s=>s[1])):x.ok?0:Number(x.b)||0)-(x.bt==='step'?Number(x.got)||0:0)),0);
@@ -5539,10 +5562,10 @@ function crGoalsHTML(){
   if(!d)return c.err?'<div class="empty"><b>'+L('Не удалось загрузить цели','Maqsadlarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и откройте раздел ещё раз.','Ulanishni tekshiring va boʻlimni qayta oching.')+'</div>':loadingHTML();
   const past=d.mon<d.cur,left=tmLeft(d.goals);
   let h=agMonBar(d,'crglmon');
-  h+='<div class="card tmhead"><div class="dmeta">'+esc(mFull(d.mon)+' · '+(S.cfg.shop.name||DEFAULT.shop.name))+'</div><div class="tmbig">'+esc((past?L('Бонус за месяц: ','Oylik bonus: '):L('Ваш бонус: ','Sizning bonusingiz: '))+money(d.bonus||0))+'</div>'
+  h+='<div class="card tmhead"><div class="dmeta">'+esc(mFull(d.mon)+' · '+(S.cfg.shop.name||DEFAULT.shop.name))+'</div><div class="tmbig">'+esc((past?L('Заработали за месяц: ','Oy davomida ishlab topdingiz: '):L('Заработали сейчас: ','Hozircha ishlab topdingiz: '))+money(d.bonus||0))+'</div>'
     +(!past&&left>0?'<div class="dmeta">'+esc(L('Ещё можно получить ','Yana olish mumkin ')+money(left))+'</div>':'')+'</div>';
   if(!d.goals.length)return h+'<div class="empty"><b>'+L('Целей пока нет','Hozircha maqsadlar yoʻq')+'</b>'+L('Когда продавец поставит вам цели с бонусом, здесь будет видно, сколько осталось до бонуса.','Sotuvchi sizga bonusli maqsad qoʻysa, bonusgacha qancha qolgani shu yerda koʻrinadi.')+'</div>';
-  h+=d.goals.map(x=>'<div class="card">'+crGoalHTML(x,past)+'</div>').join('');
+  h+=d.goals.map(x=>'<div class="card">'+crGoalHTML(x,past,d)+'</div>').join('');
   return h+hintD('Бонус считает приложение, выплачивает продавец.','Bonusni ilova hisoblaydi, sotuvchi toʻlaydi.');
 }
 async function loadCrGoals(mon){
@@ -5567,15 +5590,19 @@ async function loadTeamGoals(mon){
   if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))paintSeller();
 }
 const tmRole=k=>k==='ag'?L('Агент','Agent'):L('Доставщик','Yetkazuvchi');
+/* сколько человек заработал за месяц на сейчас: агент — процент с выданных (pe) и бонусы, доставщик — бонусы (другой оплаты в приложении нет) */
+const tmEarn=x=>(x.k==='ag'?Number(x.pe)||0:0)+(Number(x.bonus)||0);
 function tmRowHTML(x,past){
   const T=S.tmg,key=x.k+':'+x.id,open=!!T.open[key],n=x.goals.length,ok=x.goals.filter(g=>g.ok).length;
   const sub=n?L('Целей: '+n+' · выполнено: '+ok,'Maqsadlar: '+n+' · bajarildi: '+ok):L('Целей пока нет','Hozircha maqsadlar yoʻq');
   const st=!x.joined?' · '+L('ждёт входа по ссылке','havola orqali kirishini kutmoqda'):x.on===false?' · '+L('отключён','oʻchirilgan'):'';
-  let h='<div class="card tmrow"><div class="tmtop"><b>'+esc(x.name)+'</b><span class="tmrole '+x.k+'">'+esc(tmRole(x.k))+'</span><b class="tmbon">'+esc(money(x.bonus||0))+'</b></div>'
-    +'<div class="dmeta">'+esc(sub+st)+'</div>';
+  const how=x.k==='ag'?L(fmtPct(x.pct||0)+'% с выданных: '+money(x.pe||0)+' · бонусы: '+money(x.bonus||0),fmtPct(x.pct||0)+'% topshirilgandan: '+money(x.pe||0)+' · bonuslar: '+money(x.bonus||0)):L('бонусы: '+money(x.bonus||0),'bonuslar: '+money(x.bonus||0));
+  let h='<div class="card tmrow"><div class="tmtop"><b>'+esc(x.name)+'</b><span class="tmrole '+x.k+'">'+esc(tmRole(x.k))+'</span><b class="tmbon">'+esc(money(tmEarn(x)))+'</b></div>'
+    +'<div class="tmearn">'+esc(past?L('заработал за месяц','oy davomida ishlab topdi'):L('заработал сейчас','hozircha ishlab topdi'))+'</div>'
+    +'<div class="dmeta">'+esc(how)+'</div><div class="dmeta">'+esc(sub+st)+'</div>';
   if(n)h+='<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+tmPct(x.goals)+'" aria-label="'+esc(L('Выполнение целей','Maqsadlar bajarilishi'))+'"><i style="width:'+tmPct(x.goals)+'%"></i></div>';
   if(x.err)h+='<div class="dmeta">'+L('Итоги агента сейчас не загрузились.','Agent natijalari hozir yuklanmadi.')+'</div>';
-  if(open&&n)h+=x.goals.map(g=>x.k==='cr'?crGoalHTML(g,past):agGoalHTML(g,past)).join('');
+  if(open&&n)h+=x.goals.map(g=>x.k==='cr'?crGoalHTML(g,past,S.tmg.d):agGoalHTML(g,past,S.tmg.d)).join('');
   h+='<div class="pyrow">'+(n?'<button type="button" class="btn ghost sm" data-act="tmopen" data-k="'+x.k+'" data-id="'+esc(x.id)+'" aria-expanded="'+open+'">'+(open?L('Свернуть','Yigʻish'):L('Подробнее','Batafsil'))+'</button>':'')
     +'<button type="button" class="btn '+(n?'ghost ':'')+'sm" data-act="tmedit" data-k="'+x.k+'" data-id="'+esc(x.id)+'">'+(n?L('Изменить цели','Maqsadlarni oʻzgartirish'):'+ '+L('Поставить цели','Maqsad qoʻyish'))+'</button></div>';
   return h+'</div>';
@@ -5586,9 +5613,11 @@ function teamGoalsHTML(){
   if(!T.d)return T.err?'<div class="empty"><b>'+L('Не удалось загрузить цели','Maqsadlarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение и откройте раздел ещё раз.','Ulanishni tekshiring va boʻlimni qayta oching.')+'</div>':loadingHTML();
   const d=T.d,past=d.mon<d.cur;
   const rows=d.ag.map(x=>Object.assign({k:'ag'},x)).concat(d.cr.map(x=>Object.assign({k:'cr'},x)));
-  const tot=rows.reduce((a,x)=>a+(Number(x.bonus)||0),0),gn=rows.reduce((a,x)=>a+x.goals.length,0),gok=rows.reduce((a,x)=>a+x.goals.filter(g=>g.ok).length,0);
+  const tot=rows.reduce((a,x)=>a+tmEarn(x),0),tpe=d.ag.reduce((a,x)=>a+(Number(x.pe)||0),0),tbon=rows.reduce((a,x)=>a+(Number(x.bonus)||0),0),gn=rows.reduce((a,x)=>a+x.goals.length,0),gok=rows.reduce((a,x)=>a+x.goals.filter(g=>g.ok).length,0);
   let h=hintD('Цели и бонусы всей команды на месяц. Приложение считает, бонус выплачиваете вы.','Butun jamoaning oylik maqsad va bonuslari. Ilova hisoblaydi, bonusni siz toʻlaysiz.');
-  h+=agMonBar(d,'tmmon')+'<div class="card tmhead"><div class="tmbig">'+esc((past?L('Бонусы команды за месяц: ','Jamoaning oylik bonuslari: '):L('Бонусы команды: ','Jamoa bonuslari: '))+money(tot))+'</div><div class="dmeta">'+esc(L('Выполнено целей: '+gok+' из '+gn,'Bajarilgan maqsadlar: '+gn+' tadan '+gok))+'</div></div>';
+  h+=agMonBar(d,'tmmon')+'<div class="card tmhead"><div class="dmeta">'+esc(past?L('Команда заработала за месяц','Jamoa oy davomida ishlab topdi'):L('Команда заработала сейчас','Jamoa hozircha ishlab topdi'))+'</div><div class="tmbig">'+esc(money(tot))+'</div>'
+    +'<div class="dmeta">'+esc(L('проценты агентов '+money(tpe)+' · бонусы '+money(tbon),'agentlar foizi '+money(tpe)+' · bonuslar '+money(tbon)))+'</div>'
+    +'<div class="dmeta">'+esc(L('Выполнено целей: '+gok+' из '+gn,'Bajarilgan maqsadlar: '+gn+' tadan '+gok))+'</div></div>';
   h+='<div class="pchips" role="group" aria-label="'+esc(L('Кого показать','Kimni koʻrsatish'))+'">'+[['all',L('Все','Barchasi'),rows.length],['ag',L('Агенты','Agentlar'),d.ag.length],['cr',L('Доставщики','Yetkazuvchilar'),d.cr.length]]
     .map(c=>'<button type="button" class="chip" data-act="tmf" data-v="'+c[0]+'" aria-pressed="'+(T.f===c[0])+'">'+esc(c[1])+' '+c[2]+'</button>').join('')+'</div>';
   const list=rows.filter(x=>T.f==='all'||x.k===T.f);
@@ -5781,7 +5810,7 @@ function ppPageHTML(){
 /* блок «Цели» на странице человека: цели месяца и кнопка в общий экран целей */
 function ppGoalsBlk(k,c){
   const x=ppGoals(k,c.id),past=S.tmg.d&&S.tmg.d.mon<S.tmg.d.cur;
-  return (x&&x.goals.length?x.goals.map(g=>k==='cr'?crGoalHTML(g,past):agGoalHTML(g,past)).join(''):'<div class="dmeta">'+(x?L('Целей на этот месяц пока нет.','Bu oyga hozircha maqsad yoʻq.'):L('Загружаем…','Yuklanmoqda…'))+'</div>')
+  return (x&&x.goals.length?x.goals.map(g=>k==='cr'?crGoalHTML(g,past,S.tmg.d):agGoalHTML(g,past,S.tmg.d)).join(''):'<div class="dmeta">'+(x?L('Целей на этот месяц пока нет.','Bu oyga hozircha maqsad yoʻq.'):L('Загружаем…','Yuklanmoqda…'))+'</div>')
     +'<div class="pyrow"><button type="button" class="btn sm" data-act="ppgoal" data-k="'+k+'" data-id="'+esc(c.id)+'">'+(x&&x.goals.length?L('Изменить цели','Maqsadlarni oʻzgartirish'):'+ '+L('Поставить цели','Maqsad qoʻyish'))+'</button></div>';
 }
 /* «Наличные»: наличные у всей команды; у доставщика «Принял деньги» и «Не сверено» открывают его страницу на нужной форме */
@@ -9055,7 +9084,7 @@ const AG_GOAL={s:[()=>L('План по выданным','Topshirilgan boʻyicha
 const AG_AVG=['c','m','q'];
 /* «Дополнительно»: денежные цели (сверх цели — процент), цели без «сверх цели» (доля и среднее), ключ цели у полей формы */
 const AG_MONEY=['s','m','d','F'],AG_NOOVER=['c','q'],AG_KEY={plan:'s',kn:'n',km:'m',kv:'v',kc:'c',kp:'p',ka:'a',kq:'q',kd:'d',kr:'r'};
-function agGoalHTML(x,past){
+function agGoalHTML(x,past,pm){
   const G=AG_GOAL[x.g];if(!G||!(x.t>0))return '';
   const p=Math.round(x.v*100/x.t),w=Math.min(100,p);
   const num=v=>x.g==='s'||x.g==='d'||x.g==='m'||x.g==='f'||x.g==='F'?money(v):x.g==='c'?v+'%':x.g==='q'?String(v).replace('.',LANG==='uz'?'.':','):String(v);
@@ -9080,7 +9109,7 @@ function agGoalHTML(x,past){
   return '<div class="aggoal"><div class="dmeta"><b>'+esc(G[0]()+(x.n?': '+x.n:''))+'</b> · '+esc(num(x.v)+L(' из ',' / ')+num(x.t))+' · '+p+'%</div>'
     +(sc?'<div class="dmeta agsc">'+esc(sc)+'</div>':'')
     +'<div class="agbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+w+'" aria-label="'+esc(G[0]())+'"><i style="width:'+w+'%"></i></div>'
-    +ex+(note?'<div class="dmeta">'+esc(note)+'</div>':'')+'</div>';
+    +ex+(note?'<div class="dmeta">'+esc(note)+'</div>':'')+(past?'':paceHTML(x,pm,AG_AVG.includes(x.g),G[1],AG_MONEY.includes(x.g)))+'</div>';
 }
 /* k — ответ с целями ({goals, pe, bonus, mon, cur}); без него виден только план по сумме */
 function agSumHTML(t,plan,pct,earn,k){
@@ -9093,7 +9122,7 @@ function agSumHTML(t,plan,pct,earn,k){
     +tile(L('Отменено','Bekor qilindi'),esc(ordTxt(t.cn)))
     +(pct>0||bon?tile(L('Заработок','Daromad'),esc(money(earn)),esc(esub)):'')+'</div>';
   if(k.nog){}   // страница агента: цели показаны в своём блоке
-  else if(goals.length)h+='<div class="pt" style="margin-top:10px">'+L('Цели месяца','Oy maqsadlari')+'</div>'+goals.map(x=>agGoalHTML(x,past)).join('');
+  else if(goals.length)h+='<div class="pt" style="margin-top:10px">'+L('Цели месяца','Oy maqsadlari')+'</div>'+goals.map(x=>agGoalHTML(x,past,k)).join('');
   else if(plan>0){
     const p=Math.round(t.ds*100/plan);
     h+='<div class="dmeta">'+esc(L('План: ','Reja: ')+money(t.ds)+L(' из ',' / ')+money(plan)+' · '+p+'%')+'</div>'

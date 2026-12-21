@@ -14082,7 +14082,7 @@ await t('цели месяца на экране: поля целей и бон�
   assert.ok(/Цель засчитывается от 10 визитов за месяц/.test(fn('agGoalHTML')) && /когда в среднем будет /.test(fn('agGoalHTML')), 'средние цели и порог визитов понятны агенту');
   assert.ok(/agPlanForm\('sg',f\.id,v,'tmsave',dis,all\)/.test(html) && /agPlanForm\('ow',a\.id,a,'agpsave',dis\)/.test(html), 'форма у продавца (в «Целях») и у владельца');
   assert.ok(/До бонуса '\+money\(x\.b\)\+' осталось '/.test(fn('agGoalHTML')) && /Цель выполнена, бонус /.test(fn('agGoalHTML')), 'агент видит, сколько осталось до бонуса');
-  assert.ok(/goals\.map\(x=>agGoalHTML\(x,past\)\)/.test(fn('agSumHTML')), 'цели в итогах');
+  assert.ok(/goals\.map\(x=>agGoalHTML\(x,past,k\)\)/.test(fn('agSumHTML')), 'цели в итогах (с прогнозом месяца)');
   assert.ok(/agSumHTML\(d\.tot,Number\(d\.plan\)\|\|0,Number\(d\.pct\)\|\|0,d\.earn\|\|0,d\)/.test(html) && /agSumHTML\(sd,0,Number\(sd\.pct\)\|\|0,sd\.earn\|\|0,Object\.assign\(\{\},sd,\{nog:1\}\)\)/.test(html), 'итоги с целями у агента и владельца; у продавца на странице агента цели в своём блоке');
   const txt = fn('agGoalHTML') + fn('agSumHTML') + fn('agPlanForm');
   assert.ok(!/штраф|наказ|контрол|слежк|jarima/i.test(txt), 'нет пугающих слов');
@@ -18347,6 +18347,25 @@ await t('меню продавца: «Деньги» один раздел (До
   const cm = html.slice(html.indexOf('function commSellerHTML('), html.indexOf('/* Карточка одного дистрибьютора'));
   assert.ok(/const none=!\(d\.pct>0\|\|d\.acc>0\|\|d\.pays\.length\)/.test(cm) && cm.includes("L('Комиссии нет: площадка не берёт процент с ваших заказов.") && cm.includes("'Komissiya yoʻq: platforma") && cm.includes('h+=cmStats(d)'), 'при нуле: «Комиссии нет», цифры и форма остаются');
   assert.ok(readme.includes('«Деньги» (Долги, «Наличные»') && readme.includes('«Комиссии нет»') && readme.includes('Наличные команды лежат в разделе «Деньги»'), 'README');
+});
+
+await t('«Цели»: «заработал сейчас» (агент — процент и бонусы, доставщик — бонусы) и прогноз «при таком темпе» к концу месяца; README', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const wk = fs.readFileSync(path.join(root, 'src/worker-src.js'), 'utf8');
+  const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
+  assert.ok(wk.includes('pe: x.pe, pct: Number(x.pct) || 0, err: x.err'), 'сервер отдаёт процент агента');
+  assert.ok(html.includes("const tmEarn=x=>(x.k==='ag'?Number(x.pe)||0:0)+(Number(x.bonus)||0);"), 'заработок: агент — процент и бонусы, доставщик — бонусы');
+  assert.ok(fn('teamGoalsHTML').includes("L('Команда заработала сейчас'") && fn('teamGoalsHTML').includes("'проценты агентов '+money(tpe)+' · бонусы '+money(tbon)"), 'шапка команды');
+  assert.ok(fn('tmRowHTML').includes("money(tmEarn(x))") && fn('tmRowHTML').includes("L('заработал сейчас'") && fn('tmRowHTML').includes("'% с выданных: '"), 'строка человека');
+  assert.ok(fn('crGoalsHTML').includes("L('Заработали сейчас: '") && !fn('crGoalsHTML').includes('Ваш бонус'), 'у доставщика «Заработали сейчас»');
+  const pace = fn('goalPace') + fn('paceHTML');
+  assert.ok(/pm\.mon!==pm\.cur\|\|avg\|\|x\.wait\|\|x\.pd==='w'\|\|x\.pd==='r'/.test(pace) && pace.includes('const f=v*N/D') && pace.includes('(x.t-v)/(N-D)'), 'прогноз: только текущий месяц и цели за весь месяц, темп по прошедшим дням');
+  assert.ok(pace.includes("'При таком темпе к '") && pace.includes("'Чтобы выполнить цель, в день нужно ≈ '") && pace.includes("цель будет выполнена.") && pace.includes("'Shu surʼatda '"), 'тексты на двух языках');
+  assert.ok(!/штраф|наказ|не выйдет|провал|отстаёт|jarima/i.test(pace), 'слова спокойные');
+  assert.ok(fn('crGoalHTML').includes("paceHTML(x,pm,pc,") && fn('agGoalHTML').includes("paceHTML(x,pm,AG_AVG.includes(x.g),G[1],AG_MONEY.includes(x.g))"), 'прогноз под целями доставщика и агента, у средних его нет');
+  assert.ok(html.includes("crGoalHTML(x,past,d)") && html.includes("crGoalHTML(g,past,S.tmg.d):agGoalHTML(g,past,S.tmg.d)"), 'месяц целей передаётся');
+  assert.ok(rd.includes('«Команда заработала сейчас»') && rd.includes('Прогноз «при таком темпе»') && rd.includes('«Заработали сейчас: …»'), 'README');
 });
 
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
