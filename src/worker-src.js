@@ -1078,7 +1078,66 @@ function debtsSheets(list, logs, lang) {
 
 /* Сборочный лист: сверху общий список «что достать со склада» по выбранным заказам, дальше каждый заказ на отдельной странице.
    Бумага всегда белая: это рабочий документ продавца, его печатают или открывают на телефоне. Язык — языка интерфейса (lang), без него русский. */
-function pickHtml(orders, shop, prod, cut, lang) {
+/* Три документа из «Заказов» (doc): 'pick' — только общий список «что достать со склада», 'inv' — накладные (на каждый заказ страница),
+   'reg' — реестр (одна таблица). Без doc — прежний сборочный лист: общий список и страница на каждый заказ (кнопка в карточке заказа). */
+const DOC_KIND = ['pick', 'reg', 'inv'];
+const docTitle = doc => doc === 'reg' ? L('Реестр заказов', 'Buyurtmalar reyestri') : doc === 'inv' ? L('Накладные', 'Yuk xatlari') : L('Сборочный лист', 'Yigʻish roʻyxati');
+const docPayTxt = o => o.pay && PAY_X[o.pay.m] ? L(PAY_X[o.pay.m][0], PAY_X[o.pay.m][1]) + (o.pay.m === 'credit' && o.pay.paid ? ' (' + L('оплачено ', 'toʻlangan ') + num(o.pay.paid) + ')' : '') : o.dop ? L('Оплачен', 'Toʻlangan') : L('При получении', 'Olganda');
+function docHtml(doc, orders, shop, prod, cut, lang) {
+  return doc === 'reg' ? regHtml(orders, shop, cut, lang) : pickHtml(orders, shop, prod, cut, lang, doc);
+}
+/* Реестр: одна таблица по заказам (для развоза и сверки) и итог: сумма, в долг, получить при доставке */
+function regHtml(orders, shop, cut, lang) {
+  setLang(XL_LANG(lang));
+  const list = orders.slice().sort((a, b) => String(a.pickupAt).localeCompare(String(b.pickupAt)) || String(a.createdAt).localeCompare(String(b.createdAt)));
+  const now = shopNow(), stamp = pad(now.getDate()) + '.' + pad(now.getMonth() + 1) + '.' + now.getFullYear() + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+  const shopName = (shop && shop.name) || DEFAULT.shop.name;
+  const crs = [...new Set(list.map(o => o.crn).filter(Boolean))], one = crs.length === 1 && list.every(o => o.crn);   // один доставщик на все заказы — сверху, иначе у каждой строки
+  let sum = 0, cred = 0, open = 0;
+  let h = '<!doctype html><html lang="' + L('ru', 'uz') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + docTitle('reg') + ' — ' + esc(shopName) + '</title><style>'
+    + '@page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;padding:14px;font:14px/1.4 Arial,"Helvetica Neue",sans-serif;color:#111;background:#fff}'
+    + 'h1{font-size:20px;margin:0 0 2px}.sub{color:#555;font-size:13px;margin-bottom:10px}.who{font-weight:700;margin:0 0 10px}'
+    + 'table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #bbb;padding:7px 5px;text-align:left;vertical-align:top}th{font-size:11px;color:#555;font-weight:600;text-transform:uppercase}'
+    + 'td.n{width:24px;font-weight:700}td.s,th.s{text-align:right;white-space:nowrap;font-weight:700}td.c{width:26px}small{display:block;color:#555;font-size:12px}.id{font-family:"Courier New",monospace;font-weight:700}'
+    + '.tot{margin-top:12px;font-size:15px}.tot div{margin:3px 0}.sign{margin-top:22px;color:#444;font-size:13px}'
+    + '.cut{margin:0 0 14px;padding:8px 10px;border:1.5px solid #b3261e;border-radius:6px;color:#b3261e;font-weight:600}input[type=checkbox]{width:20px;height:20px;margin:0}'
+    + '@media print{body{padding:0}input[type=checkbox]{appearance:none;-webkit-appearance:none;border:1.5px solid #111;border-radius:3px}}'
+    + '</style></head><body><h1>' + docTitle('reg') + '</h1><div class="sub">' + esc(shopName) + L(' · сформирован ', ' · tuzilgan ') + stamp + L(' · заказов: ', ' · buyurtmalar: ') + list.length + '</div>';
+  if (one) h += '<div class="who">' + L('Доставщик: ', 'Yetkazuvchi: ') + esc(crs.join(', ')) + '</div>';
+  if (cut > 0) h += '<div class="cut">' + L('В реестр вошли первые ' + list.length + ' заказов, ещё ' + cut + ' не поместились. Сузьте фильтр.', 'Reyestrga dastlabki ' + list.length + ' ta buyurtma kirdi, yana ' + cut + ' tasi sigʻmadi. Filtrni toraytiring.') + '</div>';
+  h += '<table><thead><tr><th>№</th><th>' + L('Заказ и покупатель', 'Buyurtma va xaridor') + '</th><th>' + L('Адрес', 'Manzil') + '</th><th>' + L('Оплата', 'Toʻlov') + '</th><th class="s">' + L('Сумма', 'Summa') + '</th><th class="c">✓</th></tr></thead><tbody>';
+  list.forEach((o, i) => {
+    const t = Number(o.total) || 0, paid = !!(o.dop || (o.pay && o.pay.m && o.pay.m !== 'credit')), cr = o.pay && o.pay.m === 'credit';
+    sum += t; if (cr) cred += Math.max(0, t - (Number(o.pay.paid) || 0)); else if (!paid) open += t;
+    h += '<tr><td class="n">' + (i + 1) + '</td><td><span class="id">' + esc(o.id) + '</span><small>' + esc(o.name || '') + (o.org ? ' · ' + esc(o.org) : '') + '</small><small>' + esc(o.phone || '') + '</small></td>'
+      + '<td>' + esc(o.mode === 'delivery' ? (o.address || '') : L('Самовывоз', 'Olib ketish')) + (!one ? '<small>' + (o.crn ? esc(o.crn) : L('без доставщика', 'yetkazuvchisiz')) + '</small>' : '') + '</td><td>' + esc(docPayTxt(o)) + '</td><td class="s">' + num(t) + '</td><td class="c"><input type="checkbox"></td></tr>';
+  });
+  h += '</tbody></table><div class="tot"><div><b>' + L('Заказов: ' + list.length + ' · на сумму ' + money(sum), 'Buyurtmalar: ' + list.length + ' · summasi ' + money(sum)) + '</b></div>'
+    + '<div>' + L('Получить при доставке: ', 'Yetkazishda olish: ') + money(open) + '</div><div>' + L('В долг: ', 'Qarzga: ') + money(cred) + '</div></div>'
+    + '<div class="sign">' + L('Выдал: ____________ &nbsp; Принял: ____________', 'Berdi: ____________ &nbsp; Qabul qildi: ____________') + '</div>';
+  return h + '</body></html>';
+}
+/* Накладная на один заказ: поставщик (название, юр. название, телефон из «Настроек»), покупатель, товары, скидка, доставка, итого, оплата, подписи */
+function invPage(o, shop, tr) {
+  const fee = Number(o.fee) || 0, disc = Number(o.disc) || 0, d = new Date(Date.parse(o.createdAt || '') + SHOP_TZ * 3600000);
+  const date = isNaN(d) ? '' : pad(d.getUTCDate()) + '.' + pad(d.getUTCMonth() + 1) + '.' + d.getUTCFullYear();
+  const sup = [(shop && shop.legal) || '', (shop && shop.phone) || ''].filter(Boolean).join(' · ');
+  let h = '<section class="ord"><h2>' + L('Накладная № ', 'Yuk xati № ') + '<span class="id">' + esc(o.id) + '</span>' + (date ? ' <small style="display:inline;font-weight:400">' + L('от ', '') + date + '</small>' : '') + '</h2>'
+    + '<div class="inv"><div><b>' + L('Поставщик:', 'Yetkazib beruvchi:') + '</b> ' + esc((shop && shop.name) || DEFAULT.shop.name) + (sup ? ' · ' + esc(sup) : '') + '</div>'
+    + '<div><b>' + L('Покупатель:', 'Xaridor:') + '</b> ' + esc(o.name || '') + (o.org ? ' · ' + esc(o.org) : '') + (o.phone ? ' · ' + esc(o.phone) : '') + '</div>'
+    + (o.mode === 'delivery' && o.address ? '<div><b>' + L('Адрес:', 'Manzil:') + '</b> ' + esc(o.address) + '</div>' : '') + '</div>'
+    + '<table><thead>' + tr(['<th>№</th>', '<th>' + L('Товар', 'Mahsulot') + '</th>', '<th class="q">' + L('Кол-во', 'Soni') + '</th>', '<th class="p">' + L('Цена', 'Narx') + '</th>', '<th class="s">' + L('Сумма', 'Summa') + '</th>']) + '</thead><tbody>';
+  (o.items || []).forEach((it, i) => {
+    const w = weightLabel(it);
+    h += tr(['<td>' + (i + 1) + '</td>', '<td>' + esc(nm(it)) + (w ? '<small>' + esc(w) + '</small>' : '') + '</td>', '<td class="q" style="font-size:15px">' + esc(qtyStr(it, Number(it.qty) || 0)) + '</td>', '<td class="p">' + num(it.price) + '</td>', '<td class="s">' + num((Number(it.price) || 0) * (Number(it.qty) || 0)) + '</td>']);
+  });
+  h += '</tbody><tfoot>' + (disc > 0 ? tr(['<td></td>', '<td colspan="3">' + L('Скидка ', 'Chegirma ') + (Number(o.dpct) || 0) + '%</td>', '<td class="s">−' + num(disc) + '</td>']) : '') + (fee > 0 ? tr(['<td></td>', '<td colspan="3">' + L('Доставка', 'Yetkazib berish') + '</td>', '<td class="s">' + num(fee) + '</td>']) : '')
+    + tr(['<td></td>', '<td colspan="3">' + L('Итого', 'Jami') + '</td>', '<td class="s">' + num(o.total) + '</td>']) + '</tfoot></table>'
+    + '<div class="pay">' + L('Оплата: ', 'Toʻlov: ') + '<b>' + esc(docPayTxt(o)) + '</b> · ' + esc(money(o.total)) + '</div>'
+    + '<div class="sign">' + L('Отпустил: ____________ &nbsp; Получил: ____________', 'Berdi: ____________ &nbsp; Oldi: ____________') + '</div></section>';
+  return h;
+}
+function pickHtml(orders, shop, prod, cut, lang, doc) {
   setLang(XL_LANG(lang));
   const list = orders.slice().sort((a, b) => String(a.pickupAt).localeCompare(String(b.pickupAt)) || String(a.createdAt).localeCompare(String(b.createdAt)));
   const now = shopNow(), stamp = pad(now.getDate()) + '.' + pad(now.getMonth() + 1) + '.' + now.getFullYear() + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
@@ -1087,7 +1146,7 @@ function pickHtml(orders, shop, prod, cut, lang) {
   const catOf = new Map(prod.items.map(p => [p.id, p.cat]));
   const catName = new Map(prod.cats.map(c => [c.id, L(c.name, c.uz || c.name)]));
   const tr = (cells) => '<tr>' + cells.join('') + '</tr>';
-  let h = '<!doctype html><html lang="' + L('ru', 'uz') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + L('Сборочный лист', 'Yigʻish roʻyxati') + ' — ' + esc(shopName) + '</title><style>'
+  let h = '<!doctype html><html lang="' + L('ru', 'uz') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + docTitle(doc) + ' — ' + esc(shopName) + '</title><style>'
     + '@page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;padding:14px;font:15px/1.4 Arial,"Helvetica Neue",sans-serif;color:#111;background:#fff}'
     + 'h1{font-size:20px;margin:0 0 2px}h2{font-size:17px;margin:0 0 6px}h3{font-size:13px;margin:14px 0 2px;color:#444;text-transform:uppercase;letter-spacing:.04em}.sub{color:#555;font-size:13px;margin-bottom:14px}'
     + 'section{margin:0 0 24px}.ord{border-top:3px solid #111;padding-top:10px}.ord+.ord,.sum+.ord{break-before:page;page-break-before:always}'
@@ -1098,10 +1157,11 @@ function pickHtml(orders, shop, prod, cut, lang) {
     + '.row{margin:2px 0}.cm{margin:6px 0;padding:6px 8px;border:1.5px dashed #111;border-radius:6px;font-weight:600}.pay{margin:10px 0 0;font-size:17px}.sign{margin-top:16px;color:#444;font-size:13px}'
     + '.cut{margin:0 0 14px;padding:8px 10px;border:1.5px solid #b3261e;border-radius:6px;color:#b3261e;font-weight:600}'
     + '@media print{body{padding:0}input[type=checkbox]{appearance:none;-webkit-appearance:none;border:1.5px solid #111;border-radius:3px}}'
-    + '</style></head><body><h1>' + L('Сборочный лист', 'Yigʻish roʻyxati') + '</h1><div class="sub">' + esc(shopName) + L(' · сформирован ', ' · tuzilgan ') + stamp + L(' · заказов: ', ' · buyurtmalar: ') + list.length + '</div>';
+    + '.inv{font-size:14px;margin:0 0 10px}.inv b{display:inline-block;min-width:96px;color:#555;font-weight:600}'
+    + '</style></head><body><h1>' + docTitle(doc) + '</h1><div class="sub">' + esc(shopName) + L(' · сформирован ', ' · tuzilgan ') + stamp + L(' · заказов: ', ' · buyurtmalar: ') + list.length + '</div>';
   if (cut > 0) h += '<div class="cut">' + L('В лист вошли первые ' + list.length + ' заказов, ещё ' + cut + ' не поместились. Откройте лист ещё раз с фильтром по дате.',
     'Roʻyxatga dastlabki ' + list.length + ' ta buyurtma kirdi, yana ' + cut + ' tasi sigʻmadi. Roʻyxatni sana filtri bilan qayta oching.') + '</div>';
-  if (list.length > 1) {
+  if (doc !== 'inv' && (list.length > 1 || doc === 'pick')) {
     const agg = new Map();
     list.forEach(o => (o.items || []).forEach(it => {
       let a = agg.get(it.id);
@@ -1122,6 +1182,11 @@ function pickHtml(orders, shop, prod, cut, lang) {
       h += tr(['<td class="c"><input type="checkbox"></td>', '<td>' + esc(a.name) + (a.w ? '<small>' + esc(a.w) + '</small>' : '') + '</td>', '<td class="q">' + esc(qtyStr(a.pk, a.qty)) + (packText(a.pk, a.qty) ? '<small>' + esc(packText(a.pk, a.qty)) + '</small>' : '') + '</td>', '<td class="p">' + a.n + '</td>']);
     });
     h += '</tbody></table></section>';
+  }
+  if (doc === 'pick') return h + '<div class="sign">' + L('Собрал: ____________ &nbsp; Проверил: ____________', 'Yigʻdi: ____________ &nbsp; Tekshirdi: ____________') + '</div></body></html>';
+  if (doc === 'inv') {
+    list.forEach(o => { h += invPage(o, shop, tr); });
+    return h + '</body></html>';
   }
   list.forEach(o => {
     const del = o.mode === 'delivery', fee = Number(o.fee) || 0, disc = Number(o.disc) || 0;
@@ -3015,6 +3080,60 @@ export class Shop {
 
   /* --- выгрузки --- */
   /* Заказы для сборочного листа: названные по номерам или все «новые» и «в работе» (можно только на один день). */
+  /* Файл документа (doc) для Telegram: имя, HTML и подпись на языке lang */
+  async docFile(doc, orders, cut, lang) {
+    const shop = (await this.getCfg()).shop, html = docHtml(doc, orders, shop, await this.getProd(), cut || 0, lang);
+    setLang(XL_LANG(lang));
+    const day = dayOf(new Date().toISOString()).slice(5).split('-').reverse().join('-'), sum = orders.reduce((a, o) => a + (Number(o.total) || 0), 0), sn = (shop && shop.name) || DEFAULT.shop.name;
+    const name = doc === 'reg' ? 'reestr-' + day + '.html' : doc === 'inv' ? (orders.length === 1 ? 'nakladnaya-' + orders[0].id + '.html' : 'nakladnye-' + day + '.html') : 'sborka-' + day + '.html';
+    const head = doc === 'reg' ? L('Реестр: заказов ' + orders.length + ' на ' + money(sum) + '.', 'Reyestr: ' + orders.length + ' ta buyurtma, ' + money(sum) + '.')
+      : doc === 'inv' ? (orders.length === 1 ? L('Накладная № ' + orders[0].id + ' на ' + money(orders[0].total) + '. Оплата: ' + docPayTxt(orders[0]).toLowerCase() + '.', 'Yuk xati № ' + orders[0].id + ', ' + money(orders[0].total) + '. Toʻlov: ' + docPayTxt(orders[0]).toLowerCase() + '.') : L('Накладные: ' + orders.length + '.', 'Yuk xatlari: ' + orders.length + ' ta.'))
+      : L('Сборочный лист: заказов ' + orders.length + '.', 'Yigʻish roʻyxati: ' + orders.length + ' ta buyurtma.');
+    return { name, bytes: new TextEncoder().encode(html), mime: 'text/html', caption: sn + ': ' + head + ' ' + L('Файл открывается в Telegram, его можно распечатать.', 'Fayl Telegramda ochiladi, uni chop etish mumkin.') };
+  }
+  /* Кому можно отправить документ: доставщики (реестр и накладные: только их заказы), покупатели (накладные: только свой заказ),
+     другие продавцы компании (весь документ). ok — бот может написать (человек вошёл в бот, не отключён). */
+  async docRecips(b, uid) {
+    const p = await this.pickOrders({ ids: b.ids }), orders = p.orders, doc = b.doc, out = [];
+    if (doc !== 'pick') {
+      const crs = new Map((await this.crList()).map(c => [c.id, c]));
+      const by = new Map();
+      orders.forEach(o => { if (o.cr && crs.has(o.cr)) by.set(o.cr, (by.get(o.cr) || []).concat([o])); });
+      by.forEach((l, id) => { const c = crs.get(id); out.push({ k: 'cr:' + id, g: 'cr', name: c.name, n: l.length, ok: !!c.uid && c.on !== false, why: !c.uid ? 'nojoin' : c.on === false ? 'off' : '' }); });
+    }
+    if (doc === 'inv') {
+      const by = new Map();
+      orders.forEach(o => {
+        if (o.uid && !isVu(o.uid)) { const x = by.get(o.uid) || { k: 'b:' + o.uid, g: 'b', name: o.org || o.name || '', n: 0, ids: [], ok: true, why: '' }; x.n++; x.ids.push(o.id); by.set(o.uid, x); }
+        else out.push({ k: 'x:' + o.id, g: 'b', name: o.org || o.name || '', n: 1, ids: [o.id], ok: false, why: 'noapp' });
+      });
+      by.forEach(x => out.push(x));
+    }
+    const ad = ((await this.st.get('admins')) || []).filter(a => a !== uid);
+    out.push({ k: 'sl', g: 'sl', name: '', n: ad.length, ok: ad.length > 0, why: ad.length ? '' : 'none' });
+    return { doc, n: orders.length, cut: p.cut, to: out };
+  }
+  /* Отправка: каждому получателю свой файл через бота; ответ — кому дошло */
+  async docSend(b, uid) {
+    const lang = b.lang === 'uz' ? 'uz' : 'ru', doc = b.doc, want = new Set(b.send.filter(x => typeof x === 'string').slice(0, 200));
+    const rc = await this.docRecips(b, uid), p = await this.pickOrders({ ids: b.ids }), res = [];
+    const crs = new Map((await this.crList()).map(c => [c.id, c]));
+    for (const x of rc.to) {
+      if (!want.has(x.k)) continue;
+      if (!x.ok) { res.push({ k: x.k, ok: false }); continue; }
+      let chats = [], list = p.orders, lg = lang;
+      if (x.g === 'cr') { const c = crs.get(x.k.slice(3)); chats = [c.uid]; list = p.orders.filter(o => o.cr === c.id); }
+      else if (x.g === 'b') { chats = [Number(x.k.slice(2))]; list = p.orders.filter(o => x.ids.includes(o.id)); lg = list[0] && list[0].lang === 'uz' ? 'uz' : list[0] && list[0].lang === 'ru' ? 'ru' : lang; }
+      else chats = ((await this.st.get('admins')) || []).filter(a => a !== uid);
+      let good = chats.length > 0;
+      for (const ch of chats) {
+        try { const f = await this.docFile(doc, list, 0, lg), sent = await this.tgDoc(ch, f.name, f.bytes, f.mime, f.caption); if (!sent || !sent.ok) good = false; }
+        catch (e) { good = false; }
+      }
+      res.push({ k: x.k, ok: good });
+    }
+    return { ok: true, res };
+  }
   async pickOrders(b) {
     let orders;
     if (Array.isArray(b.ids)) {
@@ -3166,6 +3285,8 @@ export class Shop {
     if (kind === 'pick') {
       const p = await this.pickOrders(b || {});
       if (!p.orders.length) return { err: 'empty' };
+      const doc = DOC_KIND.includes(b && b.doc) ? b.doc : '';
+      if (doc) return Object.assign(await this.docFile(doc, p.orders, p.cut, lang), { n: p.orders.length });
       return { name: 'sborka-' + day + '.html', bytes: enc.encode(pickHtml(p.orders, (await this.getCfg()).shop, await this.getProd(), p.cut, lang)), mime: 'text/html', n: p.orders.length,
         caption: uz ? 'Yigʻish roʻyxati: buyurtmalar ' + p.orders.length + '. Faylni brauzerda oching va chop etish uchun Ctrl+P bosing.' : 'Сборочный лист: заказов ' + p.orders.length + '. Откройте файл в браузере и нажмите Ctrl+P, чтобы распечатать.' };
     }
@@ -3895,7 +4016,16 @@ export class Shop {
         if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
         const p = await this.pickOrders(r.body);
         if (!p.orders.length) return json({ error: 'empty' }, 404);
-        return json({ html: pickHtml(p.orders, (await this.getCfg()).shop, await this.getProd(), p.cut, r.body.lang === 'uz' ? 'uz' : 'ru'), n: p.orders.length, cut: p.cut });
+        const doc = DOC_KIND.includes(r.body.doc) ? r.body.doc : '', lg = r.body.lang === 'uz' ? 'uz' : 'ru', shop = (await this.getCfg()).shop;
+        return json({ html: doc ? docHtml(doc, p.orders, shop, await this.getProd(), p.cut, lg) : pickHtml(p.orders, shop, await this.getProd(), p.cut, lg), n: p.orders.length, cut: p.cut, doc });
+      }
+      if (path === '/api/admin/docsend' && method === 'POST') {
+        const r = await this.readBody(request, 6000);
+        if (r.err || !r.body || typeof r.body !== 'object' || !DOC_KIND.includes(r.body.doc) || !Array.isArray(r.body.ids)) return json({ error: 'bad_request' }, 400);
+        if (!Array.isArray(r.body.send)) return json(await this.docRecips(r.body, uid));
+        if (this.docSending) return json({ error: 'busy' }, 429);
+        this.docSending = true;
+        try { return json(await this.docSend(r.body, uid)); } finally { this.docSending = false; }
       }
       if (path === '/api/admin/export' && method === 'POST') {
         const r = await this.readBody(request, 4000);

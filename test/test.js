@@ -18368,5 +18368,62 @@ await t('«Цели»: «заработал сейчас» (агент — пр�
   assert.ok(rd.includes('«Команда заработала сейчас»') && rd.includes('Прогноз «при таком темпе»') && rd.includes('«Заработали сейчас: …»'), 'README');
 });
 
+await t('документы «Заказов»: сборочный лист, реестр и накладные по экрану; «Отправить» — доставщику его заказы, покупателю его накладная', async () => {
+  await stockWorld();
+  const A = newUser(), B = newUser();
+  const rid = await hire(DRV, 'Рустам');
+  const o1 = await readyDelivery(A, [{ id: 'p1', qty: 2 }]);
+  const o2 = await readyDelivery(B, [{ id: 'p2', qty: 1 }]);
+  assert.equal((await drvTake(o1.id)).status, 200);
+  // сборочный лист: только общий список, без страниц заказов
+  const pk = await jsonOf(await pickReq({ doc: 'pick', ids: [o1.id, o2.id] }));
+  assert.equal(pk.doc, 'pick'); assert.equal(pk.n, 2);
+  assert.ok(pk.html.includes('Всего собрать со склада') && !pk.html.includes('class="ord"') && pk.html.includes('Собрал:'), 'сборочный лист без заказов по отдельности');
+  const one = await jsonOf(await pickReq({ doc: 'pick', ids: [o1.id] }));
+  assert.ok(one.html.includes('Всего собрать со склада'), 'и для одного заказа');
+  // реестр: таблица заказов, итоги и подписи
+  const rg = await jsonOf(await pickReq({ doc: 'reg', ids: [o1.id, o2.id] }));
+  assert.ok(rg.html.includes('<h1>Реестр заказов</h1>') && rg.html.includes(o1.id) && rg.html.includes(o2.id) && rg.html.includes('Получить при доставке:') && rg.html.includes('В долг:') && rg.html.includes('Выдал:') && rg.html.includes('Рустам') && rg.html.includes('без доставщика') && !rg.html.includes('Доставщик: '), 'реестр: у строк свой доставщик, если он не один');
+  assert.ok((await jsonOf(await pickReq({ doc: 'reg', ids: [o1.id] }))).html.includes('Доставщик: Рустам'), 'один доставщик — сверху');
+  // накладные: страница на заказ, поставщик, покупатель, итого, подписи
+  const iv = await jsonOf(await pickReq({ doc: 'inv', ids: [o1.id, o2.id] }));
+  assert.equal((iv.html.match(/Накладная № /g) || []).length, 2);
+  assert.ok(iv.html.includes('Поставщик:') && iv.html.includes('Покупатель:') && iv.html.includes('Отпустил:') && iv.html.includes('Оплата: ') && !iv.html.includes('Всего собрать со склада'), 'накладные');
+  // по-узбекски
+  assert.ok((await jsonOf(await pickReq({ doc: 'reg', ids: [o1.id], lang: 'uz' }))).html.includes('Buyurtmalar reyestri'));
+  // без doc — прежний сборочный лист (кнопка в карточке заказа)
+  assert.ok((await jsonOf(await pickReq({ ids: [o1.id] }))).html.includes('К оплате при получении'), 'прежний лист не тронут');
+  // кому можно отправить
+  const ds = body => call('POST', '/api/admin/docsend', { init: iS(), body });
+  assert.equal((await call('POST', '/api/admin/docsend', { init: A.init(), body: { doc: 'inv', ids: [o1.id] } })).status, 403, 'только продавцу');
+  assert.equal((await ds({ doc: 'nope', ids: [o1.id] })).status, 400);
+  const pv = await jsonOf(await ds({ doc: 'inv', ids: [o1.id, o2.id] }));
+  const by = k => pv.to.find(x => x.k === k);
+  assert.deepEqual([by('cr:' + rid).n, by('cr:' + rid).ok], [1, true], 'доставщик: только его заказ');
+  assert.deepEqual([by('b:' + A.u.id).ids, by('b:' + B.u.id).ids], [[o1.id], [o2.id]], 'покупатель: только свой');
+  assert.deepEqual([by('sl').ok, by('sl').why], [false, 'none'], 'других продавцов нет');
+  assert.ok(!(await jsonOf(await ds({ doc: 'pick', ids: [o1.id] }))).to.some(x => x.g === 'cr' || x.g === 'b'), 'сборочный лист — только продавцам');
+  assert.ok(!(await jsonOf(await ds({ doc: 'reg', ids: [o1.id] }))).to.some(x => x.g === 'b'), 'реестр покупателям не уходит');
+  // отправка: доставщику его накладная, покупателю A его, покупателю B его; чужие ключи игнорируются
+  tgLog = [];
+  const sd = await jsonOf(await ds({ doc: 'inv', ids: [o1.id, o2.id], send: ['cr:' + rid, 'b:' + A.u.id, 'b:' + B.u.id, 'b:99999', 'sl'] }));
+  assert.deepEqual(sd.res.map(x => [x.k, x.ok]).sort(), [['b:' + A.u.id, true], ['b:' + B.u.id, true], ['cr:' + rid, true], ['sl', false]].sort());
+  const docs = tgAll('sendDocument');
+  assert.equal(docs.length, 3);
+  const to = id => docs.find(d => d.payload.chat_id === String(id));
+  assert.ok(to(DRV.id) && to(A.u.id) && to(B.u.id));
+  const txt = d => new TextDecoder().decode(d.file.bytes);
+  assert.ok(txt(to(A.u.id)).includes(o1.id) && !txt(to(A.u.id)).includes(o2.id), 'покупатель A не видит чужой заказ');
+  assert.ok(txt(to(B.u.id)).includes(o2.id) && !txt(to(B.u.id)).includes(o1.id), 'покупатель B не видит чужой заказ');
+  assert.ok(txt(to(DRV.id)).includes(o1.id) && !txt(to(DRV.id)).includes(o2.id), 'доставщик видит только свой заказ');
+  assert.ok(to(A.u.id).payload.caption.includes('Накладная № ' + o1.id), 'подпись к файлу');
+  // экран: меню «⋯», «Отправить», README
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8'), rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(html.includes("const docIds=()=>ordList().slice(0,DOC_MAX).map(o=>o.id);") && html.includes('data-act="pdoc"') && html.includes("L('По экрану: ','Ekrandagi: ')"), 'документы берут заказы с экрана');
+  assert.ok(html.includes('data-act="psend"') && html.includes("askConfirm(L('Отправить '") && html.includes("api('POST','/api/admin/docsend'"), 'отправка с вопросом');
+  assert.ok(!html.includes('data-act="pick" data-day='), 'кнопок дня больше нет: день — в «Фильтре»');
+  assert.ok(rd.includes('**Документы в «Заказах»: сборочный лист, реестр, накладные.**') && rd.includes('POST /api/admin/docsend'), 'README');
+});
+
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);
