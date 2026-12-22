@@ -520,6 +520,7 @@ button.lrow[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .ofmore{appearance:none;justify-self:start;border:0;background:none;padding:4px 2px;color:var(--tx);font:600 13px var(--f-body);cursor:pointer}
 .ofin{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2)}
 .ofin input{flex:1 1 auto;min-width:0}
+.ofin.ofper input{flex:1 1 0}
 .ofbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:2px}
 .ototal{margin:10px 0 4px;padding-top:8px;border-top:1px solid var(--line);font-size:13px;font-weight:600;color:var(--ink-2)}
 .ord.sc{padding:0}
@@ -529,6 +530,7 @@ button.lrow[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .odh .odn small{font-size:12px;font-weight:400;color:var(--ink-2)}
 .odh .odn small.oag{font-weight:600;color:var(--tx)}
 .odh .odn small.oinf{font-weight:500;color:var(--ink)}
+.odh .odn small.odt{font-weight:600;color:var(--tx)}
 .odh .ods{flex:none;display:grid;gap:3px;justify-items:end;max-width:50%}
 .odh .ods b{font-size:15px;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
 .odh[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
@@ -3057,9 +3059,9 @@ function orderCard(o,m){
     +'<div class="tot">'+(sc?'':'<b>'+money(o.total)+'</b>')+'<span>'+(o.vd?L('продажа отменена','sotuv bekor qilindi'):o.pay?esc(payText(o)):o.far?L('оплата до отправки','joʻnatishdan oldin toʻlov'):noWhen(o)?L('оплата по договорённости','toʻlov kelishuv boʻyicha'):L('оплата при получении','olganda toʻlanadi'))+'</span></div>';
   if(!sc)return '<article class="ord'+(fold?' fold'+(open?' open':''):'')+'" data-st="'+esc(o.status)+'"><div class="otop">'+orderThumbs(o,od)+pill(o)+'</div><div class="ob">'+inner+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
   // hp: в свёрнутой карточке остаётся одна главная кнопка (или окно оплаты/выбора доставщика), остальные кнопки и детали показываются после раскрытия
-  const id=esc(o.id),hp=/class="btn\s+sm"|class="payb"/.test(acts),oi=ordInfo(o);
+  const id=esc(o.id),hp=/class="btn\s+sm"|class="payb"/.test(acts),oi=ordInfo(o),odt=ordDates(o);
   return '<article class="ord sc'+(o.status==='new'?' is-new':'')+(fold?' fold'+(open?' open':''):'')+(ex?' ex':'')+(hp?' hp':'')+'" data-st="'+esc(o.status)+'">'
-    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small>'+(oi?'<small class="oinf">'+esc(oi)+'</small>':'')+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')+'</span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
+    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small>'+(odt?'<small class="odt">'+esc(odt)+'</small>':'')+(oi?'<small class="oinf">'+esc(oi)+'</small>':'')+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')+'</span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
     +'<div class="ob"><div class="odet" id="od-'+id+'"'+(ex?'':' hidden')+'><div class="otop">'+orderThumbs(o,od)+'</div>'+inner+'</div>'+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
 }
 /* раскрыть или свернуть карточку заказа без перерисовки: список не прыгает, поля оплаты не теряют ввод */
@@ -3271,26 +3273,33 @@ const ordStOf=o=>o.status==='new'?'new':o.status==='accepted'?'work':o.status===
 const ordTerr=o=>o.tn||(o.bs&&o.bs.terr)||'';   // район или город покупателя из общей базы
 const ordCrOf=o=>o.crn?(o.cr||o.crn):'';
 const ordDig=v=>String(v||'').replace(/\D/g,'');
-/* «Когда выдать»: с какого по какой день (по дате, на которую покупатель просил заказ) */
-function ordDayRange(v){
-  const d=shopNow(),t=ymd(d);
+/* две даты заказа: «Дата заказа» — день оформления, «Дата выдачи» — у выданного день выдачи, у остальных день, на который покупатель просил заказ */
+const ordIsoDay=iso=>{const t=Date.parse(iso||'');return t?ymd(new Date(t+SHOP_TZ*3600000+new Date().getTimezoneOffset()*60000)):''};   // день по времени магазина
+const ordODay=o=>ordIsoDay(o.createdAt);
+const ordIDay=o=>o.status==='done'?ordIsoDay(o.statusAt||o.createdAt):String(o.pickupAt||'').slice(0,10);
+const ORD_DK={od:['odf','odt'],dd:['ddf','ddt']};   // где лежат «с» и «по» своего периода
+const ordDm=x=>x.slice(8,10)+'.'+x.slice(5,7);
+/* с какого по какой день для пункта даты; null — даты не выбраны. «7 дней» и «30 дней» у даты выдачи смотрят вперёд, кроме этапа «Закрытые» */
+function ordRange(k){
+  const f=S.of||{},v=f[k];if(!v)return null;
+  const sh=n=>{const x=shopNow();x.setDate(x.getDate()+n);return ymd(x)},t=sh(0);
   if(v==='today')return [t,t];
-  d.setDate(d.getDate()+1);
-  if(v==='tom'){const m=ymd(d);return [m,m]}
-  if(v==='week'){d.setDate(d.getDate()+5);return [t,ymd(d)]}
-  const x=(S.of&&(S.of||{}).dv)||'';
-  return v==='d'&&/^\d{4}-\d{2}-\d{2}$/.test(x)?[x,x]:null;
+  if(v==='yest'){const y=sh(-1);return [y,y]}
+  if(v==='tom'){const m=sh(1);return [m,m]}
+  if(v==='d7'||v==='d30'){const n=v==='d7'?6:29;return k==='dd'&&S.filter!=='closed'?[t,sh(n)]:[sh(-n),t]}
+  if(v==='p'){const ok=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||''),a=f[ORD_DK[k][0]],b=f[ORD_DK[k][1]];if(!ok(a)&&!ok(b))return null;return [ok(a)?a:'0000-00-00',ok(b)?b:'9999-99-99']}
+  return null;
 }
 const ordSumMin=()=>{const f=S.of||{};const n=Math.floor(Number(f.sum==='own'?f.sv:f.sum)||0);return n>0?n:0};
 /* сколько фильтров выбрано (поиск не считается: он виден в своём поле) */
 function ordFiltN(){
   const f=S.of||{};
-  return (f.day&&ordDayRange(f.day)?1:0)+(f.mode?1:0)+(f.pay?1:0)+(f.terr?1:0)+(f.cr?1:0)+(ordSumMin()?1:0)+(S.oag?1:0);
+  return (ordRange('od')?1:0)+(ordRange('dd')?1:0)+(f.mode?1:0)+(f.pay?1:0)+(f.terr?1:0)+(f.cr?1:0)+(ordSumMin()?1:0)+(S.oag?1:0);
 }
 /* заказ проходит все фильтры и поиск, кроме skip (для чисел у вариантов одного пункта) */
 function ordPass(o,skip){
   const f=S.of||{};
-  if(skip!=='day'&&f.day){const r=ordDayRange(f.day),d=String(o.pickupAt||'').slice(0,10);if(r&&!(d&&d>=r[0]&&d<=r[1]))return false}
+  for(const k of ['od','dd'])if(skip!==k){const r=ordRange(k);if(r){const d=k==='od'?ordODay(o):ordIDay(o);if(!(d&&d>=r[0]&&d<=r[1]))return false}}
   if(skip!=='mode'&&f.mode&&(f.mode==='delivery')!==(o.mode==='delivery'))return false;
   if(skip!=='pay'&&f.pay&&(f.pay==='open'?!o.dop:!(o.pay&&o.pay.m===f.pay)))return false;
   if(skip!=='terr'&&f.terr&&(f.terr==='-'?ordTerr(o)!=='':ordTerr(o)!==f.terr))return false;
@@ -3318,7 +3327,8 @@ function ordList(){
 function ordRows(){
   const st=ordStage(),inSt=k=>ordBase().filter(o=>ordStOf(o)===st&&ordPass(o,k)),cnt=(l,fn)=>l.filter(fn).length;
   const rows=[
-    {k:'day',n:L('Когда выдать','Qachon topshirish'),o:[['',L('Любой день','Istalgan kun')],['today',L('Сегодня','Bugun')],['tom',L('Завтра','Ertaga')],['week',L('7 дней','7 kun')],['d',L('Выбрать день','Kun tanlash')]]},
+    {k:'od',n:L('Дата заказа','Buyurtma sanasi'),o:[['',L('Любая','Istalgan')],['today',L('Сегодня','Bugun')],['yest',L('Вчера','Kecha')],['d7',L('7 дней','7 kun')],['d30',L('30 дней','30 kun')],['p',L('Свой период','Davr tanlash')]]},
+    {k:'dd',n:L('Дата выдачи','Topshirish sanasi'),o:[['',L('Любая','Istalgan')],['yest',L('Вчера','Kecha')],['today',L('Сегодня','Bugun')],['tom',L('Завтра','Ertaga')],['d7',L('7 дней','7 kun')],['d30',L('30 дней','30 kun')],['p',L('Свой период','Davr tanlash')]]},
     {k:'mode',n:L('Доставка или самовывоз','Yetkazish yoki olib ketish'),o:[['',L('Все','Hammasi')],['delivery',L('Доставка','Yetkazib berish')],['pickup',L('Самовывоз','Olib ketish')]]},
     {k:'pay',n:L('Оплата','Toʻlov'),o:[['',L('Любая','Istalgan')]].concat(['cash','card','bank','credit'].map(m=>[m,L(PAYN[m][0],PAYN[m][1])])).concat([['open',L('Неоплаченные','Toʻlanmagan')]])}
   ];
@@ -3342,16 +3352,18 @@ function ordRows(){
   return rows;
 }
 const ordVal=r=>r.k==='ag'?(S.oag||''):((S.of||{})[r.k]||'');
+/* пункт выбран по-настоящему: у дат и своей суммы ещё и значение введено */
+const ordOn=r=>!!ordVal(r)&&!((r.k==='od'||r.k==='dd')&&!ordRange(r.k))&&!(r.k==='sum'&&!ordSumMin());
 /* что сейчас выбрано в пункте: для строки пункта и для строки «что выбрано» над списком */
 function ordValTxt(r){
   const v=ordVal(r);
-  if(r.k==='day'&&v==='d')return ordDayRange('d')?fDay((S.of||{}).dv):L('Выбрать день','Kun tanlash');
+  if((r.k==='od'||r.k==='dd')&&v==='p'){const g=ordRange(r.k);if(!g)return L('Свой период','Davr tanlash');const a=g[0][0]!=='0',b=g[1][0]!=='9';return a&&b?(g[0]===g[1]?ordDm(g[0]):ordDm(g[0])+' – '+ordDm(g[1])):a?L('с ','')+ordDm(g[0])+L('',' dan'):L('по ','')+ordDm(g[1])+L('',' gacha')}
   if(r.k==='sum'&&v==='own')return ordSumMin()?L('от ','')+money(ordSumMin())+L('',' dan'):L('Своя','Oʻzingiz');
   const x=r.o.find(y=>y[0]===v);
   return x?x[1]:v;
 }
 function ordRowHTML(r){
-  const v=ordVal(r),open=S.opo===r.k,on=!!v&&!(r.k==='day'&&!ordDayRange(v))&&!(r.k==='sum'&&!ordSumMin());
+  const v=ordVal(r),open=S.opo===r.k,on=ordOn(r);
   let h='<button type="button" class="ofrow" data-act="ofrow" data-v="'+r.k+'" aria-expanded="'+open+'"'+(on?' data-on="1"':'')+'><span>'+esc(r.n)+'</span><b>'+esc(ordValTxt(r))+'</b>'+ICO.chev+'</button>';
   if(!open)return h;
   const set=(x,cls)=>'<button type="button" class="'+cls+'" data-act="ofset" data-k="'+r.k+'" data-v="'+esc(x[0])+'" aria-pressed="'+(v===x[0])+'">'+(cls==='sopt'?'<span>'+esc(x[1])+'</span><b>'+x[2]+'</b>':esc(x[1]))+'</button>';
@@ -3361,14 +3373,18 @@ function ordRowHTML(r){
     return h;
   }
   h+='<div class="ofopts ofch">'+r.o.map(x=>set(x,'chip')).join('')+'</div>';
-  if(r.k==='day')h+=v==='d'?'<div class="ofin"><input type="date" id="od-d" value="'+esc((S.of||{}).dv||'')+'" aria-label="'+esc(L('День выдачи','Topshirish kuni'))+'"></div>':hintD('День, на который покупатель просил заказ.','Xaridor buyurtmani soʻragan kun.');
+  if(r.k==='od'||r.k==='dd'){
+    const f=S.of||{},dk=ORD_DK[r.k],inp=(i,lab)=>'<label>'+lab+'</label><input type="date" data-ofd="'+dk[i]+'" value="'+esc(f[dk[i]]||'')+'" aria-label="'+esc(r.n+': '+lab)+'">';
+    if(v==='p')h+='<div class="ofin ofper">'+inp(0,L('с','dan'))+inp(1,L('по','gacha'))+'</div>';
+    h+=r.k==='od'?hintD('Когда покупатель оформил заказ.','Xaridor buyurtma bergan kun.'):hintD('Выданные: день выдачи. Остальные: день, на который покупатель просил заказ.','Berilganlar: topshirilgan kun. Qolganlari: xaridor soʻragan kun.');
+  }
   if(r.k==='pay'&&v==='open')h+=hintD('Выданы в долг, и долг ещё не закрыт.','Qarzga berilgan va qarz hali yopilmagan.');
   if(r.k==='sum'&&v==='own')h+='<div class="ofin"><label for="od-s">'+L('Сумма от','Summa')+'</label><input type="number" id="od-s" inputmode="numeric" min="0" step="1000" value="'+esc((S.of||{}).sv||'')+'" placeholder="1000000"><span>'+L('сум','soʻmdan')+'</span></div>';
   return h;
 }
 /* строка «что выбрано» над списком: значения выбранных пунктов через точку */
 function ordFiltTxt(){
-  return ordRows().filter(r=>{const v=ordVal(r);return v&&!(r.k==='day'&&!ordDayRange(v))&&!(r.k==='sum'&&!ordSumMin())}).map(ordValTxt).join(' · ');
+  return ordRows().filter(ordOn).map(r=>(r.k==='od'?L('Заказ: ','Buyurtma: '):r.k==='dd'?L('Выдача: ','Topshirish: '):'')+ordValTxt(r)).join(' · ');
 }
 function ordBarHTML(){
   const n=ordFiltN(),lab=L('Фильтр','Filtr')+(n?' +'+n:'');
@@ -3413,6 +3429,11 @@ const paintOlist=()=>{const g=$('#ostg'),l=$('#olist');if(g&&l){g.innerHTML=ordS
 function ordersHTML(){
   if(!ORD_ST.some(x=>x[0]===S.filter)&&ordTabBase().length)S.filter=ordStage();   // этап выбирается один раз при открытии и дальше не прыгает
   return '<div id="ostg">'+ordStagesHTML()+'</div><div id="obar">'+ordBarHTML()+'</div><div id="olist">'+ordListHTML()+'</div>';
+}
+/* даты в свёрнутой карточке: «Заказ 20.12 · Выдан 21.12» (у отменённого «Отменён …») */
+function ordDates(o){
+  const a=ordODay(o),b=o.status==='done'||o.status==='cancelled'?ordIsoDay(o.statusAt):'';
+  return (a?L('Заказ ','Buyurtma ')+ordDm(a):'')+(b?(a?' · ':'')+(o.status==='done'?L('Выдан ','Berildi '):L('Отменён ','Bekor qilindi '))+ordDm(b):'');
 }
 /* строка под номером заказа: доставка или самовывоз, район или город покупателя, как оплатили */
 function ordInfo(o){
@@ -11618,7 +11639,7 @@ document.addEventListener('click',e=>{
   }
   else if(a==='filter'){S.filter=t.dataset.v;S.op='';paintSeller()}
   else if(a==='ofrow'){S.opo=S.opo===t.dataset.v?'':t.dataset.v;paintObar()}
-  else if(a==='ofset'){const k=t.dataset.k,v=t.dataset.v||'';if(k==='ag')S.oag=v;else S.of[k]=v;if(!((k==='day'&&v==='d')||(k==='sum'&&v==='own')))S.opo='';paintSeller()}
+  else if(a==='ofset'){const k=t.dataset.k,v=t.dataset.v||'';if(k==='ag')S.oag=v;else S.of[k]=v;if(!(((k==='od'||k==='dd')&&v==='p')||(k==='sum'&&v==='own')))S.opo='';paintSeller()}
   else if(a==='otm'){S.otm=!S.otm;paintObar()}
   else if(a==='ofclr'){S.of={};S.oag='';S.opo='';paintSeller()}
   else if(a==='osq'){S.osq=!S.osq;if(!S.osq)S.oq='';paintSeller();if(S.osq){const q=$('#oq');if(q)q.focus()}}
@@ -11805,7 +11826,7 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='q'){S.q=t.value;paintGrid()}
   else if(t.id==='oq'){S.oq=t.value;paintOlist()}
-  else if(t.id==='od-d'){S.of.dv=t.value;paintOlist()}
+  else if(t.dataset&&t.dataset.ofd!==undefined){S.of[t.dataset.ofd]=t.value;paintOlist()}
   else if(t.id==='od-s'){S.of.sv=t.value;paintOlist()}
   else if(t.id==='fb-t'){S.fb.text=t.value;const c=$('#fb-cnt');if(c)c.textContent=t.value.length+' / '+FB_LEN}
   else if(t.id==='bs-name')S.bs.name=t.value
@@ -11970,7 +11991,7 @@ document.addEventListener('input',e=>{
 
 document.addEventListener('change',e=>{
   const t=e.target;
-  if(t&&(t.id==='od-d'||t.id==='od-s')){if(S.view==='seller'&&ordTab())paintSeller()}   // день или сумма выбраны: обновляются строка пункта и «что выбрано»
+  if(t&&(t.id==='od-s'||(t.dataset&&t.dataset.ofd!==undefined))){if(S.view==='seller'&&ordTab())paintSeller()}   // день или сумма выбраны: обновляются строка пункта и «что выбрано»
   else if(t&&t.type==='file'&&t.dataset.imp){
     const f=t.files&&t.files[0];
     if(f)importFile(f);
