@@ -18645,11 +18645,13 @@ await t('накладная фото: доставщику приходит ко
   const own = lastTg('sendPhoto');
   assert.equal(own.payload.chat_id, String(DRV.id), 'копия доставщику');
   assert.ok(own.file && own.file.bytes.length > 1000, 'с картинкой');
-  assert.ok(own.payload.caption.startsWith('Перешлите это фото покупателю.') && nb(own.payload.caption).includes('Накладная № ' + o.id) && own.payload.caption.includes('Nakladnoy № ' + o.id) && own.payload.caption.includes('https://t.me/distro_test_bot?start=a_x1'), own.payload.caption);
+  assert.ok(own.payload.caption.startsWith('Перешлите это фото покупателю.') && own.payload.caption.includes('Спасибо за покупку! / Xaridingiz uchun rahmat!') && own.payload.caption.includes('https://t.me/distro_test_bot?start=a_x1'), own.payload.caption);
+  assert.ok(!own.payload.caption.includes('Накладная №') && !own.payload.caption.includes('Nakladnoy №') && !own.payload.caption.includes('🧾'), 'под фото нет строк с номером и суммой: они уже на накладной');
   const prep = lastTg('savePreparedInlineMessage').payload;
   assert.deepEqual([prep.user_id, prep.result.type, prep.allow_user_chats], [DRV.id, 'photo', true]);
   assert.ok(prep.result.photo_file_id.startsWith('ph-big-'), 'самое большое фото');
   assert.ok(!prep.result.caption.includes('Перешлите'), 'покупателю без подсказки доставщику');
+  assert.equal(prep.result.caption, 'Спасибо за покупку! / Xaridingiz uchun rahmat!\nhttps://t.me/distro_test_bot?start=a_x1', 'покупателю только «спасибо» и ссылка');
   assert.ok(d.pid.startsWith('prep-'), 'номер подготовленного сообщения');
   // чужая ссылка в подпись не попадает
   tgLog = [];
