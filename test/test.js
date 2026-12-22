@@ -7253,7 +7253,7 @@ await t('«Каталог»: «Прайс из Excel» — свёрнутый б
   assert.ok(/font-weight:400/.test(css('.crdn .crrow .l small')), 'у доставщика номер тонко');
   assert.ok(/font-size:16px/.test(css('.odh .odn b')) && /font-weight:400/.test(css('.odh .odn small')), 'у продавца то же');
   // подпись под именем: части склеены без пустых « · »
-  assert.ok(/\[o\.id,hmTxt\(o\.statusAt\),o\.fs\?L\('на месте','joyida'\):''\]\.filter\(Boolean\)\.join\(' · '\)/.test(fn('crDoneRow')), 'crDoneRow склеивает непустые части');
+  assert.ok(/\[o\.id,full\?jrDate\(o\.statusAt\):hmTxt\(o\.statusAt\),o\.fs\?L\('на месте','joyida'\):''\]\.filter\(Boolean\)\.join\(' · '\)/.test(fn('crDoneRow')), 'crDoneRow склеивает непустые части (в «Моих заказах» с датой)');
 });
 
 await t('«Товары» в два уровня: сначала только категории со счётчиком, внутри категории её товары, название и «Добавить товар»', () => {
@@ -8214,7 +8214,7 @@ await t('меню: значки по одному правилу: пункт —
   assert.ok(/const subSum=subs=>subs\.reduce\(\(a,x\)=>a\+\(Number\(x\[2\]\)\|\|0\),0\)/.test(html), 'сумма пунктов считается одним местом');
   const mg = fn('menuGroups');
   assert.ok(/k:'seller'[^\n]*b:open\?subSum\(sellerSubs\(\)\.filter\(x=>x\[0\]!=='calls'&&x\[0\]!=='aord'\)\):0/.test(mg), 'число строки «Моя компания» — сумма её вкладок, кроме «По звонку» (там просто список, не тревога) и «От агентов» (те же заказы уже в «Заказах»)');
-  assert.ok(/k:'courier'[^\n]*b:subSum\(crTabs\(\)\.filter\(x=>x\[0\]!=='calls'\)\)/.test(mg), 'число строки «Доставка» — сумма её вкладок, кроме «Новых заказов»');
+  assert.ok(/k:'courier'[^\n]*b:subSum\(crTabs\(\)\.filter\(x=>x\[0\]!=='calls'&&x\[0\]!=='orders'\)\)/.test(mg), 'число строки «Доставка» — сумма её вкладок, кроме «По звонку» и «Моих заказов» (там просто списки)');
   assert.ok(/k:'inbox'[^\n]*b:subSum\(inboxTabs\(\)\)/.test(mg), 'число строки «Входящие» — сумма её вкладок');
   assert.ok(!/k:'seller'[^\n]*newCount\(\)/.test(mg) && !/k:'courier'[^\n]*crFree\(\)/.test(mg), 'у строк больше нет своих отдельных формул');
   assert.ok(/const menuTotal=\(\)=>menuGroups\(\)\.reduce/.test(html) && /i\.k==='shop'\|\|i\.k==='mine'\?0:/.test(html), '☰ считается по тем же строкам, кроме каталога и заказов покупателя');
@@ -8315,7 +8315,7 @@ await t('«О нас»: пункт меню последний и виден в�
     }
   }
   assert.equal(imgs, 24, 'двадцать четыре экрана со снимками');
-  assert.equal(text, 11, 'одиннадцать текстовых разделов: «Доставка из другого региона» и «Стать продавцом» у покупателя, «Продажа на месте» и «Новые заказы» у доставщика, «Дальняя доставка после оплаты», «Заказы Базара» и «Отчёты, база и настройки» у продавца, «Отправка в Навои» у склада, «Склад и Базары», «Деньги, аналитика и площадка» и «Заявки продавцов» у владельца');
+  assert.equal(text, 12, 'двенадцать текстовых разделов: «Доставка из другого региона» и «Стать продавцом» у покупателя, «Мои заказы», «Продажа на месте» и «Новые заказы» у доставщика, «Дальняя доставка после оплаты», «Заказы Базара» и «Отчёты, база и настройки» у продавца, «Отправка в Навои» у склада, «Склад и Базары», «Деньги, аналитика и площадка» и «Заявки продавцов» у владельца');
   // комиссия в блоке продавца описана без процента
   assert.ok(!/\d\s*%/.test(JSON.stringify(ROLES.find(x => x.k === 'seller'))), 'в блоке продавца нет числа процентов');
   // каждый снимок используется: лишних файлов нет
@@ -15668,7 +15668,7 @@ await t('отмена продажи: экран в приложении под�
   for (const a of ['svopen', 'svx', 'svmode', 'svback', 'svgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
   assert.ok(/t\.dataset\.svwhy!==undefined\)\{if\(S\.sv\)S\.sv\.why=t\.value\}/.test(html), 'поле причины сохраняется');
   assert.ok(/if\(o\.fs&&\(o\.status==='done'\|\|o\.status==='cancelled'&&o\.vd\)\)return pk\+svBtn\(o,'admin'\)/.test(html), 'кнопка в карточке продавца');
-  assert.ok(/if\(o\.fs&&o\.mine&&\(o\.status==='done'\|\|o\.status==='cancelled'\)\)return svBtn\(o,'courier'\)/.test(html), 'кнопка в карточке доставщика');
+  assert.ok(/if\(o\.mine&&o\.status==='done'\)return crInvBtns\(o\)\+\(o\.fs\?svBtn\(o,'courier'\):''\);/.test(html) && /if\(o\.fs&&o\.mine&&o\.status==='cancelled'\)return svBtn\(o,'courier'\)/.test(html), 'кнопка в карточке доставщика (рядом с накладной)');
   assert.ok(/sv:null/.test(html.match(/function resetShopState[\s\S]*?\n\}/)[0]) || (html.match(/sv:null/g) || []).length >= 2, 'состояние шторки сбрасывается вместе с магазином');
   assert.ok(/r\.k==='vs'/.test(html) && /ret:L\(|ret:\s*L\(|'ret'/.test(html), 'строки «отмена» видны в кассе и журнале склада');
   assert.ok(/o\.vd\?'<div class="note">❌ /.test(html) && /Отменено сегодня/.test(html), 'в карточке видно, кто и когда отменил');
@@ -16610,18 +16610,18 @@ const crTop = name => {
   const rest = crHtml.slice(m.index), e = rest.search(/\n(?![ \t}\n)\]])/);
   return e < 0 ? rest : rest.slice(0, e);
 };
-const CR_NAMES = ['crTabs', 'crFree', 'crLimHit', 'dlName', 'hmTxt', 'payShort', 'PAYN', 'crDoneRow', 'crTodayHTML', 'crMoneyHTML', 'crTopHTML', 'courierOpen', 'csScope', 'csBase', 'csRange', 'CS_DAYS', 'csRowHTML', 'csChartHTML', 'csHeroHTML', 'csOpenHTML', 'csRingHTML', 'csTtl', 'csChipsHTML', 'csWaitHTML', 'csSinceHTML', 'csListHTML', 'crTurnHTML', 'crStatsHTML', 'bkLink', 'crcStats', 'crcProd', 'crCallsApply',
+const CR_NAMES = ['crTabs', 'crMine', 'crIvAskHTML', 'CMY_ST', 'crMyKey', 'crMyHit', 'crMySegHTML', 'crMyHTML', 'crMyListHTML', 'crFree', 'crLimHit', 'dlName', 'hmTxt', 'payShort', 'PAYN', 'crDoneRow', 'crTodayHTML', 'crMoneyHTML', 'crTopHTML', 'courierOpen', 'csScope', 'csBase', 'csRange', 'CS_DAYS', 'csRowHTML', 'csChartHTML', 'csHeroHTML', 'csOpenHTML', 'csRingHTML', 'csTtl', 'csChipsHTML', 'csWaitHTML', 'csSinceHTML', 'csListHTML', 'crTurnHTML', 'crStatsHTML', 'bkLink', 'crcStats', 'crcProd', 'crCallsApply',
   'repBuckets', 'readHTML', 'rankHTML', 'deltaHTML', 'ordTxt', 'ruPl', 'cCompact', 'niceMax', 'fDay', 'jrDate', 'itemRow', 'MO_S_RU', 'mShort', 'mFull', 'MO_F_RU', 'dShort', 'readTxt'];
 function crEnv(lang, over) {
   const S0 = Object.assign({
     view: 'courier', admin: false, did: 'd1', auth: true, courier: { id: 'k1' }, hub: { me: { agent: true } }, ons: { open: false }, sv: null, sellerTab: 'dstat',
-    cr: { ok: true, tab: 'today', mt: 'turn', dx: {}, oth: false, orders: [], calls: [], cash: 0, lim: 0, late: 0, ask: 0, nvn: 0, soon: 0, dl: 1, cs: '', dbt: { ok: true, total: 0, overdue: 0, late: 0, open: null, det: null }, pay: null },
+    cr: { ok: true, tab: 'today', mt: 'turn', dx: {}, oth: false, my: { st: 'go', days: 7, q: '', lim: 20, data: null, dk: '', err: false, dx: {} }, orders: [], calls: [], cash: 0, lim: 0, late: 0, ask: 0, nvn: 0, soon: 0, dl: 1, cs: '', dbt: { ok: true, total: 0, overdue: 0, late: 0, open: null, det: null }, pay: null },
     cs: { days: 7, scope: 'mine', lim: 10, data: null, dk: '', err: false, seq: 0, open: {}, sel: -1 }, prod: { items: [] }
   }, over || {});
   const rec = { cards: [], calls: [] };
   const mkRec = n => (...a) => { rec.calls.push([n, ...a]); };
   const f = new Function('S', 'orderCard', 'loadingHTML', 'debtsHTML', 'crCashHTML', 'onsCan', 'xbtn', 'newOns', 'go', 'paintCrTabs', 'paintCourier', 'loadCrDebts', 'loadCrCash', 'loadCfg', 'loadCrCalls', 'loadCrStats', 'clearTimeout', 'window', 'navTg', 'renderNav',
-    crShared + ';setLang(' + JSON.stringify(lang) + ');const uiSeller=()=>!!S.admin&&!S.as;' + CR_NAMES.map(crTop).join('\n') + '\nreturn {crTabs,crTodayHTML,crMoneyHTML,crTopHTML,crStatsHTML,crTurnHTML,csRingHTML,csRowHTML,crDoneRow,courierOpen,crcStats,crCallsApply};')(
+    crShared + ';setLang(' + JSON.stringify(lang) + ');const uiSeller=()=>!!S.admin&&!S.as;' + CR_NAMES.map(crTop).join('\n') + '\nreturn {crMyHTML,crMyKey,crTabs,crTodayHTML,crMoneyHTML,crTopHTML,crStatsHTML,crTurnHTML,csRingHTML,csRowHTML,crDoneRow,courierOpen,crcStats,crCallsApply};')(
     S0, o => { rec.cards.push(o.id); return '<div class="oc" data-id="' + o.id + '"></div>'; }, () => '<div class="empty">load</div>', () => '<div id="debts"></div>', () => '<div id="cashhist"></div>', () => S0.view === 'courier' && S0.hub.me.agent === true, k => '<button data-act="xport" data-v="' + k + '"></button>',
     () => ({ open: false }), mkRec('go'), mkRec('paintCrTabs'), mkRec('paintCourier'), mkRec('loadCrDebts'), mkRec('loadCrCash'), mkRec('loadCfg'), mkRec('loadCrCalls'), mkRec('loadCrStats'), () => {}, { scrollTo: () => {} }, () => !!S0.navTg, mkRec('renderNav'));
   return Object.assign(f, { S: S0, rec });
@@ -16630,7 +16630,7 @@ const crOrd = (id, status, over) => Object.assign({ id, status, mode: 'delivery'
 
 await t('доставка: настоящий код — «Оборот» открыт по умолчанию, строка лимита в «Кассе», «Деньги» перерисовываются при приходе оборота, шаг «Назад» без значения, подсказки про «Заказы»', async () => {
   // начальное состояние экрана берём из настоящей функции, а не из заготовки теста
-  const nc = new Function('newDebts', crTop('newCour') + '\nreturn newCour;')(() => ({ open: null }));
+  const nc = new Function('newDebts', crTop('newCrMy') + '\n' + crTop('newCour') + '\nreturn newCour;')(() => ({ open: null }));
   assert.deepEqual([nc().tab, nc().mt], ['hub', 'turn'], 'список разделов, в «Деньгах» открыт «Оборот»');
   // «Касса»: строка с лимитом и сроком сдачи (раньше жила в большой карточке)
   const cashHtml = (lang, c) => {
@@ -16671,7 +16671,7 @@ await t('доставка: настоящий код — «Оборот» отк
   assert.ok(crHtml.includes("{img:'cr-today',h:['Продажа','Sotuv'],cap:['Продажа: заказы на сегодня','Sotuv: bugungi buyurtmalar']"), '«О нас»: картинка «Продажа» подписана новым именем (RU и UZ)');
   // README: новые названия вкладок, старые только как «раньше»
   const rdm = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  assert.ok(rdm.includes('Вкладки: «Продажа», «По звонку», «Деньги» (по-узбекски «Sotuv», «Qoʻngʻiroq», «Pul»)') && rdm.includes('`crTabs` даёт `today` («Продажа»), `calls` («По звонку», условно) и `money` («Деньги»)'), 'README: вкладки доставщика названы по-новому');
+  assert.ok(rdm.includes('Вкладки: «Продажа», «Мои заказы», «По звонку», «Деньги» (по-узбекски «Sotuv», «Buyurtmalarim», «Qoʻngʻiroq», «Pul»)') && rdm.includes('`crTabs` даёт `today` («Продажа»), `orders` («Мои заказы»), `calls` («По звонку», условно) и `money` («Деньги»)'), 'README: вкладки доставщика названы по-новому');
 });
 
 await t('«Оборот»: у заказа «в долг» красная метка «В долг», после погашения зелёная «Долг закрыт» (RU и UZ); у наличных и отменённых метки долга нет', () => {
@@ -16815,20 +16815,20 @@ await t('Кольцо из дуг («Продажи и заказы»): прос
 await t('доставка: вкладки в один ряд — Продажа, Заказы (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
   const names = f => f.crTabs().map(x => x[0]);
   const ru = crEnv('ru');
-  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Продажа'], ['calls', 'По звонку'], ['money', 'Деньги'], ['goals', 'Мои цели']], 'агент: четыре вкладки, «Итогов» нет; «Мои цели» есть всегда');
-  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Sotuv', 'Qoʻngʻiroq', 'Pul', 'Maqsadlarim']);
+  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Продажа'], ['orders', 'Мои заказы'], ['calls', 'По звонку'], ['money', 'Деньги'], ['goals', 'Мои цели']], 'агент: пять вкладок, «Итогов» нет; «Мои заказы» и «Мои цели» есть всегда');
+  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Sotuv', 'Buyurtmalarim', 'Qoʻngʻiroq', 'Pul', 'Maqsadlarim']);
   const plain = crEnv('ru', { hub: { me: {} } });
-  assert.deepEqual(names(plain), ['today', 'money', 'goals'], 'без права записывать вкладки «Заказы» нет');
+  assert.deepEqual(names(plain), ['today', 'orders', 'money', 'goals'], 'без права записывать вкладки «По звонку» нет, «Мои заказы» есть');
   plain.S.cr.calls = [{ id: 'q1' }, { id: 'q2' }];
-  assert.deepEqual([names(plain), plain.crTabs()[1][2]], [['today', 'calls', 'money', 'goals'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
+  assert.deepEqual([names(plain), plain.crTabs()[2][2]], [['today', 'orders', 'calls', 'money', 'goals'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
   // значки: «Продажа» — заказы без доставщика; «Деньги» — вопросы по сдаче, просрочка и просроченные должники (красный значок)
   const e = crEnv('ru');
-  e.S.cr.orders = [crOrd('N-1', 'ready'), crOrd('N-2', 'ready', { crn: 'Азиз' }), crOrd('N-3', 'ready'), crOrd('N-4', 'done')];
+  e.S.cr.orders = [crOrd('N-1', 'ready'), crOrd('N-2', 'ready', { crn: 'Азиз' }), crOrd('N-3', 'ready'), crOrd('N-4', 'done'), crOrd('N-5', 'ready', { crn: 'Рустам', mine: true }), crOrd('N-6', 'done', { crn: 'Рустам', mine: true })];
   Object.assign(e.S.cr, { ask: 2, late: 3 }); e.S.cr.dbt.late = 4;
   const tb = e.crTabs();
-  assert.deepEqual([tb[0][2], tb[2][2], tb[2][3], tb.length], [2, 7, 'warn', 4], 'свободных 2; к деньгам 2 вопроса + просрочка + 4 должника = 7');
+  assert.deepEqual([tb[0][2], tb[1][2], tb[3][2], tb[3][3], tb.length], [2, 1, 7, 'warn', 5], 'свободных 2; «Мои заказы» — сколько везу (1); к деньгам 2 вопроса + просрочка + 4 должника = 7');
   e.S.cr.late = 0; e.S.cr.ask = 0; e.S.cr.dbt.late = 0;
-  assert.equal(e.crTabs()[2][2], 0, 'всё спокойно — значка нет (ноль не рисуется)');
+  assert.equal(e.crTabs()[3][2], 0, 'всё спокойно — значка нет (ноль не рисуется)');
   // старые названия вкладок
   const o = crEnv('ru');
   o.courierOpen('cash'); assert.deepEqual([o.S.cr.tab, o.S.cr.mt], ['money', 'cash']);
@@ -16848,7 +16848,7 @@ await t('доставка: разделы списком сверху вниз �
   const mk = (lang, over) => {
     const S0 = Object.assign({ ons: { open: false }, hub: { me: { agent: true } }, cfg: { shop: { name: 'Ун' } }, view: 'courier', cr: { tab: 'hub', calls: [{ id: 'q1' }, { id: 'q2' }, { id: 'q3' }], orders: [crOrd('N-1', 'ready'), crOrd('N-2', 'ready')], ask: 2, late: 1, dbt: { late: 1 } } }, over || {});
     const els = { '#ctabs': { innerHTML: 'старое' }, '#ctitle': { textContent: '', hidden: false } }; const rec = [];
-    const top = ['CR_IC', 'crFree', 'crTabs', 'paintCrTabs'].map(crTop).join('\n');
+    const top = ['CR_IC', 'crMine', 'crFree', 'crTabs', 'paintCrTabs'].map(crTop).join('\n');
     const hub = ['badgeHTML', 'HUB_CHEV', 'hubRowHTML', 'hubHTML'].map(k => { const i = crHtml.indexOf('const ' + k + '='); return crHtml.slice(i, crHtml.indexOf('\n', i)); }).join('\n');
     const f = new Function('S', '$', 'micon', 'onsCan', 'renderNav',
       crShared + ';setLang(' + JSON.stringify(lang) + ');' + hub + '\n' + top + '\nreturn paintCrTabs;')(
@@ -16858,12 +16858,12 @@ await t('доставка: разделы списком сверху вниз �
   const r = mk('ru');
   const rows = [...r.html.matchAll(/<button type="button" class="hubr" data-act="crtab" data-v="(\w+)"><svg class="mic" data-k="(\w+)"><\/svg><span>([^<]+)<\/span>(?: <span class="badge( bad)?">(\d+)<\/span>)?<svg[^>]*class="chev"/g)].map(m => [m[1], m[2], m[3], m[4] ? 'bad' : '', m[5] || '']);
   assert.ok(r.html.startsWith('<div class="hubl" role="list" aria-label="Разделы">'), 'список разделов');
-  assert.deepEqual(rows, [['today', 'store', 'Продажа', '', '2'], ['calls', 'clip', 'По звонку', '', '3'], ['money', 'coin', 'Деньги', 'bad', '4'], ['goals', 'target', 'Мои цели', '', '']], 'строки сверху вниз: значок, слово, число (красное у «Денег», как раньше), стрелка');
+  assert.deepEqual(rows, [['today', 'store', 'Продажа', '', '2'], ['orders', 'inbox', 'Мои заказы', '', ''], ['calls', 'clip', 'По звонку', '', '3'], ['money', 'coin', 'Деньги', 'bad', '4'], ['goals', 'target', 'Мои цели', '', '']], 'строки сверху вниз: значок, слово, число (красное у «Денег», как раньше), стрелка');
   assert.deepEqual(r.rec, ['nav'], 'после рисования списка перерисована полоска меню');
   assert.equal(r.els['#ctitle'].textContent, 'Ун', 'на экране компании заголовок — название компании');
-  const uz = mk('uz'); assert.ok(uz.html.includes('aria-label="Boʻlimlar"') && ['Sotuv', 'Qoʻngʻiroq', 'Pul', 'Maqsadlarim'].every(w => uz.html.includes('<span>' + w + '</span>')), 'узбекские слова');
+  const uz = mk('uz'); assert.ok(uz.html.includes('aria-label="Boʻlimlar"') && ['Sotuv', 'Buyurtmalarim', 'Qoʻngʻiroq', 'Pul', 'Maqsadlarim'].every(w => uz.html.includes('<span>' + w + '</span>')), 'узбекские слова');
   const two = mk('ru', { hub: { me: {} }, cr: { tab: 'hub', calls: [], orders: [], ask: 0, late: 0, dbt: { late: 0 } } });
-  assert.equal((two.html.match(/<button /g) || []).length, 3, 'без права записывать — три строки: «Продажа», «Деньги» и «Мои цели»');
+  assert.equal((two.html.match(/<button /g) || []).length, 4, 'без права записывать — четыре строки: «Продажа», «Мои заказы», «Деньги» и «Мои цели»');
   assert.ok(!/class="badge/.test(two.html), 'нет чисел — нет кружков');
   const sec = mk('ru', { cr: { tab: 'calls', calls: [], orders: [], ask: 0, late: 0, dbt: { late: 0 } } });
   assert.equal(sec.html, '', 'в разделе списка нет'); assert.equal(sec.els['#ctitle'].textContent, 'По звонку', 'заголовок — название раздела');
@@ -16873,7 +16873,7 @@ await t('доставка: разделы списком сверху вниз �
   assert.ok(rdUser.includes('Доставка открывается на списке разделов: по строке на раздел во всю ширину, сверху вниз;') && rdUser.includes('Когда открыта форма продажи или записи, списка нет.'), 'README (пользователь): как выглядят разделы доставщика');
   assert.ok(rdDev.includes("экран компании `S.cr.tab='hub'`") && rdDev.includes('`paintCrTabs()` рисует в `#ctabs` список `hubHTML()`') && !rdDev.includes('repSwitchHTML'), 'README (разработчик): hub, paintCrTabs, переключателя отчётов');
   // в коде и в стилях
-  assert.ok(/const CR_IC=\{today:'store',calls:'clip',money:'coin',goals:'target'\}/.test(crHtml) && ['store', 'clip', 'coin', 'target'].every(k => new RegExp("\\n\\s*" + k + ":'<|[{,]" + k + ":'<").test(crHtml.slice(crHtml.indexOf('const MIC='), crHtml.indexOf('const MIC=') + 9000))), 'значки есть в наборе MIC');
+  assert.ok(/const CR_IC=\{today:'store',orders:'inbox',calls:'clip',money:'coin',goals:'target'\}/.test(crHtml) && ['store', 'inbox', 'clip', 'coin', 'target'].every(k => new RegExp("\\n\\s*" + k + ":'<|[{,]" + k + ":'<").test(crHtml.slice(crHtml.indexOf('const MIC='), crHtml.indexOf('const MIC=') + 9000))), 'значки есть в наборе MIC');
   const css = crHtml.slice(0, crHtml.indexOf('</style>'));
   assert.ok(/\.hubr\{[^}]*display:flex;align-items:center;[^}]*width:100%;min-height:56px;/.test(css) && /\.hubr \.chev\{/.test(css), 'строка во всю ширину, стрелка справа');
   assert.ok(/\.crseg i,\.crsw i,\.crn1 i\{/.test(css) && /\.crseg i\.w,\.crsw i\.w,/.test(css) && !/crrows/.test(css), 'кружок числа общий, правил .crrows нет');
@@ -18556,6 +18556,109 @@ await t('новая точка агента принимается сама, к�
   assert.equal((await agStats()).pts, 1, 'идёт в цель «Новые точки»');
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   assert.ok(html.includes('Если не успеете, точка примется сама, когда покупатель впервые получит заказ.') && html.includes("L('засчитываются после проверки или первой выдачи'"), 'тексты');
+});
+
+/* ---------- «Мои заказы» доставщика и накладная покупателю ---------- */
+await t('«Мои заказы» доставщика: везу, доставлено и отменено за период, поиск, чужие не видны; в заказе есть флаг «покупатель в боте», служебных полей нет', async () => {
+  await stockWorld();
+  await hire(DRV, 'Рустам'); await hire(DRV2, 'Азиз');
+  const A = newUser(), B = newUser();
+  const o1 = await readyDelivery(A, CART), o2 = await readyDelivery(B, CART);
+  assert.equal((await drvTake(o1.id)).status, 200);
+  assert.equal((await drvTake(o2.id)).status, 200);
+  const my = async (qs, init) => { const r = await call('GET', '/api/courier/my' + qs, { init: init || iR() }); assert.equal(r.status, 200); return jsonOf(r); };
+  let m = await my('?st=go');
+  assert.deepEqual([m.st, m.n.go, m.n.done, m.n.x, m.orders.map(x => x.id).sort().join()], ['go', 2, 0, 0, [o1.id, o2.id].sort().join()], 'везу два заказа');
+  assert.equal((await my('?st=go&q=' + encodeURIComponent(o2.id))).orders.map(x => x.id).join(), o2.id, 'поиск по номеру');
+  assert.equal((await drvDone(o1.id, { m: 'cash' })).status, 200);
+  m = await my('?st=done&days=7');
+  assert.deepEqual([m.n.go, m.n.done, m.sum, m.found, m.more, m.orders.map(x => x.id).join()], [1, 1, o1.total, 1, false, o1.id], 'доставленный ушёл из «Везу» в «Доставлено», сумма за период');
+  const d = m.orders[0];
+  assert.deepEqual([d.status, d.mine, d.bot, d.uid, d.cm], ['done', true, 1, undefined, undefined], 'полный заказ: покупатель в боте, без служебных полей');
+  assert.ok(Array.isArray(d.items) && d.items.length > 0, 'с товарами для накладной');
+  assert.equal((await my('?st=done&days=1')).n.done, 1, 'сегодня тоже');
+  assert.equal((await my('?st=done&q=' + encodeURIComponent('нет такого'))).orders.length, 0, 'поиск без совпадений');
+  assert.equal((await my('?st=done&q=' + encodeURIComponent(o1.id.toLowerCase()))).orders.length, 1, 'поиск без учёта регистра');
+  // другой доставщик чужих заказов не видит; неверные значения — по умолчанию
+  const m2 = await my('?st=done', iR2());
+  assert.deepEqual([m2.n.go, m2.n.done, m2.orders.length], [0, 0, 0], 'чужие заказы не видны');
+  const bad = await my('?st=zzz&days=5&lim=99999');
+  assert.deepEqual([bad.st, bad.days], ['go', 7]);
+  // не доставщик — нельзя
+  assert.equal((await call('GET', '/api/courier/my', { init: A.init() })).status, 403);
+});
+
+await t('накладная покупателю файлом через бот: только свой выданный заказ, покупатель в боте, не чаще раза в минуту; если бот не смог — можно сразу ещё раз', async () => {
+  await stockWorld();
+  await hire(DRV, 'Рустам'); await hire(DRV2, 'Азиз');
+  const A = newUser();
+  const o = await readyDelivery(A, CART);
+  const inv = (id, init) => crq(null, 'POST', '/api/courier/inv', init || iR(), { id });
+  assert.equal((await drvTake(o.id)).status, 200);
+  assert.equal((await inv(o.id)).status, 409, 'ещё не выдан');
+  assert.equal((await drvDone(o.id, { m: 'cash' })).status, 200);
+  assert.equal((await inv(o.id, iR2())).status, 403, 'чужой заказ');
+  assert.equal((await inv('Z-NOPE1')).status, 404);
+  assert.equal((await inv('../x')).status, 404);
+  tgDocFail = true;
+  assert.equal((await inv(o.id)).status, 502, 'бот не смог отправить');
+  tgDocFail = false;
+  tgLog = [];
+  const r = await inv(o.id);
+  assert.equal(r.status, 200, 'после неудачи можно сразу ещё раз');
+  const doc = lastTg('sendDocument');
+  assert.ok(doc, 'файл отправлен');
+  assert.equal(doc.payload.chat_id, String(A.u.id), 'покупателю');
+  assert.equal(doc.file.name, 'nakladnaya-' + o.id + '.html');
+  assert.ok(doc.payload.caption.includes('Накладная № ' + o.id), doc.payload.caption);
+  assert.equal((await inv(o.id)).status, 429, 'второй раз сразу нельзя');
+  assert.equal(tgAll('sendDocument').length, 1);
+});
+
+await t('«Мои заказы» на экране: вкладки с числами (0 тоже), период только у доставленных и отменённых, поиск, пустые состояния, «Показать ещё»; накладная в карточке и подсказка после выдачи', async () => {
+  const e = crEnv('ru');
+  const c = e.S.cr;
+  c.tab = 'orders';
+  c.orders = [crOrd('N-1', 'ready', { crn: 'Рустам', mine: true, name: 'Дилноза' }), crOrd('N-2', 'ready'), crOrd('N-3', 'ready', { crn: 'Рустам', mine: true, name: 'Бахром' })];
+  let h = e.crMyHTML();
+  assert.deepEqual([...h.matchAll(/data-act="cmyst" data-v="(\w+)" aria-pressed="(\w+)">([^<]+) <i>(\d+)<\/i>/g)].map(m => [m[1], m[2], m[3], m[4]]), [['go', 'true', 'Везу', '2'], ['done', 'false', 'Доставлено', '0'], ['x', 'false', 'Отменено', '0']], 'три вкладки, числа видны и при нуле');
+  assert.ok(!/data-act="cmydays"/.test(h), 'у «Везу» периода нет: это то, что сейчас');
+  assert.ok(/id="cmyq"/.test(h) && /placeholder="Покупатель, телефон или № заказа"/.test(h), 'поиск');
+  assert.deepEqual(e.rec.cards, ['N-1', 'N-3'], 'в «Везу» полные карточки своих заказов с кнопками');
+  e.rec.cards.length = 0; c.my.q = 'бах';
+  e.crMyHTML(); assert.deepEqual(e.rec.cards, ['N-3'], 'поиск по имени без учёта регистра');
+  c.my.q = 'zzz'; assert.ok(e.crMyHTML().includes('Ничего не найдено'));
+  c.my.q = ''; c.orders = [];
+  assert.ok(e.crMyHTML().includes('Сейчас вы ничего не везёте'), 'пусто — понятная подсказка');
+  // доставленные: период, загрузка, список строками с датой, сумма, «Показать ещё»
+  c.my.st = 'done';
+  h = e.crMyHTML();
+  assert.deepEqual([...h.matchAll(/data-act="cmydays" data-v="(\d+)" aria-pressed="(\w+)">([^<]+)</g)].map(m => [m[1], m[2], m[3]]), [['1', 'false', 'Сегодня'], ['7', 'true', '7 дней'], ['30', 'false', '30 дней'], ['365', 'false', 'Год']]);
+  assert.ok(h.includes('<div class="empty">load</div>'), 'пока не пришло — загрузка');
+  c.my.err = true; assert.ok(e.crMyHTML().includes('data-act="cmyretry"'), 'ошибка — «Повторить»');
+  c.my.err = false;
+  c.my.data = { n: { go: 0, done: 2, x: 1 }, sum: 300000, more: true, orders: [crOrd('D-1', 'done', { mine: true, pay: { m: 'cash' }, total: 100000, statusAt: '2026-12-10T09:05:00.000Z' }), crOrd('D-2', 'done', { mine: true, pay: { m: 'credit' }, total: 200000 })] };
+  c.my.dk = e.crMyKey();
+  h = e.crMyHTML();
+  assert.ok(h.includes('За период: 2 заказа · 300 000 сум'), 'сумма за период');
+  assert.equal((h.match(/data-act="crdone"/g) || []).length, 2, 'строки, раскрываются нажатием');
+  assert.ok(/D-1 · 10 дек\.?, 1[0-9]:05/.test(nb(h)) || /D-1 · [^<]*дек/.test(nb(h)), 'в строке дата, а не только время: ' + nb(h).slice(0, 400));
+  assert.ok(h.includes('data-act="cmymore"'), '«Показать ещё»');
+  assert.ok(/<button[^>]*data-v="x"[^>]*>Отменено <i>1<\/i>/.test(h), 'числа из ответа сервера');
+  c.my.data = { n: { go: 0, done: 0, x: 0 }, sum: 0, more: false, orders: [] };
+  assert.ok(e.crMyHTML().includes('За этот период доставленных заказов нет'));
+  c.my.st = 'x'; c.my.dk = e.crMyKey();
+  assert.ok(e.crMyHTML().includes('За этот период отменённых заказов нет'));
+  // узбекский
+  const u = crEnv('uz'); u.S.cr.tab = 'orders';
+  assert.ok(['Yetkazyapman', 'Yetkazildi', 'Bekor qilingan', 'Xaridor, telefon yoki buyurtma №'].every(w => u.crMyHTML().includes(w)), 'узбекские слова');
+  // в коде: накладная в карточке выданного заказа, подсказка после выдачи, запрос «Файлом в бот», поле поиска не перерисовывается
+  const fnc = n => crTop(n);
+  assert.ok(/href="'\+esc\(onsShareUrl\(\{order:o\}\)\)\+'"/.test(fnc('crInvBtns')) && /o\.bot\?'<button type="button" class="btn ghost sm" data-act="crinv"/.test(fnc('crInvBtns')), 'две кнопки: через Telegram и файлом в бот (если покупатель в боте)');
+  assert.ok(/S\.cr\.iv=id;/.test(fnc('crDone')) && /h\+=crIvAskHTML\(\);/.test(fnc('crTodayHTML')), 'после «Доставлен покупателю» сверху подсказка отправить накладную');
+  assert.ok(/api\('POST','\/api\/courier\/inv',\{id,lang:/.test(fnc('crInv')) && /api\('GET','\/api\/courier\/my\?'/.test(fnc('loadCrMy')), 'запросы');
+  assert.ok(/l\.innerHTML=crMyListHTML\(\);if\(g\)g\.innerHTML=crMySegHTML\(\);/.test(fnc('paintCrMy')), 'при вводе в поиск перерисовываются только список и числа');
+  for (const a of ['cmyst', 'cmydays', 'cmymore', 'cmyretry', 'crinv', 'crivno']) assert.ok(crHtml.includes("a==='" + a + "'"), 'обработчик ' + a);
 });
 
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
