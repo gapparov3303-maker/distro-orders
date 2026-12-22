@@ -12044,7 +12044,7 @@ await t('заказы продавца: при каждом заходе во в
   assert.ok(/sellerTab:'hub',filter:'',/.test(html), 'при запуске этап не выбран: его выберет экран заказов');
   const src = html.slice(html.indexOf('function sellerOpen('), html.indexOf('function paintSeller('));
   const mk = () => {
-    const S = { sellerTab: 'orders', filter: 'closed', of: { day: 'tom' }, oag: 'k1', oq: 'bek', osq: true, opo: 'day', otm: true, sc: 1, spanel: 'x', op: 'st', pay: null, cp: null, pcat: '', view: 'seller', dbt: { open: 1 }, dv: {}, tr: {}, jrOpen: false };
+    const S = { sellerTab: 'orders', filter: 'closed', of: { dd: 'tom' }, oag: 'k1', oq: 'bek', osq: true, opo: 'dd', otm: true, sc: 1, spanel: 'x', op: 'st', pay: null, cp: null, pcat: '', view: 'seller', dbt: { open: 1 }, dv: {}, tr: {}, jrOpen: false };
     const calls = [], stub = n => () => calls.push(n);
     const f = new Function('S', 'go', 'paintTabs', 'paintSeller', 'loadStock', 'loadJournal', 'loadReport', 'loadDebts', 'loadCouriers', 'loadTrash', 'loadSellerCalls', 'loadCrStats', 'window',
       src + '\nreturn sellerOpen;')(S, stub('go'), stub('tabs'), stub('paint'), stub('stock'), stub('journal'), stub('report'), stub('debts'), stub('couriers'), stub('trash'), stub('calls'), stub('dstat'), { scrollTo() {} });
@@ -13077,11 +13077,11 @@ await t('заказы продавца: этапы сверху, «Фильтр 
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('const ordAct='), i1 = html.indexOf('/* ---------- оплата при выдаче и долги ---------- */');
   assert.ok(i0 > 0 && i1 > i0, 'блок «Заказов» найден');
-  const make = (S, L) => new Function('S', 'L', 'ICO', 'xtoolsHTML', 'ymd', 'shopNow', 'money', 'orderCard', '$', 'paintSeller', 'esc', 'fDay', 'hintD', 'PAYN', 'agOrd', 'noWhen',
-    html.slice(i0, i1) + '\nreturn {ordCounts,ordStage,ordList,ordRows,ordBarHTML,ordPanelHTML,ordersHTML,ordFiltN,ordFiltTxt,ordTotTxt,ordInfo,ordPass};')(
+  const make = (S, L) => new Function('S', 'L', 'ICO', 'xtoolsHTML', 'ymd', 'shopNow', 'money', 'orderCard', '$', 'paintSeller', 'esc', 'fDay', 'hintD', 'PAYN', 'agOrd', 'noWhen', 'SHOP_TZ',
+    html.slice(i0, i1) + '\nreturn {ordCounts,ordStage,ordList,ordRows,ordBarHTML,ordPanelHTML,ordersHTML,ordFiltN,ordFiltTxt,ordTotTxt,ordInfo,ordPass,ordDates};')(
     S, L || ((ru, uz) => ru), { filt: '<i filt>', chev: '<i chev>', srch: '<i srch>' }, () => '<div class="xtools">X</div>', d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), () => new Date(2026, 0, 2, 12), x => x + ' сум', (o, m) => '<card ' + o.id + ' ' + m + '>', () => null, () => {},
     x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4), (ru, uz) => '<div class="hint">' + ru + '</div>',
-    { cash: ['Наличные', 'Naqd'], card: ['Карта', 'Karta'], bank: ['Перечисление', 'Oʻtkazma'], credit: ['В долг', 'Qarzga'] }, () => [], () => false);
+    { cash: ['Наличные', 'Naqd'], card: ['Карта', 'Karta'], bank: ['Перечисление', 'Oʻtkazma'], credit: ['В долг', 'Qarzga'] }, () => [], () => false, 5);
   const od = (id, status, day, x) => Object.assign({ id, status, pickupAt: (day || '2026-01-02') + 'T10:00', createdAt: '2026-01-0' + id + 'T08:00', total: 100 * Number(id), mode: 'pickup', name: 'Имя' + id, phone: '+99890000000' + id }, x);
   const all = () => [od('1', 'new', '', { mode: 'delivery', tn: 'Кармана' }), od('2', 'new', '2026-01-03', { mode: 'delivery', tn: 'Навои' }), od('3', 'accepted', '', { crn: 'Шерзод', cr: 'c1' }), od('4', 'ready', '2026-01-03', { mode: 'delivery', tn: 'Кармана' }),
     od('5', 'done', '', { pay: { m: 'cash' } }), od('6', 'cancelled'), od('7', 'done', '', { pay: { m: 'credit' }, dop: 1, tn: 'Кармана' })];
@@ -13111,7 +13111,7 @@ await t('заказы продавца: этапы сверху, «Фильтр 
   // панель: семь пунктов одной строкой, раскрыт один
   h = make(S1({ op: 'st', filter: 'closed' })).ordPanelHTML();
   const rows = [...h.matchAll(/data-act="ofrow" data-v="(\w+)" aria-expanded="(\w+)"[^>]*><span>([^<]+)<\/span><b>([^<]*)<\/b>/g)].map(m => m.slice(1).join('|'));
-  assert.deepEqual(rows, ['day|false|Когда выдать|Любой день', 'mode|false|Доставка или самовывоз|Все', 'pay|false|Оплата|Любая', 'terr|false|Район или город|Все районы', 'ag|false|Агент|Все заказы', 'cr|false|Доставщик|Все', 'sum|false|Сумма заказа|Любая'], 'все семь пунктов строками со своим значением, даже без агентов');
+  assert.deepEqual(rows, ['od|false|Дата заказа|Любая', 'dd|false|Дата выдачи|Любая', 'mode|false|Доставка или самовывоз|Все', 'pay|false|Оплата|Любая', 'terr|false|Район или город|Все районы', 'ag|false|Агент|Все заказы', 'cr|false|Доставщик|Все', 'sum|false|Сумма заказа|Любая'], 'все пункты строками со своим значением, даже без агентов; две даты: заказа и выдачи');
   assert.ok(h.includes('<button type="button" class="btn ghost" data-act="ofclr">Сбросить</button><button type="button" class="btn" data-act="opanel" data-v="st">Показать 3</button>'), 'внизу «Сбросить» и «Показать N»');
   h = make(S1({ op: 'st', filter: 'closed', opo: 'pay' })).ordPanelHTML();
   assert.ok(h.includes('data-v="pay" aria-expanded="true"') && h.includes('data-act="ofset" data-k="pay" data-v="cash" aria-pressed="false">Наличные</button>') && h.includes('data-v="open" aria-pressed="false">Неоплаченные</button>') && !h.includes('data-k="day"'), 'раскрыта только «Оплата»: чипы способов и «Неоплаченные»');
@@ -13123,12 +13123,30 @@ await t('заказы продавца: этапы сверху, «Фильтр 
   assert.ok(make(S1({ op: 'st', allOrders: [] })).ordPanelHTML().includes('data-v="terr"'), 'и совсем без заказов');
   // фильтры
   const F = of => make(S1({ of, filter: '' }));
-  assert.deepEqual(F({ day: 'today' }).ordList().map(o => o.id), ['1'], '«Сегодня»: только заказ на сегодня');
-  assert.deepEqual(F({ day: 'tom' }).ordList().map(o => o.id), ['2'], '«Завтра»');
-  assert.deepEqual(F({ day: 'week' }).ordList().map(o => o.id), ['1', '2'], '«7 дней»');
-  assert.deepEqual(F({ day: 'd', dv: '2026-01-03' }).ordList().map(o => o.id), ['2'], 'свой день');
-  assert.deepEqual(F({ day: 'd' }).ordList().map(o => o.id), ['1', '2'], 'свой день не выбран — не фильтрует');
-  assert.equal(F({ day: 'd' }).ordFiltN(), 0, 'и не считается');
+  // «Дата выдачи» у заказов в работе: день, на который просили; «7 дней» смотрит вперёд
+  assert.deepEqual(F({ dd: 'today' }).ordList().map(o => o.id), ['1'], '«Сегодня»: только заказ на сегодня');
+  assert.deepEqual(F({ dd: 'tom' }).ordList().map(o => o.id), ['2'], '«Завтра»');
+  assert.deepEqual(F({ dd: 'd7' }).ordList().map(o => o.id), ['1', '2'], '«7 дней» вперёд');
+  assert.deepEqual(F({ dd: 'p', ddf: '2026-01-03', ddt: '2026-01-03' }).ordList().map(o => o.id), ['2'], 'свой период');
+  assert.deepEqual(F({ dd: 'p' }).ordList().map(o => o.id), ['1', '2'], 'свой период без дат не фильтрует');
+  assert.equal(F({ dd: 'p' }).ordFiltN(), 0, 'и не считается');
+  // закрытые: дата заказа — день оформления, дата выдачи — день, когда выдали (у отменённого — на когда просили)
+  const closed = () => [od('5', 'done', '', { createdAt: '2026-01-01T07:00:00Z', statusAt: '2026-01-02T07:00:00Z' }), od('6', 'cancelled', '', { createdAt: '2025-12-20T07:00:00Z', statusAt: '2025-12-21T07:00:00Z' }), od('7', 'done', '', { createdAt: '2025-12-30T07:00:00Z', statusAt: '2026-01-01T07:00:00Z' })];
+  const FC = of => make(S1({ of, filter: 'closed', allOrders: closed() }));
+  assert.deepEqual(FC({ od: 'yest' }).ordList().map(o => o.id), ['5'], 'дата заказа «Вчера»');
+  assert.deepEqual(FC({ od: 'd7' }).ordList().map(o => o.id), ['5', '7'], 'дата заказа «7 дней» назад');
+  assert.deepEqual(FC({ od: 'd30' }).ordList().map(o => o.id), ['5', '7', '6'], 'дата заказа «30 дней»');
+  assert.deepEqual(FC({ od: 'p', odf: '2025-12-25' }).ordList().map(o => o.id), ['5', '7'], 'период только «с»');
+  assert.deepEqual(FC({ dd: 'today' }).ordList().map(o => o.id), ['5', '6'], 'дата выдачи «Сегодня»: выданный сегодня и отменённый, который просили на сегодня');
+  assert.deepEqual(FC({ dd: 'yest' }).ordList().map(o => o.id), ['7'], 'дата выдачи «Вчера»');
+  assert.deepEqual(FC({ dd: 'd7' }).ordList().map(o => o.id), ['5', '7', '6'], 'на «Закрытых» «7 дней» у даты выдачи смотрит назад');
+  assert.deepEqual(FC({ od: 'd7', dd: 'yest' }).ordList().map(o => o.id), ['7'], 'обе даты вместе');
+  assert.ok(FC({ dd: 'p', ddf: '2026-01-01', ddt: '2026-01-02' }).ordBarHTML().includes('<span>Выдача: 01.01 – 02.01</span>') && FC({ od: 'today' }).ordFiltN() === 1, 'строка выбранного: «Выдача: 01.01 – 02.01»');
+  h = make(S1({ op: 'st', opo: 'dd', of: { dd: 'p', ddf: '2026-01-01' } })).ordPanelHTML();
+  assert.ok(h.includes('<div class="ofin ofper"><label>с</label><input type="date" data-ofd="ddf" value="2026-01-01"') && h.includes('data-ofd="ddt" value=""') && h.includes('<b>с 01.01</b>'), 'свой период: поля «с» и «по», в строке пункта «с 01.01»');
+  assert.equal(A.ordDates(closed()[0]), 'Заказ 01.01 · Выдан 02.01', 'в карточке обе даты');
+  assert.equal(A.ordDates(closed()[1]), 'Заказ 20.12 · Отменён 21.12', 'у отменённого — день отмены');
+  assert.equal(A.ordDates(od('8', 'new', '', { createdAt: '2026-01-02T05:00:00Z' })), 'Заказ 02.01', 'у нового — только дата заказа');
   assert.deepEqual(make(S1({ of: { mode: 'pickup' }, filter: 'work' })).ordList().map(o => o.id), ['3'], 'самовывоз');
   assert.deepEqual(make(S1({ of: { mode: 'delivery' }, filter: 'work' })).ordList().map(o => o.id), [], 'доставка');
   assert.deepEqual(make(S1({ of: { pay: 'cash' }, filter: 'closed' })).ordList().map(o => o.id), ['5'], 'наличные');
@@ -13142,9 +13160,9 @@ await t('заказы продавца: этапы сверху, «Фильтр 
   assert.deepEqual(make(S1({ oq: '0002' })).ordList().map(o => o.id), ['2'], 'поиск по цифрам телефона');
   assert.deepEqual(make(S1({ oq: '1', filter: 'new' })).ordList().map(o => o.id), ['1'], 'поиск по номеру заказа');
   // выбранное: «Фильтр +N», строка над списком, числа этапов по фильтрам
-  A = make(S1({ of: { day: 'tom', mode: 'delivery', terr: 'Навои' } }));
+  A = make(S1({ of: { dd: 'tom', mode: 'delivery', terr: 'Навои' } }));
   h = A.ordBarHTML();
-  assert.ok(h.includes('class="sfbtn sfcat on"') && h.includes('<span class="oft">Фильтр +3</span>') && h.includes('<div class="ofsel"><span>Завтра · Доставка · Навои</span><button type="button" class="ofx" data-act="ofclr">✕ Сбросить</button></div>'), '«Фильтр +3» и строка выбранного с «✕ Сбросить»');
+  assert.ok(h.includes('class="sfbtn sfcat on"') && h.includes('<span class="oft">Фильтр +3</span>') && h.includes('<div class="ofsel"><span>Выдача: Завтра · Доставка · Навои</span><button type="button" class="ofx" data-act="ofclr">✕ Сбросить</button></div>'), '«Фильтр +3» и строка выбранного с «✕ Сбросить»');
   assert.deepEqual(A.ordCounts(), { new: 1, work: 0, ready: 0, closed: 0 }, 'числа этапов с учётом фильтров');
   assert.ok(make(S1({ of: { terr: 'Чирчик' }, filter: 'new' })).ordersHTML().includes('Под эти условия заказов нет') && make(S1({ filter: 'ready', allOrders: all().filter(o => o.status !== 'ready') })).ordersHTML().includes('Готовых заказов нет') && make(S1({ allOrders: [] })).ordersHTML().includes('Заказов пока нет'), 'пустые списки: по фильтрам, по этапу и совсем без заказов');
   assert.ok(make(S1({ osq: true, oq: 'бек' })).ordBarHTML().includes('<div class="oqbox"><input type="search" id="oq" enterkeyhint="search" autocomplete="off" value="бек" placeholder="Имя, телефон или № заказа"'), 'лупа открывает поле поиска');
@@ -13169,11 +13187,11 @@ await t('заказы продавца: карточка свёрнута до �
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('function orderCard('), i1 = html.indexOf('function renderMine(');
   assert.ok(i0 > 0 && i1 > i0, 'orderCard найдена');
-  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn', 'ordInfo'];
+  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn', 'ordInfo', 'ordDates'];
   const make = (S, acts) => new Function(...names, html.slice(i0, i1) + '\nreturn {orderCard,ordSyncOpen};')(
     (id, d) => d + '|' + id, S, x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), (ru, uz) => ru,
     () => '<div class="thx">T</div>', o => '<span class="st">' + o.status + '</span>', () => 'вс, 13:00', () => false, () => '', it => it.name, () => '', x => x + ' сум', () => '', () => '', x => x, { chev: '<i c>', copy: '<i copy>', pin: '<i pin>' },
-    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '', o => o.inf || '');
+    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '', o => o.inf || '', o => o.dt || '');
   const S0 = o => Object.assign({ did: 'd1', ox: {}, oo: {}, crs: [], pay: null }, o);
   const ord = o => Object.assign({ id: 'N-1', status: 'new', name: 'Шахло', org: 'Малика', phone: '+998900000000', mode: 'pickup', total: 100, items: [{ name: 'Рис' }] }, o);
   const prim = '<button type="button" class="btn sm" data-act="status">Принять</button>', ghost = '<button type="button" class="btn ghost sm" data-act="scancel">Отменить</button><button type="button" class="btn ghost sm" data-act="pick1">Лист</button>';
