@@ -4776,52 +4776,58 @@ function invParts(o,lg){
     :p.m?[T('Оплата: ','Toʻlov: ')+nmM(p.m)+T(', оплачено полностью',', toʻliq toʻlangan')]:[];
   return {rows,disc:Math.max(0,base-total),total,pay,phones,addr:o.address||b.addr||'',terr:b.terr||'',ty:INV_TY[b.ty]?INV_TY[b.ty][uz?1:0]:''};
 }
-/* Рисует накладную в JPEG (белый лист, оба языка: подписи «по-русски / по-узбекски», товар по-русски и серым по-узбекски). Пусто — не получилось. */
+/* Рисует накладную в JPEG (вид «зелёный с карточками»): зелёная полоса с компанией, номером и датой; карточки «Продавец» и «Покупатель»;
+   товары (по-русски и серым по-узбекски, количество × цена, сумма справа); итог крупно в зелёной рамке; оплата на двух языках. Пусто — не получилось. */
 async function invJpeg(o){
-  const W=1000,P=52,F='Arial,"Helvetica Neue",Roboto,sans-serif',ru=invParts(o,'ru'),uz=invParts(o,'uz'),co=S.cfg.shop.name||DEFAULT.shop.name;
-  const w=new Date(o.statusAt||o.createdAt),pad2=n=>String(n).padStart(2,'0'),when=isNaN(w)?'':pad2(w.getDate())+'.'+pad2(w.getMonth()+1)+'.'+w.getFullYear()+', '+pad2(w.getHours())+':'+pad2(w.getMinutes());
-  const ops=[];let y=P;
-  const mc=document.createElement('canvas').getContext('2d');
+  const W=1000,P=48,F='Arial,"Helvetica Neue",Roboto,sans-serif',GR='#12916F',ru=invParts(o,'ru'),uz=invParts(o,'uz'),co=S.cfg.shop.name||DEFAULT.shop.name;
+  const w=new Date(o.statusAt||o.createdAt),pad2=n=>String(n).padStart(2,'0');
+  const day=isNaN(w)?'':pad2(w.getDate())+'.'+pad2(w.getMonth()+1)+'.'+w.getFullYear(),hm=isNaN(w)?'':pad2(w.getHours())+':'+pad2(w.getMinutes());
+  const mc=document.createElement('canvas').getContext('2d'),ops=[];
   const fnt=(sz,bd)=>(bd?'700 ':'400 ')+sz+'px '+F;
-  const wrap=(t,sz,bd,mw)=>{mc.font=fnt(sz,bd);const out=[];let cur='';String(t).split(/\s+/).forEach(wd=>{const x=cur?cur+' '+wd:wd;if(cur&&mc.measureText(x).width>mw){out.push(cur);cur=wd}else cur=x});if(cur)out.push(cur);return out.length?out:['']};
-  const text=(t,sz,bd,col,x,al,mw)=>{const ls=wrap(t,sz,bd,mw||W-2*P);ls.forEach(l=>{y+=Math.round(sz*1.3);ops.push({t:l,sz,bd,col,x:x===undefined?P:x,al:al||'left',y})});return ls.length};
-  const gap=h=>{y+=h};
-  const rule=(col,th)=>{gap(14);ops.push({ln:true,y,col:col||'#D6D6D6',th:th||2});gap(8)};
-  const pair=(a,b2,sz,bd,col)=>{y+=Math.round(sz*1.3);ops.push({t:a,sz,bd,col,x:P,al:'left',y},{t:b2,sz,bd,col,x:W-P,al:'right',y})};
-  text(co,40,true,'#111');
-  pair('НАКЛАДНАЯ / NAKLADNOY № '+o.id,when,26,true,'#333');
-  rule('#111',3);
-  const kv=(ruL,uzL,v)=>{if(v)text(ruL+' / '+uzL+': '+v,26,false,'#222')};
-  kv('Продавец','Sotuvchi',co);
-  if(o.crn)kv('Отпустил','Topshirdi',o.crn+(o.crp?', '+o.crp:''));
-  gap(10);
-  kv('Покупатель','Xaridor',o.name||(o.bs||{}).name||'');
-  kv('Телефон','Telefon',ru.phones.join(', '));
-  kv('Адрес','Manzil',ru.addr);
-  kv('Район','Hudud',ru.terr);
-  rule();
-  pair('Товар / Mahsulot','Сумма / Summa',22,true,'#666');
+  const mw=(t,sz,bd)=>{mc.font=fnt(sz,bd);return mc.measureText(String(t)).width};
+  const wrap=(t,sz,bd,max)=>{const out=[];let cur='';String(t||'').split(/\s+/).filter(Boolean).forEach(wd=>{const x=cur?cur+' '+wd:wd;if(cur&&mw(x,sz,bd)>max){out.push(cur);cur=wd}else cur=x});if(cur)out.push(cur);return out};
+  const tx=(t,x,y,sz,bd,col,al)=>ops.push({t:String(t),x,y,sz,bd,col,al:al||'left'});
+  const box=(x,y,w2,h,r,fill,stroke)=>ops.push({box:1,x,y,w:w2,h,r,fill,stroke});
+  // шапка
+  box(0,0,W,170,0,GR);
+  wrap(co,44,true,W-2*P).slice(0,1).forEach(l=>tx(l,P,72,44,true,'#FFFFFF'));
+  tx('НАКЛАДНАЯ / NAKLADNOY',P,120,26,true,'#D8F3EA');tx('№ '+o.id,P,154,26,false,'#FFFFFF');
+  tx(day,W-P,120,26,true,'#FFFFFF','right');tx(hm,W-P,154,26,false,'#D8F3EA','right');
+  // карточки продавца и покупателя
+  let y=196;
+  const cw=(W-2*P-20)/2,inner=cw-40;
+  const card=(head,main,rest)=>{const ls=[];wrap(main,26,true,inner).forEach(l=>ls.push([l,26,true,'#111111']));rest.filter(Boolean).forEach(r=>wrap(r,24,false,inner).forEach(l=>ls.push([l,24,false,'#333333'])));return {head,ls}};
+  const cs=[card('ПРОДАВЕЦ / SOTUVCHI',co,[o.crn,o.crp]),card('ПОКУПАТЕЛЬ / XARIDOR',o.name||(o.bs||{}).name||'',[ru.phones.join(', '),[ru.addr,ru.terr].filter(Boolean).join(' · ')])];
+  const ch=Math.max(...cs.map(c=>58+c.ls.reduce((a,l)=>a+Math.round(l[1]*1.3),0)))+18;
+  cs.forEach((c,k)=>{const x=P+k*(cw+20);box(x,y,cw,ch,14,null,'#DADADA');tx(c.head,x+20,y+34,18,true,'#888888');let yy=y+40;c.ls.forEach(l=>{yy+=Math.round(l[1]*1.3);tx(l[0],x+20,yy,l[1],l[2],l[3])})});
+  y+=ch+28;
+  // товары
+  box(P,y,W-2*P,50,0,'#F2F4F3');tx('Товар / Mahsulot',P+16,y+33,20,true,'#555555');tx('Сумма / Summa',W-P-16,y+33,20,true,'#555555','right');
+  y+=50;
   ru.rows.forEach((r,i)=>{
-    gap(10);
-    text((i+1)+'. '+r.name,28,true,'#111');
-    if(uz.rows[i]&&uz.rows[i].name!==r.name)text(uz.rows[i].name,24,false,'#777',P+28);
-    pair(r.qty,num(r.sum),26,false,'#222');
-    ops[ops.length-1].bd=true;
+    const sw=mw(num(r.sum),28,true),nl=wrap((i+1)+'. '+r.name,28,true,W-2*P-48-sw);
+    y+=14;
+    nl.forEach((l,k)=>{y+=36;tx(l,P+16,y,28,true,'#111111');if(!k)tx(num(r.sum),W-P-16,y,28,true,'#111111','right')});
+    const un=uz.rows[i]&&uz.rows[i].name!==r.name?uz.rows[i].name:'';
+    if(un)wrap(un,22,false,W-2*P-48).forEach(l=>{y+=30;tx(l,P+16,y,22,false,'#888888')});
+    y+=32;tx(r.qty,P+16,y,24,false,'#333333');
+    y+=16;box(P,y,W-2*P,2,0,'#E3E3E3');
   });
-  rule();
-  if(ru.disc>0)pair('Скидка / Chegirma','−'+num(ru.disc),26,false,'#222');
-  pair('ИТОГО / JAMI',num(ru.total)+' сум',36,true,'#111');
-  gap(6);
-  ru.pay.forEach(t=>text(t,24,false,'#333'));
-  uz.pay.forEach(t=>text(t,24,false,'#777'));
-  rule();
-  text('Спасибо за покупку! / Xaridingiz uchun rahmat!',24,false,'#555',W/2,'center');
-  text('Sarbon',20,true,'#9A9A9A',W/2,'center');
-  const H=Math.min(8000,y+P);
+  if(ru.disc>0){y+=40;tx('Скидка / Chegirma',P+16,y,24,false,'#333333');tx('−'+num(ru.disc),W-P-16,y,24,false,'#333333','right')}
+  // итог
+  y+=28;box(P,y,W-2*P,100,16,'#E8F6F1');
+  tx('ИТОГО / JAMI',P+24,y+62,34,true,'#111111');tx(num(ru.total)+' сум',W-P-24,y+64,42,true,GR,'right');
+  y+=100+16;
+  ru.pay.forEach(t=>wrap(t,24,false,W-2*P).forEach(l=>{y+=32;tx(l,P,y,24,false,'#333333')}));
+  uz.pay.forEach(t=>wrap(t,24,false,W-2*P).forEach(l=>{y+=32;tx(l,P,y,24,false,'#888888')}));
+  y+=56;tx('Спасибо за покупку! / Xaridingiz uchun rahmat!',W/2,y,24,false,'#555555','center');
+  y+=32;tx('Sarbon',W/2,y,20,true,'#AAAAAA','center');
+  const H=Math.min(8000,y+40);
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;
   const g=cv.getContext('2d');g.fillStyle='#FFFFFF';g.fillRect(0,0,W,H);g.textBaseline='alphabetic';
+  const rr=(x,y2,w2,h,r)=>{g.beginPath();g.moveTo(x+r,y2);g.lineTo(x+w2-r,y2);g.quadraticCurveTo(x+w2,y2,x+w2,y2+r);g.lineTo(x+w2,y2+h-r);g.quadraticCurveTo(x+w2,y2+h,x+w2-r,y2+h);g.lineTo(x+r,y2+h);g.quadraticCurveTo(x,y2+h,x,y2+h-r);g.lineTo(x,y2+r);g.quadraticCurveTo(x,y2,x+r,y2);g.closePath()};
   ops.forEach(x=>{
-    if(x.ln){g.fillStyle=x.col;g.fillRect(P,x.y,W-2*P,x.th);return}
+    if(x.box){rr(x.x,x.y,x.w,x.h,x.r);if(x.fill){g.fillStyle=x.fill;g.fill()}if(x.stroke){g.strokeStyle=x.stroke;g.lineWidth=2;g.stroke()}return}
     g.font=fnt(x.sz,x.bd);g.fillStyle=x.col;g.textAlign=x.al;g.fillText(x.t,x.x,x.y);
   });
   for(const q of [0.9,0.8,0.65]){const bl=await new Promise(r=>cv.toBlob(r,'image/jpeg',q));if(bl&&bl.size<=1400000)return bl}
