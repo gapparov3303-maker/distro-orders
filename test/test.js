@@ -43,7 +43,7 @@ class MockStorage {
     return Array.isArray(k) ? n : n > 0;
   }
 }
-let tgLog = [], tgFail = false, tgDocFail = false, tgDocDelay = 0, msgSeq = 1000, tgCopyFail = '', tgCopyBtnFail = '', tgEditFail = '';
+let tgLog = [], tgFail = false, tgDocFail = false, tgPrepFail = false, tgDocDelay = 0, msgSeq = 1000, tgCopyFail = '', tgCopyBtnFail = '', tgEditFail = '';
 /* файлы Telegram для проигрывания видео: номер файла → путь → байты; tgFileRanges — умеет ли «Telegram» отдавать куски */
 const VID_ID = 'BAACAgIAAxkBAAIvideo01', THM_ID = 'AAMCAgADGQEAAthumb0001', VID2_ID = 'BAACAgIAAxkBAAIvideo02';
 const mkBytes = (n, k) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (k || 0)) % 251);
@@ -82,6 +82,8 @@ globalThis.fetch = async (url, init) => {
   } else payload = JSON.parse(init.body);
   tgLog.push({ method, payload, file });
   if (tgDocDelay && method === 'sendDocument') await new Promise(r => setTimeout(r, tgDocDelay));
+  if (tgDocFail && method === 'sendPhoto') return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403, headers: { 'content-type': 'application/json' } });
+  if (tgPrepFail && method === 'savePreparedInlineMessage') return new Response(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: inline mode is disabled' }), { status: 400, headers: { 'content-type': 'application/json' } });
   if (tgDocFail && method === 'sendDocument') return new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403, headers: { 'content-type': 'application/json' } });
   if (tgCopyFail && method === 'copyMessage') return new Response(JSON.stringify({ ok: false, error_code: 400, description: tgCopyFail }), { status: 400, headers: { 'content-type': 'application/json' } });
   if (tgCopyBtnFail && method === 'copyMessage' && payload.reply_markup) return new Response(JSON.stringify({ ok: false, error_code: 400, description: tgCopyBtnFail }), { status: 400, headers: { 'content-type': 'application/json' } });
@@ -95,6 +97,8 @@ globalThis.fetch = async (url, init) => {
   }
   if (method === 'sendMessage') res.result = { message_id: ++msgSeq, chat: { id: payload.chat_id } };
   if (method === 'sendDocument') res.result = { message_id: ++msgSeq, chat: { id: Number(payload.chat_id) } };
+  if (method === 'sendPhoto') res.result = { message_id: ++msgSeq, chat: { id: Number(payload.chat_id) }, photo: [{ file_id: 'ph-small' }, { file_id: 'ph-big-' + msgSeq }] };
+  if (method === 'savePreparedInlineMessage') res.result = { id: 'prep-' + msgSeq, expiration_date: 0 };
   if (method === 'getMe') res.result = { id: 123456, username: 'distro_test_bot' };
   return new Response(JSON.stringify(res), { headers: { 'content-type': 'application/json' } });
 };
@@ -18588,31 +18592,53 @@ await t('«Мои заказы» доставщика: везу, доставл�
   assert.equal((await call('GET', '/api/courier/my', { init: A.init() })).status, 403);
 });
 
-await t('накладная покупателю файлом через бот: только свой выданный заказ, покупатель в боте, не чаще раза в минуту; если бот не смог — можно сразу ещё раз', async () => {
+await t('накладная фото: доставщику приходит копия и готовится сообщение для выбора контакта; «В бот покупателю» — фото самому покупателю; только свой выданный заказ', async () => {
   await stockWorld();
   await hire(DRV, 'Рустам'); await hire(DRV2, 'Азиз');
   const A = newUser();
   const o = await readyDelivery(A, CART);
-  const inv = (id, init) => crq(null, 'POST', '/api/courier/inv', init || iR(), { id });
+  const ph = (id, qs, init, bytes) => call('POST', '/api/courier/inv-photo?id=' + encodeURIComponent(id) + (qs || ''), { init: init || iR(), body: bytes || jpegBytes(1000, 1800), headers: { 'content-type': 'image/jpeg' } });
   assert.equal((await drvTake(o.id)).status, 200);
-  assert.equal((await inv(o.id)).status, 409, 'ещё не выдан');
+  assert.equal((await ph(o.id)).status, 409, 'ещё не выдан');
   assert.equal((await drvDone(o.id, { m: 'cash' })).status, 200);
-  assert.equal((await inv(o.id, iR2())).status, 403, 'чужой заказ');
-  assert.equal((await inv('Z-NOPE1')).status, 404);
-  assert.equal((await inv('../x')).status, 404);
+  assert.equal((await ph(o.id, '', iR2())).status, 403, 'чужой заказ');
+  assert.equal((await ph('Z-NOPE1')).status, 404);
+  assert.equal((await ph('../x')).status, 404);
+  assert.equal((await ph(o.id, '', iR(), new Uint8Array(5000))).status, 400, 'не JPEG');
+  assert.equal((await ph(o.id, '', iR(), jpegBytes(100, 100))).status, 400, 'слишком маленькая картинка');
+  assert.equal((await call('POST', '/api/courier/inv-photo?id=' + o.id, { init: A.init(), body: jpegBytes(1000, 1800), headers: { 'content-type': 'image/jpeg' } })).status, 403, 'не доставщик');
+  // себе + сообщение для выбора контакта
+  tgLog = [];
+  let r = await ph(o.id, '&ln=' + encodeURIComponent('https://t.me/distro_test_bot?start=a_x1'));
+  assert.equal(r.status, 200);
+  let d = await jsonOf(r);
+  const own = lastTg('sendPhoto');
+  assert.equal(own.payload.chat_id, String(DRV.id), 'копия доставщику');
+  assert.ok(own.file && own.file.bytes.length > 1000, 'с картинкой');
+  assert.ok(own.payload.caption.startsWith('Перешлите это фото покупателю.') && nb(own.payload.caption).includes('Накладная № ' + o.id) && own.payload.caption.includes('Nakladnoy № ' + o.id) && own.payload.caption.includes('https://t.me/distro_test_bot?start=a_x1'), own.payload.caption);
+  const prep = lastTg('savePreparedInlineMessage').payload;
+  assert.deepEqual([prep.user_id, prep.result.type, prep.allow_user_chats], [DRV.id, 'photo', true]);
+  assert.ok(prep.result.photo_file_id.startsWith('ph-big-'), 'самое большое фото');
+  assert.ok(!prep.result.caption.includes('Перешлите'), 'покупателю без подсказки доставщику');
+  assert.ok(d.pid.startsWith('prep-'), 'номер подготовленного сообщения');
+  // чужая ссылка в подпись не попадает
+  tgLog = [];
+  await ph(o.id, '&ln=' + encodeURIComponent('https://evil.example/x'));
+  assert.ok(!lastTg('sendPhoto').payload.caption.includes('evil'), 'только ссылка на Telegram');
+  // подготовить сообщение не вышло: фото всё равно у доставщика, pid пустой
+  tgPrepFail = true;
+  d = await jsonOf(await ph(o.id));
+  tgPrepFail = false;
+  assert.deepEqual([d.ok, d.pid], [true, '']);
+  // самому покупателю: он в боте; не чаще раза в минуту; если бот не смог — можно сразу ещё раз
   tgDocFail = true;
-  assert.equal((await inv(o.id)).status, 502, 'бот не смог отправить');
+  assert.equal((await ph(o.id, '&to=b')).status, 502);
   tgDocFail = false;
   tgLog = [];
-  const r = await inv(o.id);
-  assert.equal(r.status, 200, 'после неудачи можно сразу ещё раз');
-  const doc = lastTg('sendDocument');
-  assert.ok(doc, 'файл отправлен');
-  assert.equal(doc.payload.chat_id, String(A.u.id), 'покупателю');
-  assert.equal(doc.file.name, 'nakladnaya-' + o.id + '.html');
-  assert.ok(doc.payload.caption.includes('Накладная № ' + o.id), doc.payload.caption);
-  assert.equal((await inv(o.id)).status, 429, 'второй раз сразу нельзя');
-  assert.equal(tgAll('sendDocument').length, 1);
+  assert.equal((await ph(o.id, '&to=b')).status, 200);
+  assert.equal(lastTg('sendPhoto').payload.chat_id, String(A.u.id), 'покупателю');
+  assert.equal(tgAll('savePreparedInlineMessage').length, 0, 'покупателю сообщение не готовится');
+  assert.equal((await ph(o.id, '&to=b')).status, 429, 'второй раз сразу нельзя');
 });
 
 await t('«Мои заказы» на экране: вкладки с числами (0 тоже), период только у доставленных и отменённых, поиск, пустые состояния, «Показать ещё»; накладная в карточке и подсказка после выдачи', async () => {
@@ -18654,11 +18680,11 @@ await t('«Мои заказы» на экране: вкладки с числа
   assert.ok(['Yetkazyapman', 'Yetkazildi', 'Bekor qilingan', 'Xaridor, telefon yoki buyurtma №'].every(w => u.crMyHTML().includes(w)), 'узбекские слова');
   // в коде: накладная в карточке выданного заказа, подсказка после выдачи, запрос «Файлом в бот», поле поиска не перерисовывается
   const fnc = n => crTop(n);
-  assert.ok(/href="'\+esc\(onsShareUrl\(\{order:o\}\)\)\+'"/.test(fnc('crInvBtns')) && /o\.bot\?'<button type="button" class="btn ghost sm" data-act="crinv"/.test(fnc('crInvBtns')), 'две кнопки: через Telegram и файлом в бот (если покупатель в боте)');
+  assert.ok(/data-act="crinvp"/.test(fnc('crInvBtns')) && /o\.bot\?'<button type="button" class="btn ghost sm" data-act="crinvb"/.test(fnc('crInvBtns')) && /href="'\+esc\(onsShareUrl\(\{order:o\}\)\)\+'"/.test(fnc('crInvBtns')), 'кнопки: фото (выбор контакта), фото в бот покупателю (если он в боте) и запасной вариант текстом');
   assert.ok(/S\.cr\.iv=id;/.test(fnc('crDone')) && /h\+=crIvAskHTML\(\);/.test(fnc('crTodayHTML')), 'после «Доставлен покупателю» сверху подсказка отправить накладную');
-  assert.ok(/api\('POST','\/api\/courier\/inv',\{id,lang:/.test(fnc('crInv')) && /api\('GET','\/api\/courier\/my\?'/.test(fnc('loadCrMy')), 'запросы');
+  assert.ok(/apiBin\('POST','\/api\/courier\/inv-photo\?id='/.test(fnc('crInvPhoto')) && /S\.tg\.shareMessage\(r\.data\.pid\)/.test(fnc('crInvPhoto')) && /api\('GET','\/api\/courier\/my\?'/.test(fnc('loadCrMy')), 'запросы; фото уходит в выбор контакта Telegram');
   assert.ok(/l\.innerHTML=crMyListHTML\(\);if\(g\)g\.innerHTML=crMySegHTML\(\);/.test(fnc('paintCrMy')), 'при вводе в поиск перерисовываются только список и числа');
-  for (const a of ['cmyst', 'cmydays', 'cmymore', 'cmyretry', 'crinv', 'crivno']) assert.ok(crHtml.includes("a==='" + a + "'"), 'обработчик ' + a);
+  for (const a of ['cmyst', 'cmydays', 'cmymore', 'cmyretry', 'crinvp', 'crinvb', 'crivno']) assert.ok(crHtml.includes("a==='" + a + "'"), 'обработчик ' + a);
 });
 
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
