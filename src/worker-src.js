@@ -2709,7 +2709,7 @@ export class Shop {
     return list.map(o => need.includes(o) && info[o.uid] ? Object.assign({}, o, { bs: info[o.uid] }) : o);
   }
   async bs1(o) { return o ? (await this.withBs([o]))[0] : o; }
-  /* Районы покупателей для фильтра «Район или город» в «Заказах»: аккаунт -> название района из общей базы. Если площадка не ответила, фильтр просто без районов. */
+  /* Районы покупателей для фильтра «Территория» в «Заказах»: аккаунт -> название района из общей базы. Если площадка не ответила, фильтр просто без районов. */
   async buyerTerrNames(uids) {
     const ids = [...new Set(uids.filter(Number.isSafeInteger))].slice(0, 5000);
     if (!ids.length || !this.env.HUB) return {};

@@ -3253,7 +3253,7 @@ function paintSeller(){
 }
 /* «Заказы» продавца сверху вниз: вкладки (Все, По звонку, От агентов), четыре этапа с числами (Новые, В работе, Готовы, Закрытые: нажал и видишь их заказы),
    строка «Фильтр +N», лупа и «⋯» (сборочный лист и Excel), под ней одной строкой что выбрано и «✕ Сбросить», список и под ним сколько заказов на экране и на какую сумму.
-   В «Фильтре» семь пунктов, каждый одной строкой со своим значением: «Когда выдать», «Доставка или самовывоз», «Оплата», «Район или город», «Агент», «Доставщик», «Сумма заказа».
+   В «Фильтре» семь пунктов, каждый одной строкой со своим значением: «Когда выдать», «Доставка или самовывоз», «Оплата», «Территория», «Агент», «Доставщик», «Сумма заказа».
    Раскрывается только нажатый пункт. Числа у этапов и у вариантов считаются с учётом остальных выбранных фильтров. */
 const ordAct=o=>o.status==='new'||o.status==='accepted'||o.status==='ready';
 /* «Все» и «От агентов» — один экран заказов: у второго в списке только заказы, которые принял агент */
@@ -3332,12 +3332,12 @@ function ordRows(){
     {k:'mode',n:L('Доставка или самовывоз','Yetkazish yoki olib ketish'),o:[['',L('Все','Hammasi')],['delivery',L('Доставка','Yetkazib berish')],['pickup',L('Самовывоз','Olib ketish')]]},
     {k:'pay',n:L('Оплата','Toʻlov'),o:[['',L('Любая','Istalgan')]].concat(['cash','card','bank','credit'].map(m=>[m,L(PAYN[m][0],PAYN[m][1])])).concat([['open',L('Неоплаченные','Toʻlanmagan')]])}
   ];
-  // «Район или город» есть всегда: все районы площадки (у кого заказов нет, число 0), районы из заказов и «Без района»
+  // «Территория» есть всегда: все территории площадки (у кого заказов нет, число 0), районы из заказов и «Без района»
   const lt=inSt('terr'),tm=new Map();
   ((S.hub&&S.hub.terrs)||[]).forEach(t=>{if(t&&t.name)tm.set(t.name,0)});
   lt.forEach(o=>{const t=ordTerr(o);if(t)tm.set(t,(tm.get(t)||0)+1)});
   const nt=cnt(lt,o=>!ordTerr(o));
-  rows.push({k:'terr',n:L('Район или город','Tuman yoki shahar'),list:true,o:[['',L('Все районы','Barcha tumanlar'),lt.length]].concat([...tm].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>[x[0],x[0],x[1]])).concat((S.of||{}).terr&&(S.of||{}).terr!=='-'&&!tm.has((S.of||{}).terr)?[[(S.of||{}).terr,(S.of||{}).terr,0]]:[]).concat([['-',L('Без района','Tumansiz'),nt]])});
+  rows.push({k:'terr',n:L('Территория','Hudud'),list:true,o:[['',L('Все территории','Barcha hududlar'),lt.length]].concat([...tm].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>[x[0],x[0],x[1]])).concat((S.of||{}).terr&&(S.of||{}).terr!=='-'&&!tm.has((S.of||{}).terr)?[[(S.of||{}).terr,(S.of||{}).terr,0]]:[]).concat([['-',L('Без территории','Hududsiz'),nt]])});
   // «Агент» и «Доставщик» есть всегда: свои агенты и доставщики компании (у кого заказов нет, число 0) и те, кто есть в заказах
   const la=ordTabBase().filter(o=>ordStOf(o)===st&&ordPass(o)),am=new Map();
   ((S.sg&&S.sg.list)||[]).forEach(g=>{if(g&&g.name)am.set(g.name,g.name)});
@@ -4413,7 +4413,7 @@ function onsNewHTML(){
     +'<div class="pyrow"><label for="ons-n">'+L('Название','Nomi')+'</label><input type="text" id="ons-n" data-onsf="name" maxlength="60" value="'+esc(f.name)+'"'+dis+'></div>'
     +'<div class="pyrow"><label for="ons-p">'+L('Телефон','Telefon')+'</label><input type="tel" id="ons-p" data-onsf="phone" maxlength="25" inputmode="tel" value="'+esc(f.phone)+'" placeholder="+998 90 123 45 67"'+dis+'></div>'
     +'<div class="pyrow"><label for="ons-a">'+L('Адрес','Manzil')+'</label><input type="text" id="ons-a" data-onsf="addr" maxlength="200" value="'+esc(f.addr)+'"'+dis+'></div>'
-    +(opts.length?'<div class="pyrow"><label for="ons-t">'+L('Район или город','Rayon yoki shahar')+'</label><select id="ons-t" data-onsf="terr" style="flex:1 1 100%"'+dis+'><option value="">'+esc(L('Выберите из списка','Roʻyxatdan tanlang'))+'</option>'+opts.map(t=>'<option value="'+esc(t.id)+'"'+(f.terr===t.id?' selected':'')+'>'+esc(t.name)+'</option>').join('')+'</select></div>':'')
+    +(opts.length?'<div class="pyrow"><label for="ons-t">'+L('Территория','Hudud')+'</label><select id="ons-t" data-onsf="terr" style="flex:1 1 100%"'+dis+'><option value="">'+esc(L('Выберите из списка','Roʻyxatdan tanlang'))+'</option>'+opts.map(t=>'<option value="'+esc(t.id)+'"'+(f.terr===t.id?' selected':'')+'>'+esc(t.name)+'</option>').join('')+'</select></div>':'')
     +'<div class="rnote">'+L('Если такой телефон или название уже есть в базе, приложение покажет найденного покупателя: повторов не будет.','Agar bunday telefon yoki nom bazada boʻlsa, ilova topilgan xaridorni koʻrsatadi: takrorlar boʻlmaydi.')+'</div>'
     +'<div class="pyrow"><button type="button" class="btn" data-act="onssave"'+dis+'>'+L('Сохранить и продолжить','Saqlash va davom etish')+'</button></div></div>';
 }
