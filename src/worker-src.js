@@ -2451,6 +2451,7 @@ function reportBuild(o) {
    Товары, телефон и адрес берутся из самого заказа, только для строк, которые показываются. Дней хранится столько же, сколько у отчётов;
    dlx — список дней, dl0 — с какого дня журнал ведётся (его создают по последним завершённым заказам). Дальняя доставка в итоги не входит. */
 const DL_CAP = 300, DL_RANGES = [1, 7, 30, 365], DL_LIM = 10, DL_LIM_MAX = 300, DL_XLS_MAX = 2000;
+const CMY_LIM = 20, CMY_MAX = 200, CMY_SCAN = 1000;   // «Мои заказы» доставщика: страница, предел страницы, сколько записей периода просматривает поиск
 const dlOk = o => !!o && typeof o === 'object' && o.mode === 'delivery' && !o.far;
 const dlPm = o => { const m = o.pay && o.pay.m; return m === 'card' || m === 'bank' || m === 'credit' ? m : 'cash'; };
 function dlRec(o, t, x) {
@@ -5355,7 +5356,51 @@ export class Shop {
     });
     return { orders, soon: del.filter(o => o.status === 'accepted').length, cash: Number(cour.cash) || 0, lim: Number(cour.lim) || 0, nvn: (cour.nv || []).length, dl: crDl(cour), late: crLate(cour, Date.now()), hf: crHf(cour, Date.now()), ask: crAsk(cour), dm: crDm(cour) };
   }
-  cview(o, cour) { const x = adminOrder(o); x.mine = o.cr === cour.id; return x; }
+  /* bot — покупатель есть в боте: ему можно прислать накладную файлом */
+  cview(o, cour) { const x = adminOrder(o); x.mine = o.cr === cour.id; if (o.uid && !isVu(o.uid)) x.bot = 1; return x; }
+  /* «Мои заказы» доставщика. st: go — везёт сейчас, done — выданные за days дней, x — отменённые за days дней.
+     q — поиск по покупателю, телефону или номеру заказа. Выданные и отменённые берутся из журнала доставки (он хранится дольше списка завершённых). */
+  async courierMy(cour, q) {
+    await this.ensureDlv();
+    const days = DL_RANGES.includes(Number(q.get('days'))) ? Number(q.get('days')) : 7;
+    const st = ['go', 'done', 'x'].includes(q.get('st')) ? q.get('st') : 'go';
+    const lim = Math.max(CMY_LIM, Math.min(CMY_MAX, Math.floor(Number(q.get('lim')) || CMY_LIM)));
+    const s = cleanStr(q.get('q') || '', 40).trim().toLowerCase();
+    const hit = o => !s || [o.id, o.name, o.org, o.phone].some(v => String(v || '').toLowerCase().includes(s));
+    const today = dayOf(new Date().toISOString()), from = addDays(today, -(days - 1));
+    const go = (await this.getOrders((await this.st.get('act')) || [])).filter(o => o.mode === 'delivery' && o.status === 'ready' && o.cr === cour.id);
+    const idx = ((await this.st.get('dlx')) || []).filter(d => d >= from && d <= today);
+    const map = await this.getMany(idx.map(d => 'dl:' + d)), recs = [];
+    idx.forEach(d => { const a = map.get('dl:' + d); if (Array.isArray(a)) a.forEach(r => { if (r && r.cr === cour.id) recs.push(r); }); });
+    recs.sort((a, b) => String(b.t).localeCompare(String(a.t)) || String(b.id).localeCompare(String(a.id)));
+    const dn = recs.filter(r => !r.x), xx = recs.filter(r => r.x);
+    const n = { go: go.length, done: dn.length, x: xx.length }, sum = dn.reduce((a, r) => a + (Number(r.a) || 0), 0);
+    let list;
+    if (st === 'go') list = go.sort((a, b) => String(a.crAt || '').localeCompare(String(b.crAt || ''))).filter(hit);
+    else {
+      const src = (st === 'done' ? dn : xx).slice(0, CMY_SCAN);
+      // без поиска грузим только нужную страницу; с поиском — все записи периода (не больше CMY_SCAN)
+      list = (await this.getOrders((s ? src : src.slice(0, lim + 1)).map(r => r.id))).filter(hit);
+    }
+    const page = await this.withBs(list.slice(0, lim));
+    return { st, days, n, sum, found: list.length, more: list.length > lim, orders: page.map(o => this.cview(o, cour)) };
+  }
+  /* Накладная покупателю файлом через бот: только свой выданный заказ, покупатель есть в боте; не чаще раза в минуту на заказ */
+  async courierInv(cour, b) {
+    const id = typeof b.id === 'string' && /^[A-Za-z0-9-]{1,12}$/.test(b.id) ? b.id : '';
+    const o = id ? await this.st.get('o:' + id) : null;
+    if (!o) return { err: 'not_found', code: 404 };
+    if (o.cr !== cour.id || o.mode !== 'delivery') return { err: 'not_yours', code: 403 };
+    if (o.status !== 'done') return { err: 'not_done', code: 409 };
+    if (!o.uid || isVu(o.uid)) return { err: 'no_bot', code: 409 };
+    const now = Date.now(), last = Number(await this.st.get('civ:' + id)) || 0;
+    if (now - last < 60000) return { err: 'too_soon', code: 429 };
+    await this.st.put('civ:' + id, now);
+    const lg = o.lang === 'uz' || o.lang === 'ru' ? o.lang : b.lang === 'uz' ? 'uz' : 'ru';
+    const f = await this.docFile('inv', [o], 0, lg), sent = await this.tgDoc(o.uid, f.name, f.bytes, f.mime, f.caption);
+    if (!sent || !sent.ok) { await this.st.delete('civ:' + id); return { err: 'send_fail', code: 502 }; }
+    return { ok: true };
+  }
   async courierTake(cour, id) {
     const o = await this.st.get('o:' + id);
     if (!o) return { err: 'not_found' };
@@ -5931,6 +5976,15 @@ export class Shop {
   async courierApi(request, path, method, u, cour) {
     const uid = u.id;
     if (path === '/api/courier/orders' && method === 'GET') return json(await this.courierOrders(cour));
+    // «Мои заказы»: везёт сейчас, выданные и отменённые за период, поиск
+    if (path === '/api/courier/my' && method === 'GET') return json(await this.courierMy(cour, new URL(request.url).searchParams));
+    // накладная покупателю файлом через бот
+    if (path === '/api/courier/inv' && method === 'POST') {
+      const r = await this.readBody(request, 500);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      const res = await this.courierInv(cour, r.body);
+      return res.err ? json({ error: res.err }, res.code) : json(res);
+    }
     if (path === '/api/courier/cash' && method === 'GET') return json(await this.courierCash(cour));
     // «Мои цели»: цели месяца, которые поставил продавец, и бонус
     if (path === '/api/courier/goals' && method === 'GET') return json(await this.crStats(cour, new URL(request.url).searchParams.get('mon')));

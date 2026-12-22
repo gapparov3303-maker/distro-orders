@@ -243,6 +243,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .btn.crbig{display:flex;width:100%;height:52px;font-size:16px;margin:0 0 10px;justify-content:center}
 .crsum{font-size:13px;color:var(--ink-2);margin:0 0 10px}
 .crsum b{color:var(--ink)}
+.crivask .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .crtodo{display:grid;gap:6px;margin-bottom:10px}
 .crtodo .btn{justify-self:start}
 .crlist{display:grid;gap:8px}
@@ -2120,7 +2121,7 @@ function menuGroups(){
     const own=mine.some(x=>x.id===S.did),many=mine.length>1&&!(open&&!own);
     work.push({k:'seller',n:many?L('Мои компании','Kompaniyalarim'):open&&!own?L('Эта компания','Bu kompaniya'):L('Моя компания','Kompaniyam'),i:'store',a:'coopen',d:{},b:open?subSum(sellerSubs().filter(x=>x[0]!=='calls'&&x[0]!=='aord')):0,c:'',cnt:many?mine.length:0,on:cur==='seller'||(cur==='comm'&&!commOwn())});
   }
-  if(uiCourier()&&S.did)work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:'hub'},b:subSum(crTabs().filter(x=>x[0]!=='calls')),c:'',on:cur==='courier'});
+  if(uiCourier()&&S.did)work.push({k:'courier',n:L('Доставка','Yetkazib berish'),i:'truck',a:'ctab',d:{t:'hub'},b:subSum(crTabs().filter(x=>x[0]!=='calls'&&x[0]!=='orders')),c:'',on:cur==='courier'});
   if(canBase()&&(!as||as==='seller'||asAgView()))work.push(mk('base',L('Покупатели','Xaridorlar'),'users'));
   if(uiAgent())work.push(mk('route',L('Маршрут на день','Kunlik marshrut'),'route'));
   /* у владельца в обычном виде строки нет: итоги своих агентов он видит в «Люди → Агенты», а меню не длиннее 14 строк */
@@ -3932,24 +3933,28 @@ const crLimErr=r=>{
 const dlName=dl=>dl<0?L('без срока','muddatsiz'):dl===0?L('в тот же день','shu kuni'):dl+L(' дн.',' kun');
 const crLateTxt=c=>L('Деньги не сданы в срок: просрочка '+c.late+' дн.'+(c.cs?' Самые старые деньги на руках с '+jrDate(c.cs)+'.':'')+' Сдайте их продавцу: пока не сдадите, новые заказы и наличные оплаты долга брать нельзя. Карту и перечисление принять можно.',
   'Pul muddatida topshirilmadi: '+c.late+' kun kechikish.'+(c.cs?' Eng eski pul '+jrDate(c.cs)+' dan beri qoʻlingizda.':'')+' Uni sotuvchiga topshiring: topshirmaguncha yangi buyurtma va qarzning naqd toʻlovini olib boʻlmaydi. Karta va oʻtkazmani qabul qilsa boʻladi.');
-function newCour(){return {gl:{d:null,mon:'',seq:0,err:false},tab:'hub',mt:'turn',dx:{},oth:false,calls:[],callsOk:false,today:'',ok:false,orders:[],soon:0,cash:0,lim:0,dl:0,late:0,ask:0,cs:'',nvn:0,nv:[],rows:[],cashOk:false,dbt:newDebts(),pay:null,busy:''}}
+function newCour(){return {gl:{d:null,mon:'',seq:0,err:false},my:newCrMy(),iv:'',ivb:'',tab:'hub',mt:'turn',dx:{},oth:false,calls:[],callsOk:false,today:'',ok:false,orders:[],soon:0,cash:0,lim:0,dl:0,late:0,ask:0,cs:'',nvn:0,nv:[],rows:[],cashOk:false,dbt:newDebts(),pay:null,busy:''}}
+/* «Мои заказы» доставщика: st — go (везу), done (доставлено), x (отменено); days — период для доставленных и отменённых; q — поиск */
+function newCrMy(){return {st:'go',days:7,q:'',qt:null,lim:20,data:null,dk:'',seq:0,err:false,dx:{}}}
+const crMine=()=>S.cr.orders.filter(o=>o.status==='ready'&&o.mine);
 const crFree=()=>S.cr.orders.filter(o=>o.status==='ready'&&!o.crn).length;
-const CR_IC={today:'store',calls:'clip',money:'coin',goals:'target'};   // значки вкладок доставщика: магазин, список, монета, мишень («Мои цели»)
+const CR_IC={today:'store',orders:'inbox',calls:'clip',money:'coin',goals:'target'};   // значки вкладок доставщика: магазин, список, монета, мишень («Мои цели»)
 /* вкладки раздела «Доставка»: «Продажа» (что везти и продажа на месте), «По звонку» (записи по звонку) и «Деньги» (оборот, касса, должники); «По звонку» — тем, кто может записывать заказы по звонку или у кого записи уже есть; число на «Деньги» — что требует внимания (сдача, подтверждение, должники с просрочкой) */
-const crTabs=()=>[['today',L('Продажа','Sotuv'),crFree()]]
+const crTabs=()=>[['today',L('Продажа','Sotuv'),crFree()],['orders',L('Мои заказы','Buyurtmalarim'),crMine().length]]   // «Мои заказы» есть всегда: число — сколько везёт сейчас
   .concat(onsCan()||S.cr.calls.length?[['calls',L('По звонку','Qoʻngʻiroq'),S.cr.calls.length]]:[])
   .concat([['money',L('Деньги','Pul'),(S.cr.ask||0)+(S.cr.late>0?1:0)+(S.cr.dbt.late||0),'warn'],['goals',L('Мои цели','Maqsadlarim'),0]]);   // «Мои цели» есть всегда, даже пока целей нет
 function courierOpen(tab){
   if(S.ons.open){clearTimeout(S.ons.qt);S.ons=newOns()}
   if(tab==='cash'||tab==='debts'||tab==='turn'){S.cr.mt=tab;tab='money'}   // кнопки внутри «Денег» и прежние названия вкладок (старые ссылки, шаги «Назад»)
   else if(tab==='stats'){S.cr.mt='turn';tab='money'}   // бывшая вкладка «Итоги» теперь кнопка «Оборот» внутри «Денег»
-  if(!['hub','today','calls','money','goals'].includes(tab))tab='hub';
+  if(!['hub','today','orders','calls','money','goals'].includes(tab))tab='hub';
   S.cr.tab=tab;S.cr.pay=null;S.cr.dbt.open=null;S.cr.dbt.det=null;
   if(S.view!=='courier')go('courier');
   else{paintCrTabs();paintCourier();window.scrollTo(0,0)}
   if(tab==='money'){loadCrDebts();loadCrCash();loadCrStats();loadCrCalls()}   // «Сейчас»: наличные на руках и долги; «За период»: оборот и записанные заказы для кольца
   if(tab==='calls'){loadCfg();loadCrCalls()}
   if(tab==='goals')loadCrGoals();
+  if(tab==='orders')loadCrMy();   // и на «Везу»: числа «Доставлено» и «Отменено» за период
 }
 /* переключатель «Оборот / Касса / Должники» на вкладке «Деньги» */
 function crMt(v){
@@ -3974,16 +3979,16 @@ function paintCrTabs(){
 }
 function paintCourier(){
   const b=$('#cbody');if(!b)return;
-  b.innerHTML=S.ons.open?onsHTML():S.cr.tab==='hub'?'':S.cr.tab==='today'?crTodayHTML():S.cr.tab==='calls'?crCallsHTML():S.cr.tab==='money'?crMoneyHTML():S.cr.tab==='goals'?crGoalsHTML():crTodayHTML();
+  b.innerHTML=S.ons.open?onsHTML():S.cr.tab==='hub'?'':S.cr.tab==='today'?crTodayHTML():S.cr.tab==='orders'?crMyHTML():S.cr.tab==='calls'?crCallsHTML():S.cr.tab==='money'?crMoneyHTML():S.cr.tab==='goals'?crGoalsHTML():crTodayHTML();
 }
 const loadingHTML=()=>'<div class="empty"><b>'+L('Загружаем','Yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
 const payShort=m=>PAYN[m]?L(PAYN[m][0],PAYN[m][1]):'';
 const hmTxt=iso=>{const d=new Date(iso);return isNaN(d)?'':pad(d.getHours())+':'+pad(d.getMinutes())};
 /* выданный или отменённый сегодня заказ: одна строка; нажатие раскрывает полную карточку (в ней «Удалить продажу») */
-function crDoneRow(o){
+function crDoneRow(o,full){
   const open=!!S.cr.dx[o.id]||!!(S.sv&&S.sv.id===o.id),x=o.status==='cancelled';
   const pill=x?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':o.pay?'<span class="crpill'+(o.pay.m==='credit'?' bad':'')+'">'+esc(payShort(o.pay.m))+'</span>':'';
-  return '<div class="crdn"><button type="button" class="crrow" data-act="crdone" data-id="'+esc(o.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(o.name||o.org||o.id)+'</b><small>'+esc([o.id,hmTxt(o.statusAt),o.fs?L('на месте','joyida'):''].filter(Boolean).join(' · '))+'</small></span><span class="s"><b'+(x?' class="strike"':'')+'>'+money(o.total)+'</b>'+pill+'</span></button>'
+  return '<div class="crdn"><button type="button" class="crrow" data-act="crdone" data-id="'+esc(o.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(o.name||o.org||o.id)+'</b><small>'+esc([o.id,full?jrDate(o.statusAt):hmTxt(o.statusAt),o.fs?L('на месте','joyida'):''].filter(Boolean).join(' · '))+'</small></span><span class="s"><b'+(x?' class="strike"':'')+'>'+money(o.total)+'</b>'+pill+'</span></button>'
     +(open?'<div class="ordlist">'+orderCard(o,'courier')+'</div>':'')+'</div>';
 }
 function crTodayHTML(){
@@ -3998,6 +4003,7 @@ function crTodayHTML(){
   if(c.late>0)todo.push(L('Деньги не сданы в срок: просрочка '+c.late+' дн. Новые заказы и наличные оплаты долга брать нельзя, пока не сдадите. Карту и перечисление принять можно.','Pul muddatida topshirilmadi: '+c.late+' kun kechikish. Topshirmaguncha yangi buyurtma va qarzning naqd toʻlovini olib boʻlmaydi. Karta va oʻtkazmani qabul qilsa boʻladi.'));
   if(c.ask>0)todo.push(L('Продавец записал сдачу денег: подтвердите «Верно» или «Не так» ('+c.ask+').','Sotuvchi pul topshirishni yozdi: «Toʻgʻri» yoki «Notoʻgʻri»ni tasdiqlang ('+c.ask+').'));
   if(todo.length)h+='<div class="note warnnote crtodo">'+todo.map(x=>'<div>'+x+'</div>').join('')+'<button type="button" class="btn sm" data-act="crtab" data-v="cash">'+L('Открыть «Деньги»','«Pul» boʻlimini ochish')+'</button></div>';
+  h+=crIvAskHTML();
   if(c.soon>0)h+='<p class="crsum">'+L('Собирается заказов: '+c.soon,'Yigʻilayotgan buyurtmalar: '+c.soon)+'</p>';   // деньги (наличные, ждут сверки) смотрите во вкладке «Деньги»
   const sec=(t,list)=>list.length?'<h3 class="dsub">'+t+' · '+list.length+'</h3><div class="ordlist">'+list.map(o=>orderCard(o,'courier')).join('')+'</div>':'';
   h+=sec(L('Везти','Yetkazish'),mine)+sec(L('Можно взять','Olish mumkin'),free);
@@ -4011,7 +4017,8 @@ function crTodayHTML(){
   return h;
 }
 function courierActs(o){
-  if(o.fs&&o.mine&&(o.status==='done'||o.status==='cancelled'))return svBtn(o,'courier');
+  if(o.mine&&o.status==='done')return crInvBtns(o)+(o.fs?svBtn(o,'courier'):'');
+  if(o.fs&&o.mine&&o.status==='cancelled')return svBtn(o,'courier');
   if(o.status!=='ready')return '';
   if(o.mine){
     if(S.cr.pay&&S.cr.pay.id===o.id)return payBlockHTML(o);
@@ -4020,6 +4027,86 @@ function courierActs(o){
   }
   if(o.crn)return '';
   return '<button type="button" class="btn sm" data-act="crtake" data-id="'+esc(o.id)+'"'+(S.cr.busy?' disabled':'')+'>🚚 '+L('Взял','Oldim')+'</button>';
+}
+/* Накладная покупателю по своему выданному заказу: текстом через Telegram (дойдёт до любого контакта) и, если покупатель есть в боте, файлом через бот */
+function crInvBtns(o){
+  return '<a class="btn sm" data-act="contact" href="'+esc(onsShareUrl({order:o}))+'" target="_blank" rel="noopener">✈ '+L('Отправить накладную','Nakladnoy yuborish')+'</a>'
+    +(o.bot?'<button type="button" class="btn ghost sm" data-act="crinv" data-id="'+esc(o.id)+'"'+(S.cr.ivb===o.id?' disabled':'')+'>📄 '+L('Файлом в бот','Bot orqali fayl')+'</button>':'');
+}
+/* сразу после «Доставлен покупателю»: предложение отправить накладную */
+function crIvAskHTML(){
+  const id=S.cr.iv,o=id?S.cr.orders.find(x=>x.id===id&&x.status==='done'):null;
+  if(!o)return '';
+  return '<div class="note crivask"><div><b>'+L('Заказ '+esc(id)+' доставлен.','Buyurtma '+esc(id)+' yetkazildi.')+'</b> '+L('Отправьте покупателю накладную: она останется у него как чек.','Xaridorga nakladnoy yuboring: u chek sifatida qoladi.')+'</div>'
+    +'<div class="acts">'+crInvBtns(o)+'<button type="button" class="btn ghost sm" data-act="crivno">'+L('Не сейчас','Hozir emas')+'</button></div></div>';
+}
+async function crInv(id){
+  if(S.cr.ivb)return;
+  S.cr.ivb=id;paintCourier();
+  const r=await api('POST','/api/courier/inv',{id,lang:LANG==='uz'?'uz':'ru'});
+  S.cr.ivb='';
+  const er=r.data&&r.data.error;
+  if(r.ok){toast(L('Накладная отправлена покупателю в бот','Nakladnoy xaridorga botda yuborildi'));if(S.cr.iv===id)S.cr.iv=''}
+  else toast(er==='too_soon'?L('Накладная уже отправлена. Ещё раз можно через минуту.','Nakladnoy yuborildi. Yana bir daqiqadan keyin yuborish mumkin.')
+    :er==='no_bot'?L('Покупателя нет в боте. Отправьте накладную через Telegram.','Xaridor botda yoʻq. Nakladnoyni Telegram orqali yuboring.')
+    :er==='send_fail'?L('Бот не смог доставить файл: возможно, покупатель остановил бот. Отправьте накладную через Telegram.','Bot faylni yetkaza olmadi: ehtimol, xaridor botni toʻxtatgan. Nakladnoyni Telegram orqali yuboring.')
+    :L('Не удалось отправить накладную. Проверьте соединение.','Nakladnoyni yuborib boʻlmadi. Ulanishni tekshiring.'));
+  paintCourier();
+}
+/* ---------- «Мои заказы» доставщика ----------
+   «Везу» — заказы, которые он взял или которые ему назначили (живой список с экрана «Продажа», с кнопками выдачи);
+   «Доставлено» и «Отменено» — за период из журнала доставки, с сервера, с поиском и «Показать ещё». В каждом выданном заказе — накладная покупателю. */
+const CMY_ST=()=>[['go',L('Везу','Yetkazyapman')],['done',L('Доставлено','Yetkazildi')],['x',L('Отменено','Bekor qilingan')]];
+const crMyKey=()=>{const m=S.cr.my;return m.st+'|'+m.days+'|'+(m.st==='go'?'':m.q.trim().toLowerCase()+'|'+m.lim)};
+const crMyHit=(o,q)=>!q||[o.id,o.name,o.org,o.phone].some(v=>String(v||'').toLowerCase().includes(q));
+function crMySegHTML(){
+  const m=S.cr.my,n=Object.assign({done:0,x:0},m.data&&m.data.n||{},{go:crMine().length});   // число «Везу» — живое, остальные — за выбранный период (0 тоже виден)
+  return '<div class="crsw" role="group" aria-label="'+esc(L('Какие заказы показать','Qaysi buyurtmalarni koʻrsatish'))+'">'+CMY_ST().map(x=>'<button type="button" data-act="cmyst" data-v="'+x[0]+'" aria-pressed="'+(m.st===x[0])+'">'+x[1]+' <i>'+n[x[0]]+'</i></button>').join('')+'</div>';
+}
+function crMyHTML(){
+  const m=S.cr.my;
+  let h=crIvAskHTML()+'<div id="cmyseg">'+crMySegHTML()+'</div>';
+  if(m.st!=='go')h+='<div class="filters">'+CS_DAYS.map(d=>'<button type="button" class="chip" data-act="cmydays" data-v="'+d+'" aria-pressed="'+(m.days===d)+'">'+csRange(d)+'</button>').join('')+'</div>';
+  h+='<div class="oqbox" style="margin:0 0 10px"><input type="search" id="cmyq" enterkeyhint="search" maxlength="40" autocomplete="off" value="'+esc(m.q)+'" placeholder="'+esc(L('Покупатель, телефон или № заказа','Xaridor, telefon yoki buyurtma №'))+'" aria-label="'+esc(L('Поиск заказа','Buyurtmani qidirish'))+'"></div>';
+  return h+'<div id="cmylist">'+crMyListHTML()+'</div>';
+}
+function crMyListHTML(){
+  const m=S.cr.my,q=m.q.trim().toLowerCase();
+  if(m.st==='go'){
+    if(!S.cr.ok)return loadingHTML();
+    const list=crMine().filter(o=>crMyHit(o,q));
+    if(!list.length)return '<div class="empty"><b>'+(q?L('Ничего не найдено','Hech narsa topilmadi'):L('Сейчас вы ничего не везёте','Hozir hech narsa yetkazmayapsiz'))+'</b>'+(q?L('Проверьте имя, телефон или номер заказа.','Ism, telefon yoki buyurtma raqamini tekshiring.'):L('Здесь будут заказы, которые вы взяли кнопкой «Взял» или которые вам назначил продавец.','Bu yerda «Oldim» tugmasi bilan olgan yoki sotuvchi sizga tayinlagan buyurtmalar boʻladi.'))+'</div>';
+    return '<div class="ordlist">'+list.map(o=>orderCard(o,'courier')).join('')+'</div>';
+  }
+  const d=m.data;
+  if(!d||m.dk!==crMyKey()){
+    if(m.err)return '<div class="empty"><b>'+L('Не удалось загрузить заказы','Buyurtmalarni yuklab boʻlmadi')+'</b>'+L('Проверьте соединение.','Ulanishni tekshiring.')+'<div style="margin-top:10px"><button type="button" class="btn sm" data-act="cmyretry">'+L('Повторить','Qayta urinish')+'</button></div></div>';
+    return loadingHTML();
+  }
+  let h='';
+  if(m.st==='done'&&!q)h+='<p class="crsum">'+L('За период: ','Davr uchun: ')+ordTxt(d.n.done)+' · '+money(d.sum)+'</p>';
+  if(!d.orders.length)return h+'<div class="empty"><b>'+(q?L('Ничего не найдено','Hech narsa topilmadi'):m.st==='done'?L('За этот период доставленных заказов нет','Bu davrda yetkazilgan buyurtmalar yoʻq'):L('За этот период отменённых заказов нет','Bu davrda bekor qilingan buyurtmalar yoʻq'))+'</b>'+(q?L('Проверьте имя, телефон или номер заказа, или выберите период побольше.','Ism, telefon yoki buyurtma raqamini tekshiring yoki kattaroq davrni tanlang.'):L('Выберите период побольше.','Kattaroq davrni tanlang.'))+'</div>';
+  h+='<div class="crlist">'+d.orders.map(o=>crDoneRow(o,true)).join('')+'</div>';
+  if(d.more)h+='<button type="button" class="btn ghost sm" style="margin:8px 0 10px" data-act="cmymore">'+L('Показать ещё','Yana koʻrsatish')+'</button>';
+  return h;
+}
+/* перерисовка без поля поиска: ввод не теряется */
+function paintCrMy(){
+  if(S.view!=='courier'||S.cr.tab!=='orders'||S.ons.open)return;
+  const l=$('#cmylist'),g=$('#cmyseg');
+  if(!l){paintCourier();return}
+  l.innerHTML=crMyListHTML();if(g)g.innerHTML=crMySegHTML();
+}
+async function loadCrMy(){
+  if(!S.courier||!S.did)return;
+  const m=S.cr.my,seq=++m.seq,k=crMyKey(),q=new URLSearchParams({st:m.st,days:String(m.days),lim:String(m.st==='go'?1:m.lim)});
+  if(m.st!=='go'&&m.q.trim())q.set('q',m.q.trim());
+  m.err=false;paintCrMy();
+  const r=await api('GET','/api/courier/my?'+q.toString());
+  if(seq!==m.seq)return;
+  if(r.ok&&r.data&&Array.isArray(r.data.orders)){m.data=r.data;m.dk=k}
+  else m.err=true;
+  paintCrMy();
 }
 /* Оплата картой или переводом, принятая доставщиком и ещё не сверенная продавцом. cid — у продавца: с кнопкой «Деньги пришли». */
 function nvRowHTML(x,cid){
@@ -4132,6 +4219,7 @@ async function loadCourier(){
   renderNav();
   const ae=document.activeElement;
   if(c.tab==='today'&&!S.ons.open&&!(c.pay&&ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName))){paintCrTabs();paintCourier()}
+  else if(c.tab==='orders'&&!(c.pay&&ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)))paintCrMy();
 }
 async function loadCrDebts(){
   if(!S.courier||!S.did)return;
@@ -4187,7 +4275,7 @@ function svBtn(o,via){
   return '';
 }
 function svOpen(id,via){
-  const o=(via==='courier'?S.cr.orders:S.allOrders).find(x=>x.id===id);
+  const o=(via==='courier'?S.cr.orders.concat(S.cr.my&&S.cr.my.data&&S.cr.my.data.orders||[]):S.allOrders).find(x=>x.id===id);
   if(!o)return;
   if(!o.fs){
     if(via==='courier'||!svCanErase()||!svPlainOk(o))return;
@@ -4307,9 +4395,9 @@ async function crDone(id,pay){
       :er==='not_yours'?L('Этот заказ не ваш','Bu buyurtma sizniki emas'):L('Не удалось записать выдачу. Проверьте соединение.','Topshirishni yozib boʻlmadi. Ulanishni tekshiring.'));
     paintCourier();loadCourier();return;
   }
-  S.cr.pay=null;S.cr.cash=r.data.cash;
+  S.cr.pay=null;S.cr.cash=r.data.cash;S.cr.iv=id;   // сверху появится «Отправьте покупателю накладную»
   toast(L('Выдача записана','Topshirish yozildi'));
-  paintCrTabs();paintCourier();loadCourier();
+  paintCrTabs();paintCourier();loadCourier();if(S.cr.tab==='orders')loadCrMy();
 }
 
 /* ---------- продажа на месте: доставщик, который ещё и агент, продаёт товар покупателю лично ----------
@@ -8273,6 +8361,11 @@ const ABOUT_ROLES=[
   ['Когда привезли, нажмите «Доставлен покупателю» и выберите оплату: наличные, карта, перечисление или в долг (если продавец это разрешил). Часть суммы можно взять сразу, остальное записать в долг.','Yetkazganingizda «Xaridorga yetkazildi»ni bosing va toʻlovni tanlang: naqd, karta, pul oʻtkazish yoki qarzga (sotuvchi ruxsat bergan boʻlsa). Summaning bir qismini darhol olib, qolganini qarzga yozish mumkin.'],
   ['Выданные заказы лежат в «Сделано сегодня» короткими строками: номер, время, покупатель, сумма и как оплатили. Нажмите на строку, чтобы открыть заказ целиком. Ниже ссылка «Оборот за день, неделю, месяц» ведёт в «Деньги».','«Bugun bajarilgan»da topshirilgan buyurtmalar qisqa qatorlarda: raqami, vaqti, xaridor, summa va qanday toʻlangani. Buyurtmani toʻliq ochish uchun qatorni bosing. Pastdagi «Kun, hafta, oy boʻyicha aylanma» havolasi «Pul» boʻlimiga olib boradi.'],
   ['Если что-то мешает работать (лимит наличных, просроченная сдача, сдача ждёт вашего ответа), наверху появляется одна рамка с кнопкой «Открыть «Деньги»».','Ishga xalaqit beradigan narsa boʻlsa (naqd limiti, kechikkan topshirish, topshirish javobingizni kutmoqda), tepada «Pul» boʻlimini ochish tugmali bitta ramka paydo boʻladi.']]},
+ {h:['Мои заказы','Buyurtmalarim'],li:[
+  ['Все ваши заказы в одном месте. «Везу» — заказы, которые вы взяли или которые вам назначил продавец, с теми же кнопками, что в «Продажа». «Доставлено» и «Отменено» — за выбранный период: сегодня, 7 дней, 30 дней или год. Число у каждой вкладки видно всегда, даже когда там 0.','Barcha buyurtmalaringiz bir joyda. «Yetkazyapman» — siz olgan yoki sotuvchi sizga tayinlagan buyurtmalar, «Sotuv»dagi tugmalar bilan. «Yetkazildi» va «Bekor qilingan» — tanlangan davr uchun: bugun, 7 kun, 30 kun yoki yil. Har bir yorliqdagi son doim koʻrinadi, 0 boʻlsa ham.'],
+  ['Найти заказ можно по имени покупателя, телефону или номеру заказа. Нажмите на строку, чтобы открыть заказ целиком: товары, адрес, оплата.','Buyurtmani xaridor ismi, telefoni yoki buyurtma raqami boʻyicha topish mumkin. Buyurtmani toʻliq ochish uchun qatorni bosing: mahsulotlar, manzil, toʻlov.'],
+  ['В каждом доставленном заказе есть «Отправить накладную»: в Telegram откроется выбор контакта с готовой накладной на русском и узбекском, она уходит от вашего имени. Если покупатель уже есть в боте, можно отправить её и «Файлом в бот»: файл открывается в Telegram, его можно распечатать.','Har bir yetkazilgan buyurtmada «Nakladnoy yuborish» bor: Telegramda tayyor nakladnoy (rus va oʻzbek tilida) bilan kontakt tanlash oynasi ochiladi, u sizning nomingizdan ketadi. Xaridor botda boʻlsa, uni «Bot orqali fayl» qilib ham yuborish mumkin: fayl Telegramda ochiladi, uni chop etish mumkin.'],
+  ['Сразу после «Доставлен покупателю» вверху появляется подсказка отправить накладную. Её можно закрыть кнопкой «Не сейчас»: накладная останется в заказе.','«Xaridorga yetkazildi»dan soʻng darhol tepada nakladnoy yuborish taklifi chiqadi. Uni «Hozir emas» tugmasi bilan yopish mumkin: nakladnoy buyurtmada qoladi.']]},
  {img:'cr-money',h:['Деньги','Pul'],cap:['Сейчас и за период','Hozir va davr uchun'],li:[
   ['Вверху блок «Сейчас»: две кнопки «На руках» (сколько наличных нужно сдать продавцу) и «Вам должны» (просрочка показана красным). Нажмите на любую, чтобы открыть кассу или должников. Эти два числа не зависят от выбранного периода. Ниже блок «За период»: оборот и число заказов.','Tepada «Hozir» bloki: ikkita tugma — «Qoʻlingizda» (sotuvchiga topshirish kerak boʻlgan naqd pul) va «Sizga qarzdorlar» (muddati oʻtgani qizil rangda). Kassa yoki qarzdorlarni ochish uchun istalganini bosing. Bu ikki raqam tanlangan davrga bogʻliq emas. Pastda «Davr uchun» bloki: aylanma va buyurtmalar soni.'],
   ['Наличные, принятые при доставке и при оплате долгов, копятся у вас «на руках». Карта и перечисление в кассу не попадают: их проверяет продавец. Если нажать «На руках», откроется касса: журнал того, что принято и что сдано продавцу, и строка с лимитом и сроком сдачи. Назад ведёт кнопка «← Деньги».','Yetkazishda va qarz toʻlovlarida qabul qilingan naqd pul sizning «qoʻlingizda» yigʻiladi. Karta va pul oʻtkazish kassaga tushmaydi: ularni sotuvchi tekshiradi. «Qoʻlingizda»ni bossangiz, kassa ochiladi: nima qabul qilingan va sotuvchiga nima topshirilgan jurnali hamda limit va topshirish muddati qatori. Orqaga «← Pul» tugmasi qaytaradi.'],
@@ -11679,6 +11772,12 @@ document.addEventListener('click',e=>{
   else if(a==='crtab')courierOpen(t.dataset.v)
   else if(a==='crdone'){S.cr.dx[t.dataset.id]=!S.cr.dx[t.dataset.id];paintCourier()}
   else if(a==='crother'){S.cr.oth=!S.cr.oth;paintCourier()}
+  else if(a==='cmyst'){const m=S.cr.my;if(m.st!==t.dataset.v){m.st=t.dataset.v;m.lim=20;paintCourier();loadCrMy()}}
+  else if(a==='cmydays'){const m=S.cr.my,v=Number(t.dataset.v);if(m.days!==v){m.days=v;m.lim=20;paintCourier();loadCrMy()}}
+  else if(a==='cmymore'){const m=S.cr.my;m.lim=Math.min(200,m.lim+20);loadCrMy()}
+  else if(a==='cmyretry')loadCrMy()
+  else if(a==='crinv')crInv(t.dataset.id)
+  else if(a==='crivno'){S.cr.iv='';paintCourier()}
   else if(a==='crmt')crMt(t.dataset.v)
   else if(a==='csdays'){const n=Number(t.dataset.v);if(CS_DAYS.includes(n)&&S.cs.days!==n){S.cs.days=n;csReset();loadCrStats()}}
   else if(a==='cssc'){if(uiSeller()&&S.cs.scope!==t.dataset.v){S.cs.scope=t.dataset.v==='all'?'all':'mine';csReset();loadCrStats()}}
@@ -11803,7 +11902,7 @@ document.addEventListener('click',e=>{
   else if(a==='dact'){debtSync();DB().actOpen=!DB().actOpen;dPaint()}
   else if(a==='dactp'){DB().actp=t.dataset.v;document.querySelectorAll('[data-act="dactp"]').forEach(c=>c.setAttribute('aria-pressed',String(c.dataset.v===t.dataset.v)))}
   else if(a==='dactgo')debtActSend()
-  else if(a==='contact'){try{if(S.tg&&S.initData&&S.tg.openTelegramLink){e.preventDefault();S.tg.openTelegramLink(t.href)}}catch(err){}}
+  else if(a==='contact'){try{if(S.tg&&S.initData&&S.tg.openTelegramLink){e.preventDefault();S.tg.openTelegramLink(t.href)}}catch(err){}if(t.closest('.crivask')){S.cr.iv='';setTimeout(paintCourier,400)}}   // накладную отправили из подсказки после выдачи: подсказка уходит
   else if(a==='oitems'){
     const k=okey(t.dataset.id,t.dataset.d||S.did),card=t.closest('.ord'),on=!S.ox[k];
     if(on)S.ox[k]=1;else delete S.ox[k];
@@ -11839,6 +11938,7 @@ document.addEventListener('input',e=>{
   else if(t.id==='dp-note')DB().note=t.value
   else if(t.id==='crc-n')S.ons.rn=t.value
   else if(t.id==='crc-d')crcDate(t.value)
+  else if(t.id==='cmyq'){const m=S.cr.my;m.q=t.value;m.lim=20;if(m.st==='go')paintCrMy();else{clearTimeout(m.qt);m.qt=setTimeout(loadCrMy,350)}}
   else if(t.id==='ons-q'){S.ons.q=t.value;clearTimeout(S.ons.qt);S.ons.qt=setTimeout(onsFind,300)}
   else if(t.dataset.onsf!==undefined)S.ons.form[t.dataset.onsf]=t.value
   else if(t.id==='ons-got'){S.ons.pay.got=t.value;onsPayRefresh()}
