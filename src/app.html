@@ -1991,7 +1991,7 @@ function hsAdd(){hsHide();try{S.tg.addToHomeScreen()}catch(e){}}
 /* разделы компании продавца: полоска вверху экрана; «Комиссия» у каждого продавца (и при нуле), кроме обзора владельца */
 const sellerSubs=()=>{
   const w=stockWarn(),rn=modRetN();
-  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['people',L('Люди','Odamlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['goals',L('Цели','Maqsadlar'),0],['tmoney',L('Наличные','Naqd pul'),dvAlerts(),'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat([['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
+  return [['orders',L('Заказы','Buyurtmalar'),newCount()],['prod',L('Каталог','Katalog'),rn,'warn'],['stock',L('Остатки','Qoldiq'),w,'warn'],['debts',L('Долги','Qarzlar'),(S.dbt.late||0)+(S.dbt.fl||0),'warn'],['people',L('Люди','Odamlar'),S.sg.pts&&S.sg.pts.length||0,'warn'],['goals',L('Цели','Maqsadlar'),0],['tmoney',L('Наличные','Naqd pul'),dvAlerts(),'warn'],['calls',L('Заказы по звонку','Qoʻngʻiroq bilan buyurtmalar'),S.sca.list.length]].concat([['aord',L('Заказы от агентов','Agentlardan buyurtmalar'),agNew()]]).concat([['fsale',L('Продажи на месте','Joyida sotuvlar'),0]]).concat([['dstat',L('Итоги доставки','Yetkazish natijalari')],['reports',L('Отчёты','Hisobotlar')]])
     .concat(!commOwn()?[['comm',L('Комиссия','Komissiya'),commBadge(),'bad']]:[])   // «Комиссия» видна всегда, и при нуле: тогда на экране «Комиссии нет»
     .concat(uiOwner()&&S.admin?[['trash',L('Корзина','Oʻchirilganlar'),0]]:[])
     .concat([['settings',L('Настройки','Sozlamalar')]]);
@@ -1999,6 +1999,8 @@ const sellerSubs=()=>{
 /* «От агентов» у продавца (в число группы и ☰ не входит: это те же заказы, что уже посчитаны в «Заказах»): вкладка есть, когда у компании есть свои агенты или хоть один заказ принял агент; число — новые заказы от агентов */
 const agOrd=()=>S.allOrders.filter(o=>o.agn);
 const agNew=()=>agOrd().filter(o=>o.status==='new').length;
+/* «На месте» у продавца: продажи на месте (доставщик-агент продал и сразу выдал). Вкладка есть всегда, и при нуле; числа на ней нет: такие заказы ничего не ждут */
+const fsOrd=()=>S.allOrders.filter(o=>o.fs);
 /* Роли человека берутся с площадки (S.hub.me): владелец, агент, продавец и доставщик у каких-то дистрибьюторов. Кроме этого он всегда магазин-клиент. */
 function myRoles(){
   const me=S.auth&&S.hub&&S.hub.me;
@@ -2166,13 +2168,13 @@ function inboxOpen(){const t=inboxTabs(),f=t.find(x=>Number(x[2])>0)||t[0];inbox
 /* Полоска разделов вверху экрана: что показывать и какой открыт. У компании продавца сверху ещё переключатель компаний, если их несколько */
 const inboxTab=x=>{if(x[0]==='pts')return {id:'pts',n:x[1],b:x[2],c:x[3],a:'ptsgo',d:{}};const ext=x[0]==='review'||x[0]==='comm';return {id:x[0],n:x[1],b:x[2],c:x[3],a:ext?'nav':'otab',d:ext?{v:x[0]}:{t:x[0]}}};
 /* Разделы продавца в два уровня: на экране компании шесть групп списком сверху вниз (.hubl/.hubr, как у доставщика), внутри группы ряд её подразделов (если их больше одного).
-   Группы: «Заказы» (Все, По звонку, От агентов), «Товары» (Каталог, Остатки), «Деньги» (Долги, Наличные, Комиссия), «Команда» (Люди, Цели), «Отчёты» (Продажи, Доставка), «Настройки» (у владельца ещё Корзина).
+   Группы: «Заказы» (Все, По звонку, От агентов, На месте), «Товары» (Каталог, Остатки), «Деньги» (Долги, Наличные, Комиссия), «Команда» (Люди, Цели), «Отчёты» (Продажи, Доставка), «Настройки» (у владельца ещё Корзина).
    Под названием группы серым её подразделы через «·» (sub), чтобы было видно, что внутри, не открывая; у «Настроек» своя подпись (SELL_GSUB): что лежит в настройках.
    sellerSubs остаётся плоским списком: по нему считаются числа и берётся заголовок экрана. Число на группе — сумма её подразделов; цвет: красный, если есть красное, иначе жёлтый, иначе обычный.
    «По звонку» в число группы не входит (как и в числе на ☰): это просто список записей доставщиков, а не то, что ждёт решения; своё число у самой кнопки «По звонку» остаётся.
    Нажатие на строку группы открывает её первый подраздел сверху; «Назад» из раздела ведёт обратно к списку. «Комиссия» это отдельный экран (action nav), остальные подразделы лежат внутри компании. */
-const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','aord']],['gg',['Товары','Tovarlar'],['prod','stock']],['gm',['Деньги','Pul'],['debts','tmoney','comm']],['gt',['Команда','Jamoa'],['people','goals']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
-const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq'],aord:['От агентов','Agentlardan'],reports:['Продажи','Sotuvlar'],dstat:['Доставка','Yetkazish']};
+const SELL_GR=[['go',['Заказы','Buyurtma'],['orders','calls','aord','fsale']],['gg',['Товары','Tovarlar'],['prod','stock']],['gm',['Деньги','Pul'],['debts','tmoney','comm']],['gt',['Команда','Jamoa'],['people','goals']],['gr',['Отчёты','Hisobotlar'],['reports','dstat']],['gx',['Настройки','Sozlamalar'],['settings','trash']]];
+const SELL_SHORT={orders:['Все','Hammasi'],calls:['По звонку','Qoʻngʻiroq'],aord:['От агентов','Agentlardan'],fsale:['На месте','Joyida'],reports:['Продажи','Sotuvlar'],dstat:['Доставка','Yetkazish']};
 /* «Деньги» один раздел: долги покупателей, наличные на руках у команды и комиссия площадки. У «Настроек» своя подпись: что лежит внутри */
 const SELL_GSUB={gx:['О компании · Условия заказа · Доставка','Kompaniya · Buyurtma shartlari · Yetkazish']};
 const SELL_IC={go:'clip',gg:'box',gt:'team',gm:'coin',gr:'chart',gx:'sliders'};   // значки групп (набор MIC): у строки слева значок, потом слово, справа число
@@ -3062,7 +3064,7 @@ function orderCard(o,m){
   // hp: в свёрнутой карточке остаётся одна главная кнопка (или окно оплаты/выбора доставщика), остальные кнопки и детали показываются после раскрытия
   const id=esc(o.id),hp=/class="btn\s+sm"|class="payb"/.test(acts),oi=ordInfo(o),odt=ordDates(o);
   return '<article class="ord sc'+(o.status==='new'?' is-new':'')+(fold?' fold'+(open?' open':''):'')+(ex?' ex':'')+(hp?' hp':'')+'" data-st="'+esc(o.status)+'">'
-    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small>'+(odt?'<small class="odt">'+esc(odt)+'</small>':'')+(oi?'<small class="oinf">'+esc(oi)+'</small>':'')+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')+'</span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
+    +'<button type="button" class="odh" data-act="otog" data-id="'+id+'" data-d="'+esc(od)+'" aria-expanded="'+ex+'" aria-controls="od-'+id+'"><span class="odn"><b>'+esc(o.org||o.name)+'</b><small>'+id+' · '+esc(whenText(o))+'</small>'+(odt?'<small class="odt">'+esc(odt)+'</small>':'')+(oi?'<small class="oinf">'+esc(oi)+'</small>':'')+(o.agn?'<small class="oag">'+L('Агент: ','Agent: ')+esc(o.agn)+'</small>':'')+(o.fs&&o.crn?'<small class="oag">'+L('Продал: ','Sotdi: ')+esc(o.crn)+'</small>':'')+'</span><span class="ods">'+pill(o)+'<b>'+money(o.total)+'</b></span><span class="lchev">'+ICO.chev+'</span></button>'
     +'<div class="ob"><div class="odet" id="od-'+id+'"'+(ex?'':' hidden')+'><div class="otop">'+orderThumbs(o,od)+'</div>'+inner+'</div>'+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
 }
 /* раскрыть или свернуть карточку заказа без перерисовки: список не прыгает, поля оплаты не теряют ввод */
@@ -3221,7 +3223,7 @@ function paintTabs(){
 function sellerOpen(tab,still){
   if(tab==='agents'){S.pp.f='ag';tab='people'}else if(tab==='dlv'){S.pp.f='cr';tab='people'}   // прежние «Агенты» и «Доставщики» (ссылки, «Назад») ведут в «Люди» с фильтром
   S.sellerTab=tab;S.sc=null;S.spanel='';S.op='';S.pay=null;S.cp=null;S.pcat='';
-  if(tab==='orders'||tab==='aord'){S.filter='';S.oag='';S.of={};S.oq='';S.osq=false;S.opo='';S.otm=false}   // «Заказы» всегда открываются без фильтров на первом этапе, где есть заказы: вход в компанию, смена компании, возврат на вкладку
+  if(tab==='orders'||tab==='aord'||tab==='fsale'){S.filter='';S.oag='';S.of={};S.oq='';S.osq=false;S.opo='';S.otm=false}   // «Заказы» всегда открываются без фильтров на первом этапе, где есть заказы: вход в компанию, смена компании, возврат на вкладку
   if(tab==='debts')S.dbt.open=null;
   if(S.view!=='seller')go('seller',still?{keep:true}:undefined);
   else{paintTabs();paintSeller();if(!still)window.scrollTo(0,0)}   // нажатие на кнопку раздела: экран плавно едет к ней, а не прыгает наверх
@@ -3252,14 +3254,14 @@ function paintSeller(){
   else b.innerHTML=settingsHTML();
   paintSave();
 }
-/* «Заказы» продавца сверху вниз: вкладки (Все, По звонку, От агентов), четыре этапа с числами (Новые, В работе, Готовы, Закрытые: нажал и видишь их заказы),
+/* «Заказы» продавца сверху вниз: вкладки (Все, По звонку, От агентов, На месте), четыре этапа с числами (Новые, В работе, Готовы, Закрытые: нажал и видишь их заказы),
    строка «Фильтр +N», лупа и «⋯» (сборочный лист и Excel), под ней одной строкой что выбрано и «✕ Сбросить», список и под ним сколько заказов на экране и на какую сумму.
    В «Фильтре» семь пунктов, каждый одной строкой со своим значением: «Когда выдать», «Доставка или самовывоз», «Оплата», «Территория», «Агент», «Доставщик», «Сумма заказа».
    Раскрывается только нажатый пункт. Числа у этапов и у вариантов считаются с учётом остальных выбранных фильтров. */
 const ordAct=o=>o.status==='new'||o.status==='accepted'||o.status==='ready';
-/* «Все» и «От агентов» — один экран заказов: у второго в списке только заказы, которые принял агент */
-const ordTab=()=>S.sellerTab==='orders'||S.sellerTab==='aord';
-const ordTabBase=()=>S.sellerTab==='aord'?agOrd():S.allOrders;
+/* «Все», «От агентов» и «На месте» — один экран заказов: во втором только заказы, которые принял агент, в третьем только продажи на месте */
+const ordTab=()=>S.sellerTab==='orders'||S.sellerTab==='aord'||S.sellerTab==='fsale';
+const ordTabBase=()=>S.sellerTab==='aord'?agOrd():S.sellerTab==='fsale'?fsOrd():S.allOrders;
 /* агенты, чьи заказы есть на этой вкладке: ключ, имя и число заказов (по имени, если ключа нет) */
 function ordAgents(){
   const m=new Map();
@@ -3370,7 +3372,7 @@ function ordRowHTML(r){
   const set=(x,cls)=>'<button type="button" class="'+cls+'" data-act="ofset" data-k="'+r.k+'" data-v="'+esc(x[0])+'" aria-pressed="'+(v===x[0])+'">'+(cls==='sopt'?'<span>'+esc(x[1])+'</span><b>'+x[2]+'</b>':esc(x[1]))+'</button>';
   if(r.list){
     const many=r.k==='terr'&&r.o.length>7&&!S.otm,sh=many?r.o.filter((x,i)=>i<6||x[0]===v):r.o;
-    h+='<div class="ofopts">'+sh.map(x=>set(x,'sopt')).join('')+(r.k==='terr'&&r.o.length>7?'<button type="button" class="ofmore" data-act="otm">'+(S.otm?L('Свернуть','Yigʻish'):L('Ещё районы','Yana tumanlar'))+'</button>':'')+'</div>';
+    h+='<div class="ofopts">'+sh.map(x=>set(x,'sopt')).join('')+(r.k==='terr'&&r.o.length>7?'<button type="button" class="ofmore" data-act="otm">'+(S.otm?L('Свернуть','Yigʻish'):L('Ещё территории','Yana hududlar'))+'</button>':'')+'</div>';
     return h;
   }
   h+='<div class="ofopts ofch">'+r.o.map(x=>set(x,'chip')).join('')+'</div>';
@@ -3416,6 +3418,7 @@ function ordTotTxt(n,sum){
 const ORD_EMPTY={new:['Новых заказов нет','Yangi buyurtma yoʻq'],work:['В работе заказов нет','Ishlanayotgan buyurtma yoʻq'],ready:['Готовых заказов нет','Tayyor buyurtma yoʻq'],closed:['Закрытых заказов пока нет','Yopilgan buyurtma hozircha yoʻq']};
 function ordListHTML(){
   const st=ordStage(),list=ordList(),all=ordTabBase();
+  if(!all.length&&S.sellerTab==='fsale')return '<div class="empty"><b>'+L('Продаж на месте пока нет','Joyida sotuv hozircha yoʻq')+'</b>'+L('Когда доставщик-агент продаст товар покупателю на месте, продажа появится здесь.','Yetkazuvchi-agent xaridorga joyida sotganda, sotuv shu yerda paydo boʻladi.')+'</div>';
   if(!all.length)return '<div class="empty"><b>'+(S.sellerTab==='aord'?L('Заказов от агентов пока нет','Agentlardan hozircha buyurtma yoʻq'):L('Заказов пока нет','Hozircha buyurtma yoʻq'))+'</b>'+L('Когда покупатель оформит заказ, он появится здесь с составом, адресом и телефоном.','Xaridor buyurtma berganda, u shu yerda tarkibi, manzili va telefoni bilan paydo boʻladi.')+'</div>';
   if(!list.length){
     if(ordFiltN()||String(S.oq||'').trim())return '<div class="empty"><b>'+L('Под эти условия заказов нет','Bu shartlarga mos buyurtma yoʻq')+'</b>'+L('Уберите часть фильтров или другой этап сверху.','Filtrlarning bir qismini olib tashlang yoki yuqoridan boshqa bosqichni tanlang.')+'<div style="margin-top:10px"><button type="button" class="btn ghost sm" data-act="ofclr">'+L('Сбросить фильтры','Filtrlarni tozalash')+'</button></div></div>';
@@ -3436,10 +3439,10 @@ function ordDates(o){
   const a=ordODay(o),b=o.status==='done'||o.status==='cancelled'?ordIsoDay(o.statusAt):'';
   return (a?L('Заказ ','Buyurtma ')+ordDm(a):'')+(b?(a?' · ':'')+(o.status==='done'?L('Выдан ','Berildi '):L('Отменён ','Bekor qilindi '))+ordDm(b):'');
 }
-/* строка под номером заказа: доставка или самовывоз, район или город покупателя, как оплатили */
+/* строка под номером заказа: на месте, доставка или самовывоз, район или город покупателя, как оплатили */
 function ordInfo(o){
   const p=o.pay&&PAYN[o.pay.m]?L(PAYN[o.pay.m][0],PAYN[o.pay.m][1]).toLowerCase():'';
-  return [o.far?L('Дальняя доставка','Uzoq yetkazish'):o.mode==='delivery'?L('Доставка','Yetkazib berish'):noWhen(o)?'':L('Самовывоз','Olib ketish'),ordTerr(o),p].filter(Boolean).join(' · ');
+  return [o.fs?L('На месте','Joyida'):o.far?L('Дальняя доставка','Uzoq yetkazish'):o.mode==='delivery'?L('Доставка','Yetkazib berish'):noWhen(o)?'':L('Самовывоз','Olib ketish'),ordTerr(o),p].filter(Boolean).join(' · ');
 }
 /* ---------- оплата при выдаче и долги ---------- */
 const PAYN={cash:['Наличные','Naqd'],card:['Карта','Karta'],bank:['Перечисление','Oʻtkazma'],credit:['В долг','Qarzga'],later:['При получении','Olganda']};
