@@ -5411,8 +5411,8 @@ export class Shop {
     if (o.cr !== cour.id || o.mode !== 'delivery') return { err: 'not_yours', code: 403 };
     if (o.status !== 'done') return { err: 'not_done', code: 409 };
     const sum = Number(o.total) || 0, link = /^https:\/\/t\.me\/[A-Za-z0-9_]{3,40}(\?start(app)?=[A-Za-z0-9_-]{1,64})?$/.test(ln) ? ln : '';
-    const cap = '🧾 Накладная № ' + o.id + ' · ' + num(sum) + ' сум\n🧾 Nakladnoy № ' + o.id + ' · ' + num(sum) + ' soʻm'
-      + '\n\nСпасибо за покупку! / Xaridingiz uchun rahmat!' + (link ? '\n' + link : '');
+    // под фото только «спасибо» и ссылка: номер и сумма уже на самой накладной
+    const cap = 'Спасибо за покупку! / Xaridingiz uchun rahmat!' + (link ? '\n' + link : '');
     if (toBuyer) {
       if (!o.uid || isVu(o.uid)) return { err: 'no_bot', code: 409 };
       const now = Date.now(), last = Number(await this.st.get('civ:' + o.id)) || 0;
