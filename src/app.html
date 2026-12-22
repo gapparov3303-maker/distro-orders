@@ -4030,8 +4030,10 @@ function courierActs(o){
 }
 /* Накладная покупателю по своему выданному заказу: текстом через Telegram (дойдёт до любого контакта) и, если покупатель есть в боте, файлом через бот */
 function crInvBtns(o){
-  return '<a class="btn sm" data-act="contact" href="'+esc(onsShareUrl({order:o}))+'" target="_blank" rel="noopener">✈ '+L('Отправить накладную','Nakladnoy yuborish')+'</a>'
-    +(o.bot?'<button type="button" class="btn ghost sm" data-act="crinv" data-id="'+esc(o.id)+'"'+(S.cr.ivb===o.id?' disabled':'')+'>📄 '+L('Файлом в бот','Bot orqali fayl')+'</button>':'');
+  const dis=S.cr.ivb?' disabled':'';
+  return '<button type="button" class="btn sm" data-act="crinvp" data-id="'+esc(o.id)+'"'+dis+'>'+(S.cr.ivb===o.id?L('Готовим фото…','Rasm tayyorlanmoqda…'):'✈ '+L('Отправить накладную','Nakladnoy yuborish'))+'</button>'
+    +(o.bot?'<button type="button" class="btn ghost sm" data-act="crinvb" data-id="'+esc(o.id)+'"'+dis+'>🖼 '+L('В бот покупателю','Xaridorga botga')+'</button>':'')
+    +'<a class="btn ghost sm" data-act="contact" href="'+esc(onsShareUrl({order:o}))+'" target="_blank" rel="noopener">'+L('Текстом','Matn bilan')+'</a>';
 }
 /* сразу после «Доставлен покупателю»: предложение отправить накладную */
 function crIvAskHTML(){
@@ -4039,19 +4041,6 @@ function crIvAskHTML(){
   if(!o)return '';
   return '<div class="note crivask"><div><b>'+L('Заказ '+esc(id)+' доставлен.','Buyurtma '+esc(id)+' yetkazildi.')+'</b> '+L('Отправьте покупателю накладную: она останется у него как чек.','Xaridorga nakladnoy yuboring: u chek sifatida qoladi.')+'</div>'
     +'<div class="acts">'+crInvBtns(o)+'<button type="button" class="btn ghost sm" data-act="crivno">'+L('Не сейчас','Hozir emas')+'</button></div></div>';
-}
-async function crInv(id){
-  if(S.cr.ivb)return;
-  S.cr.ivb=id;paintCourier();
-  const r=await api('POST','/api/courier/inv',{id,lang:LANG==='uz'?'uz':'ru'});
-  S.cr.ivb='';
-  const er=r.data&&r.data.error;
-  if(r.ok){toast(L('Накладная отправлена покупателю в бот','Nakladnoy xaridorga botda yuborildi'));if(S.cr.iv===id)S.cr.iv=''}
-  else toast(er==='too_soon'?L('Накладная уже отправлена. Ещё раз можно через минуту.','Nakladnoy yuborildi. Yana bir daqiqadan keyin yuborish mumkin.')
-    :er==='no_bot'?L('Покупателя нет в боте. Отправьте накладную через Telegram.','Xaridor botda yoʻq. Nakladnoyni Telegram orqali yuboring.')
-    :er==='send_fail'?L('Бот не смог доставить файл: возможно, покупатель остановил бот. Отправьте накладную через Telegram.','Bot faylni yetkaza olmadi: ehtimol, xaridor botni toʻxtatgan. Nakladnoyni Telegram orqali yuboring.')
-    :L('Не удалось отправить накладную. Проверьте соединение.','Nakladnoyni yuborib boʻlmadi. Ulanishni tekshiring.'));
-  paintCourier();
 }
 /* ---------- «Мои заказы» доставщика ----------
    «Везу» — заказы, которые он взял или которые ему назначили (живой список с экрана «Продажа», с кнопками выдачи);
@@ -4772,6 +4761,98 @@ function onsInv(o,lg){
     buyer.filter(Boolean).join('\n'),
     rows.join('\n')+(disc>0?'\n'+T('Скидка: ','Chegirma: ')+'−'+sum(disc):'')+'\n'+T('ИТОГО: ','JAMI: ')+sum(total)+(pay.length?'\n'+pay.join('\n'):'')].join('\n\n');
 }
+/* Накладная картинкой: данные на одном языке (как в текстовой накладной, строки только из того, что известно) */
+function invParts(o,lg){
+  const uz=lg==='uz',T=(ru,u)=>uz?u:ru,b=o.bs||{},p=o.pay||{},total=Number(o.total)||0;
+  const seen=new Set(),phones=[o.phone,b.phone].concat(b.ph||[]).filter(x=>{const d=String(x||'').replace(/\D/g,'');if(!d||seen.has(d))return false;seen.add(d);return true});
+  let base=0;
+  const rows=(o.items||[]).map(it=>{
+    const bp=Number(it.bp)>0?Number(it.bp):Number(it.price)||0,q=Number(it.qty)||0,k=qtyKind(it);base+=lineSum(bp,q);
+    return {name:k==='pc'?onsTitle(it,lg):uz?it.uz||it.name:it.name,qty:(k==='pc'?q:amountStr(q))+' '+(k==='pc'?T('шт','dona'):UNITS[k][lg])+' × '+num(bp),sum:lineSum(bp,q)};
+  });
+  const nmM=m=>(PAYN[m]?PAYN[m][uz?1:0]:m).toLowerCase(),rest=Math.max(0,total-(Number(p.paid)||0)),sm=n=>num(n)+(uz?' soʻm':' сум');
+  const pay=p.m==='credit'
+    ?[Number(p.paid)>0?T('Оплачено: ','Toʻlangan: ')+nmM(p.pm)+' '+sm(p.paid):'',rest>0?T('В долг: ','Qarzga: ')+sm(rest)+(p.due?uz?', '+fDay(p.due)+' gacha':', срок до '+fDay(p.due):''):''].filter(Boolean)
+    :p.m?[T('Оплата: ','Toʻlov: ')+nmM(p.m)+T(', оплачено полностью',', toʻliq toʻlangan')]:[];
+  return {rows,disc:Math.max(0,base-total),total,pay,phones,addr:o.address||b.addr||'',terr:b.terr||'',ty:INV_TY[b.ty]?INV_TY[b.ty][uz?1:0]:''};
+}
+/* Рисует накладную в JPEG (белый лист, оба языка: подписи «по-русски / по-узбекски», товар по-русски и серым по-узбекски). Пусто — не получилось. */
+async function invJpeg(o){
+  const W=1000,P=52,F='Arial,"Helvetica Neue",Roboto,sans-serif',ru=invParts(o,'ru'),uz=invParts(o,'uz'),co=S.cfg.shop.name||DEFAULT.shop.name;
+  const w=new Date(o.statusAt||o.createdAt),pad2=n=>String(n).padStart(2,'0'),when=isNaN(w)?'':pad2(w.getDate())+'.'+pad2(w.getMonth()+1)+'.'+w.getFullYear()+', '+pad2(w.getHours())+':'+pad2(w.getMinutes());
+  const ops=[];let y=P;
+  const mc=document.createElement('canvas').getContext('2d');
+  const fnt=(sz,bd)=>(bd?'700 ':'400 ')+sz+'px '+F;
+  const wrap=(t,sz,bd,mw)=>{mc.font=fnt(sz,bd);const out=[];let cur='';String(t).split(/\s+/).forEach(wd=>{const x=cur?cur+' '+wd:wd;if(cur&&mc.measureText(x).width>mw){out.push(cur);cur=wd}else cur=x});if(cur)out.push(cur);return out.length?out:['']};
+  const text=(t,sz,bd,col,x,al,mw)=>{const ls=wrap(t,sz,bd,mw||W-2*P);ls.forEach(l=>{y+=Math.round(sz*1.3);ops.push({t:l,sz,bd,col,x:x===undefined?P:x,al:al||'left',y})});return ls.length};
+  const gap=h=>{y+=h};
+  const rule=(col,th)=>{gap(14);ops.push({ln:true,y,col:col||'#D6D6D6',th:th||2});gap(8)};
+  const pair=(a,b2,sz,bd,col)=>{y+=Math.round(sz*1.3);ops.push({t:a,sz,bd,col,x:P,al:'left',y},{t:b2,sz,bd,col,x:W-P,al:'right',y})};
+  text(co,40,true,'#111');
+  pair('НАКЛАДНАЯ / NAKLADNOY № '+o.id,when,26,true,'#333');
+  rule('#111',3);
+  const kv=(ruL,uzL,v)=>{if(v)text(ruL+' / '+uzL+': '+v,26,false,'#222')};
+  kv('Продавец','Sotuvchi',co);
+  if(o.crn)kv('Отпустил','Topshirdi',o.crn+(o.crp?', '+o.crp:''));
+  gap(10);
+  kv('Покупатель','Xaridor',o.name||(o.bs||{}).name||'');
+  kv('Телефон','Telefon',ru.phones.join(', '));
+  kv('Адрес','Manzil',ru.addr);
+  kv('Район','Hudud',ru.terr);
+  rule();
+  pair('Товар / Mahsulot','Сумма / Summa',22,true,'#666');
+  ru.rows.forEach((r,i)=>{
+    gap(10);
+    text((i+1)+'. '+r.name,28,true,'#111');
+    if(uz.rows[i]&&uz.rows[i].name!==r.name)text(uz.rows[i].name,24,false,'#777',P+28);
+    pair(r.qty,num(r.sum),26,false,'#222');
+    ops[ops.length-1].bd=true;
+  });
+  rule();
+  if(ru.disc>0)pair('Скидка / Chegirma','−'+num(ru.disc),26,false,'#222');
+  pair('ИТОГО / JAMI',num(ru.total)+' сум',36,true,'#111');
+  gap(6);
+  ru.pay.forEach(t=>text(t,24,false,'#333'));
+  uz.pay.forEach(t=>text(t,24,false,'#777'));
+  rule();
+  text('Спасибо за покупку! / Xaridingiz uchun rahmat!',24,false,'#555',W/2,'center');
+  text('Sarbon',20,true,'#9A9A9A',W/2,'center');
+  const H=Math.min(8000,y+P);
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const g=cv.getContext('2d');g.fillStyle='#FFFFFF';g.fillRect(0,0,W,H);g.textBaseline='alphabetic';
+  ops.forEach(x=>{
+    if(x.ln){g.fillStyle=x.col;g.fillRect(P,x.y,W-2*P,x.th);return}
+    g.font=fnt(x.sz,x.bd);g.fillStyle=x.col;g.textAlign=x.al;g.fillText(x.t,x.x,x.y);
+  });
+  for(const q of [0.9,0.8,0.65]){const bl=await new Promise(r=>cv.toBlob(r,'image/jpeg',q));if(bl&&bl.size<=1400000)return bl}
+  return null;
+}
+/* «Отправить накладную»: картинка уходит на сервер; бот присылает её доставщику (копия) и готовит сообщение для выбора контакта.
+   toB — бот присылает фото самому покупателю (он есть в боте). */
+async function crInvPhoto(id,toB){
+  if(S.cr.ivb)return;
+  const o=S.cr.orders.concat(S.cr.my&&S.cr.my.data&&S.cr.my.data.orders||[],S.ons.done&&S.ons.done.order?[S.ons.done.order]:[]).find(x=>x.id===id);
+  if(!o)return;
+  S.cr.ivb=id;paintCourier();
+  let bl=null;try{bl=await invJpeg(o)}catch(e){bl=null}
+  const r=bl?await apiBin('POST','/api/courier/inv-photo?id='+encodeURIComponent(id)+(toB?'&to=b':'&ln='+encodeURIComponent(onsLink())),bl):{ok:false,data:{error:'draw'}};
+  S.cr.ivb='';
+  const er=r.data&&r.data.error;
+  if(r.ok){
+    if(S.cr.iv===id)S.cr.iv='';
+    if(toB)toast(L('Фото накладной отправлено покупателю в бот','Nakladnoy rasmi xaridorga botda yuborildi'));
+    else{
+      let shared=false;
+      try{if(r.data.pid&&S.tg&&S.tg.shareMessage&&S.tg.isVersionAtLeast&&S.tg.isVersionAtLeast('8.0')){S.tg.shareMessage(r.data.pid);shared=true}}catch(e){}
+      if(!shared)toast(L('Фото накладной пришло вам в бот: перешлите его покупателю','Nakladnoy rasmi sizga botda keldi: uni xaridorga yuboring'));
+    }
+  }
+  else toast(er==='too_soon'?L('Накладная уже отправлена. Ещё раз можно через минуту.','Nakladnoy yuborildi. Yana bir daqiqadan keyin yuborish mumkin.')
+    :er==='no_bot'?L('Покупателя нет в боте. Нажмите «Отправить накладную».','Xaridor botda yoʻq. «Nakladnoy yuborish»ni bosing.')
+    :er==='send_fail'?L('Бот не смог отправить фото. Попробуйте ещё раз или отправьте накладную текстом.','Bot rasmni yubora olmadi. Yana urinib koʻring yoki nakladnoyni matn bilan yuboring.')
+    :L('Не удалось сделать фото накладной. Отправьте её текстом.','Nakladnoy rasmini qilib boʻlmadi. Uni matn bilan yuboring.'));
+  paintCourier();
+}
 const INV_LINE='────────────';
 /* Сообщение покупателю: накладная на русском, на узбекском, спокойное пояснение и в самом низу ссылка на заказы (если у агента или компании она есть). */
 function onsMsg(d){
@@ -4795,7 +4876,8 @@ function onsDoneHTML(){
   return '<div class="ons-ok"><div class="ck">✓</div><h2 style="margin:0">'+L('Продажа оформлена','Sotuv rasmiylashtirildi')+'</h2>'
     +'<div class="pmute">'+esc(o.id)+' · '+L('Выдан','Topshirildi')+' · '+money(o.total)+' · '+esc(payText(o))+'</div>'
     +'<div class="note">'+onsAfterTxt(o)+'</div>'
-    +'<a class="btn" data-act="contact" href="'+esc(onsShareUrl(d))+'" target="_blank" rel="noopener">✈ '+L('Отправить покупателю','Xaridorga yuborish')+'</a>'
+    +'<button type="button" class="btn" data-act="crinvp" data-id="'+esc(o.id)+'"'+(S.cr.ivb?' disabled':'')+'>'+(S.cr.ivb===o.id?L('Готовим фото…','Rasm tayyorlanmoqda…'):'✈ '+L('Отправить накладную фото','Nakladnoyni rasm bilan yuborish'))+'</button>'
+    +'<a class="btn ghost" data-act="contact" href="'+esc(onsShareUrl(d))+'" target="_blank" rel="noopener">'+L('Отправить текстом','Matn bilan yuborish')+'</a>'
     +'<button type="button" class="btn ghost" data-act="onsagain">'+L('Новая продажа','Yangi sotuv')+'</button>'
     +'<button type="button" class="btn ghost" data-act="onsclose">'+L('Закрыть','Yopish')+'</button>'
     +'<div class="rnote" style="text-align:left">'+L('Сообщение, которое откроется в Telegram. Вы выбираете контакт покупателя и отправляете: оно уйдёт от вашего имени, поэтому покупатель, который ещё не заходил в Sarbon, тоже его получит.','Telegramda ochiladigan xabar. Siz xaridor kontaktini tanlab yuborasiz: xabar sizning nomingizdan ketadi, shuning uchun Sarbonga hali kirmagan xaridor ham uni oladi.')+'</div>'
@@ -8364,7 +8446,7 @@ const ABOUT_ROLES=[
  {h:['Мои заказы','Buyurtmalarim'],li:[
   ['Все ваши заказы в одном месте. «Везу» — заказы, которые вы взяли или которые вам назначил продавец, с теми же кнопками, что в «Продажа». «Доставлено» и «Отменено» — за выбранный период: сегодня, 7 дней, 30 дней или год. Число у каждой вкладки видно всегда, даже когда там 0.','Barcha buyurtmalaringiz bir joyda. «Yetkazyapman» — siz olgan yoki sotuvchi sizga tayinlagan buyurtmalar, «Sotuv»dagi tugmalar bilan. «Yetkazildi» va «Bekor qilingan» — tanlangan davr uchun: bugun, 7 kun, 30 kun yoki yil. Har bir yorliqdagi son doim koʻrinadi, 0 boʻlsa ham.'],
   ['Найти заказ можно по имени покупателя, телефону или номеру заказа. Нажмите на строку, чтобы открыть заказ целиком: товары, адрес, оплата.','Buyurtmani xaridor ismi, telefoni yoki buyurtma raqami boʻyicha topish mumkin. Buyurtmani toʻliq ochish uchun qatorni bosing: mahsulotlar, manzil, toʻlov.'],
-  ['В каждом доставленном заказе есть «Отправить накладную»: в Telegram откроется выбор контакта с готовой накладной на русском и узбекском, она уходит от вашего имени. Если покупатель уже есть в боте, можно отправить её и «Файлом в бот»: файл открывается в Telegram, его можно распечатать.','Har bir yetkazilgan buyurtmada «Nakladnoy yuborish» bor: Telegramda tayyor nakladnoy (rus va oʻzbek tilida) bilan kontakt tanlash oynasi ochiladi, u sizning nomingizdan ketadi. Xaridor botda boʻlsa, uni «Bot orqali fayl» qilib ham yuborish mumkin: fayl Telegramda ochiladi, uni chop etish mumkin.'],
+  ['В каждом доставленном заказе есть «Отправить накладную»: телефон рисует накладную картинкой (продавец, покупатель, товары, итог и оплата, подписи на русском и узбекском), бот присылает её вам как копию, и сразу открывается выбор контакта в Telegram: фото уходит покупателю от вашего имени, даже если он ещё не заходил в Sarbon. Если выбор контакта не открылся, перешлите фото из бота. Если покупатель уже есть в боте, «В бот покупателю» отправит фото ему напрямую. «Текстом» — прежняя накладная сообщением.','Har bir yetkazilgan buyurtmada «Nakladnoy yuborish» bor: telefon nakladnoyni rasm qilib chizadi (sotuvchi, xaridor, mahsulotlar, jami va toʻlov, yozuvlar rus va oʻzbek tilida), bot uni sizga nusxa sifatida yuboradi va darhol Telegramda kontakt tanlash oynasi ochiladi: rasm xaridorga sizning nomingizdan ketadi, u Sarbonga hali kirmagan boʻlsa ham. Kontakt tanlash ochilmasa, rasmni botdan yuboring. Xaridor botda boʻlsa, «Xaridorga botga» rasmni unga toʻgʻridan-toʻgʻri yuboradi. «Matn bilan» — avvalgi nakladnoy xabar koʻrinishida.'],
   ['Сразу после «Доставлен покупателю» вверху появляется подсказка отправить накладную. Её можно закрыть кнопкой «Не сейчас»: накладная останется в заказе.','«Xaridorga yetkazildi»dan soʻng darhol tepada nakladnoy yuborish taklifi chiqadi. Uni «Hozir emas» tugmasi bilan yopish mumkin: nakladnoy buyurtmada qoladi.']]},
  {img:'cr-money',h:['Деньги','Pul'],cap:['Сейчас и за период','Hozir va davr uchun'],li:[
   ['Вверху блок «Сейчас»: две кнопки «На руках» (сколько наличных нужно сдать продавцу) и «Вам должны» (просрочка показана красным). Нажмите на любую, чтобы открыть кассу или должников. Эти два числа не зависят от выбранного периода. Ниже блок «За период»: оборот и число заказов.','Tepada «Hozir» bloki: ikkita tugma — «Qoʻlingizda» (sotuvchiga topshirish kerak boʻlgan naqd pul) va «Sizga qarzdorlar» (muddati oʻtgani qizil rangda). Kassa yoki qarzdorlarni ochish uchun istalganini bosing. Bu ikki raqam tanlangan davrga bogʻliq emas. Pastda «Davr uchun» bloki: aylanma va buyurtmalar soni.'],
@@ -11776,7 +11858,8 @@ document.addEventListener('click',e=>{
   else if(a==='cmydays'){const m=S.cr.my,v=Number(t.dataset.v);if(m.days!==v){m.days=v;m.lim=20;paintCourier();loadCrMy()}}
   else if(a==='cmymore'){const m=S.cr.my;m.lim=Math.min(200,m.lim+20);loadCrMy()}
   else if(a==='cmyretry')loadCrMy()
-  else if(a==='crinv')crInv(t.dataset.id)
+  else if(a==='crinvp')crInvPhoto(t.dataset.id,false)
+  else if(a==='crinvb')crInvPhoto(t.dataset.id,true)
   else if(a==='crivno'){S.cr.iv='';paintCourier()}
   else if(a==='crmt')crMt(t.dataset.v)
   else if(a==='csdays'){const n=Number(t.dataset.v);if(CS_DAYS.includes(n)&&S.cs.days!==n){S.cs.days=n;csReset();loadCrStats()}}

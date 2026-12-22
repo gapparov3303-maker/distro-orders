@@ -90,6 +90,7 @@ function checkJpeg(u, lim) {
   return !(w < minW || h < minH || w > maxSide || h > maxSide);
 }
 const PROD_PHOTO_LIM = { minW: 64, minH: 64, maxSide: 2000 };
+const INV_PHOTO_MAX = 1500000, INV_PHOTO_LIM = { minW: 300, minH: 300, maxSide: 8000 };   // фото накладной (рисует телефон доставщика): до 1,5 МБ, длинная сторона до 8000 px
 /* Фото компании (логотип в списке продавцов): одно, JPEG до 200 КБ, лежит в хранилище компании под ключом logo;
    версия (cfg.shop.logo) меняется с каждой загрузкой, поэтому адрес /img/<компания>/_logo?v=… кэшируется навсегда. */
 const LOGO_MAX = 200000, LOGO_LIM = { minW: 64, minH: 64, maxSide: 1200 }, LOGO_ID = '_logo';
@@ -3099,6 +3100,21 @@ export class Shop {
     }
   }
 
+  /* Отправляет фото (sendPhoto multipart). Ответ Telegram как есть. */
+  async tgPhoto(chatId, bytes, caption) {
+    if (!this.env.BOT_TOKEN) return { ok: false, description: 'BOT_TOKEN не задан' };
+    if (isVu(Number(chatId))) return { ok: false, description: 'virtual account' };
+    try {
+      const fd = new FormData();
+      fd.append('chat_id', String(chatId));
+      if (caption) fd.append('caption', caption.slice(0, 1000));
+      fd.append('photo', new Blob([bytes], { type: 'image/jpeg' }), 'nakladnaya.jpg');
+      const r = await fetch(TG_API + this.env.BOT_TOKEN + '/sendPhoto', { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
+      return await r.json();
+    } catch (e) {
+      return { ok: false, description: String(e && e.message || e) };
+    }
+  }
   /* --- выгрузки --- */
   /* Заказы для сборочного листа: названные по номерам или все «новые» и «в работе» (можно только на один день). */
   /* Файл документа (doc) для Telegram: имя, HTML и подпись на языке lang */
@@ -5385,22 +5401,38 @@ export class Shop {
     const page = await this.withBs(list.slice(0, lim));
     return { st, days, n, sum, found: list.length, more: list.length > lim, orders: page.map(o => this.cview(o, cour)) };
   }
-  /* Накладная покупателю файлом через бот: только свой выданный заказ, покупатель есть в боте; не чаще раза в минуту на заказ */
-  async courierInv(cour, b) {
-    const id = typeof b.id === 'string' && /^[A-Za-z0-9-]{1,12}$/.test(b.id) ? b.id : '';
-    const o = id ? await this.st.get('o:' + id) : null;
+  /* Накладная фото по своему выданному заказу (доставка или продажа на месте).
+     toBuyer — бот присылает фото покупателю (он должен быть в боте; не чаще раза в минуту на заказ).
+     Иначе фото приходит самому доставщику (копия у него в боте) и готовится сообщение для выбора контакта в Telegram (shareMessage):
+     он отправляет его покупателю от своего имени, даже если покупатель ещё не заходил в Sarbon. pid пустой — переслать фото из бота. */
+  async courierInvPhoto(cour, id, toBuyer, ln, bytes) {
+    const o = /^[A-Za-z0-9-]{1,12}$/.test(id) ? await this.st.get('o:' + id) : null;
     if (!o) return { err: 'not_found', code: 404 };
     if (o.cr !== cour.id || o.mode !== 'delivery') return { err: 'not_yours', code: 403 };
     if (o.status !== 'done') return { err: 'not_done', code: 409 };
-    if (!o.uid || isVu(o.uid)) return { err: 'no_bot', code: 409 };
-    const now = Date.now(), last = Number(await this.st.get('civ:' + id)) || 0;
-    if (now - last < 60000) return { err: 'too_soon', code: 429 };
-    await this.st.put('civ:' + id, now);
-    const lg = o.lang === 'uz' || o.lang === 'ru' ? o.lang : b.lang === 'uz' ? 'uz' : 'ru';
-    const f = await this.docFile('inv', [o], 0, lg), sent = await this.tgDoc(o.uid, f.name, f.bytes, f.mime, f.caption);
-    if (!sent || !sent.ok) { await this.st.delete('civ:' + id); return { err: 'send_fail', code: 502 }; }
-    return { ok: true };
+    const sum = Number(o.total) || 0, link = /^https:\/\/t\.me\/[A-Za-z0-9_]{3,40}(\?start(app)?=[A-Za-z0-9_-]{1,64})?$/.test(ln) ? ln : '';
+    const cap = '🧾 Накладная № ' + o.id + ' · ' + num(sum) + ' сум\n🧾 Nakladnoy № ' + o.id + ' · ' + num(sum) + ' soʻm'
+      + '\n\nСпасибо за покупку! / Xaridingiz uchun rahmat!' + (link ? '\n' + link : '');
+    if (toBuyer) {
+      if (!o.uid || isVu(o.uid)) return { err: 'no_bot', code: 409 };
+      const now = Date.now(), last = Number(await this.st.get('civ:' + o.id)) || 0;
+      if (now - last < 60000) return { err: 'too_soon', code: 429 };
+      await this.st.put('civ:' + o.id, now);
+      const sent = await this.tgPhoto(o.uid, bytes, cap);
+      if (!sent || !sent.ok) { await this.st.delete('civ:' + o.id); return { err: 'send_fail', code: 502 }; }
+      return { ok: true, to: 'b' };
+    }
+    if (!cour.uid) return { err: 'send_fail', code: 502 };
+    const own = await this.tgPhoto(cour.uid, bytes, 'Перешлите это фото покупателю.\nBu rasmni xaridorga yuboring.\n\n' + cap);
+    const ph = own && own.ok && own.result && Array.isArray(own.result.photo) ? own.result.photo : [];
+    const fid = ph.length ? String(ph[ph.length - 1].file_id || '') : '';
+    if (!fid) return { err: 'send_fail', code: 502 };
+    let pid = '';
+    const pr = await this.tg('savePreparedInlineMessage', { user_id: cour.uid, result: { type: 'photo', id: ('i' + o.id + Date.now().toString(36)).slice(0, 64), photo_file_id: fid, caption: cap.slice(0, 1000) }, allow_user_chats: true, allow_group_chats: true });
+    if (pr && pr.ok && pr.result && pr.result.id) pid = String(pr.result.id);
+    return { ok: true, pid };
   }
+
   async courierTake(cour, id) {
     const o = await this.st.get('o:' + id);
     if (!o) return { err: 'not_found' };
@@ -5978,11 +6010,14 @@ export class Shop {
     if (path === '/api/courier/orders' && method === 'GET') return json(await this.courierOrders(cour));
     // «Мои заказы»: везёт сейчас, выданные и отменённые за период, поиск
     if (path === '/api/courier/my' && method === 'GET') return json(await this.courierMy(cour, new URL(request.url).searchParams));
-    // накладная покупателю файлом через бот
-    if (path === '/api/courier/inv' && method === 'POST') {
-      const r = await this.readBody(request, 500);
-      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
-      const res = await this.courierInv(cour, r.body);
+    // накладная фото: тело — JPEG, который нарисовал телефон доставщика
+    if (path === '/api/courier/inv-photo' && method === 'POST') {
+      const q = new URL(request.url).searchParams;
+      if (Number(request.headers.get('content-length') || 0) > INV_PHOTO_MAX) return json({ error: 'too_big' }, 413);
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (bytes.length > INV_PHOTO_MAX) return json({ error: 'too_big' }, 413);
+      if (!checkJpeg(bytes, INV_PHOTO_LIM)) return json({ error: 'bad_photo' }, 400);
+      const res = await this.courierInvPhoto(cour, q.get('id') || '', q.get('to') === 'b', q.get('ln') || '', bytes);
       return res.err ? json({ error: res.err }, res.code) : json(res);
     }
     if (path === '/api/courier/cash' && method === 'GET') return json(await this.courierCash(cour));
