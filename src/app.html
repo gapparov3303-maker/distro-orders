@@ -3539,11 +3539,16 @@ function shipAllow(id,pay){
 const pcOn=o=>S.view==='courier'?!!(S.cr.pay&&S.cr.pay.mode==='chg'&&S.cr.pay.id===o.id):!!(S.pay&&S.pay.mode==='chg'&&S.pay.key===okey(o.id,S.did));
 /* заказ доставщика: в «Продаже» и в «Моих заказах» */
 const crOrd=id=>S.cr.orders.concat(S.cr.my&&S.cr.my.data&&S.cr.my.data.orders||[]).find(x=>x.id===id);
-/* доставщик меняет оплату своего выданного заказа; если деньги уже сданы или сверены, сервер отвечает seller_only */
-function pcOpen(id){
+/* доставщик меняет оплату своего выданного заказа. Сначала спрашиваем сервер (probe): если деньги уже сданы или сверены, менять будет продавец,
+   и доставщик узнаёт это сразу, до заполнения формы. Доставщик, который ещё и продавец этой компании, меняет как продавец. */
+async function pcOpen(id){
   if(S.view!=='courier'){payOpen(id,'chg');return}
   const o=crOrd(id);
-  if(!o)return;
+  if(!o||S.pcBusy)return;
+  S.pcBusy=true;
+  const r=await api('POST','/api/courier/pay-change',{id,probe:true});
+  S.pcBusy=false;
+  if(!(r.ok&&r.data&&r.data.ok)){const e=r.data&&r.data.error;toast(PC_ERR()[e]||L('Не получилось. Проверьте соединение и попробуйте ещё раз.','Boʻlmadi. Ulanishni tekshirib, qayta urining.'));return}
   S.cr.pay={id,step:'m',days:'7',paid:'',pm:'cash',mode:'chg'};
   paintCourier();
 }
