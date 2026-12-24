@@ -13221,11 +13221,11 @@ await t('заказы продавца: карточка свёрнута до �
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('function orderCard('), i1 = html.indexOf('function renderMine(');
   assert.ok(i0 > 0 && i1 > i0, 'orderCard найдена');
-  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn', 'ordInfo', 'ordDates'];
+  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn', 'ordInfo', 'ordDates', 'pcLogHTML'];
   const make = (S, acts) => new Function(...names, html.slice(i0, i1) + '\nreturn {orderCard,ordSyncOpen};')(
     (id, d) => d + '|' + id, S, x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), (ru, uz) => ru,
     () => '<div class="thx">T</div>', o => '<span class="st">' + o.status + '</span>', () => 'вс, 13:00', () => false, () => '', it => it.name, () => '', x => x + ' сум', () => '', () => '', x => x, { chev: '<i c>', copy: '<i copy>', pin: '<i pin>' },
-    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '', o => o.inf || '', o => o.dt || '');
+    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '', o => o.inf || '', o => o.dt || '', () => '');
   const S0 = o => Object.assign({ did: 'd1', ox: {}, oo: {}, crs: [], pay: null }, o);
   const ord = o => Object.assign({ id: 'N-1', status: 'new', name: 'Шахло', org: 'Малика', phone: '+998900000000', mode: 'pickup', total: 100, items: [{ name: 'Рис' }] }, o);
   const prim = '<button type="button" class="btn sm" data-act="status">Принять</button>', ghost = '<button type="button" class="btn ghost sm" data-act="scancel">Отменить</button><button type="button" class="btn ghost sm" data-act="pick1">Лист</button>';
@@ -15701,7 +15701,7 @@ await t('отмена продажи: экран в приложении под�
   // проводка: обработчики, поле причины, кнопки у карточек, подписи журнала
   for (const a of ['svopen', 'svx', 'svmode', 'svback', 'svgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
   assert.ok(/t\.dataset\.svwhy!==undefined\)\{if\(S\.sv\)S\.sv\.why=t\.value\}/.test(html), 'поле причины сохраняется');
-  assert.ok(/if\(o\.fs&&\(o\.status==='done'\|\|o\.status==='cancelled'&&o\.vd\)\)return pk\+svBtn\(o,'admin'\)/.test(html), 'кнопка в карточке продавца');
+  assert.ok(/if\(o\.fs&&\(o\.status==='done'\|\|o\.status==='cancelled'&&o\.vd\)\)return pk\+\(o\.status==='done'\?pcBtn\(o\):''\)\+svBtn\(o,'admin'\)/.test(html), 'кнопка в карточке продавца (рядом с «Изменить оплату»)');
   assert.ok(/if\(o\.mine&&o\.status==='done'\)return crInvBtns\(o\)\+\(o\.fs\?svBtn\(o,'courier'\):''\);/.test(html) && /if\(o\.fs&&o\.mine&&o\.status==='cancelled'\)return svBtn\(o,'courier'\)/.test(html), 'кнопка в карточке доставщика (рядом с накладной)');
   assert.ok(/sv:null/.test(html.match(/function resetShopState[\s\S]*?\n\}/)[0]) || (html.match(/sv:null/g) || []).length >= 2, 'состояние шторки сбрасывается вместе с магазином');
   assert.ok(/r\.k==='vs'/.test(html) && /ret:L\(|ret:\s*L\(|'ret'/.test(html), 'строки «отмена» видны в кассе и журнале склада');
@@ -18717,6 +18717,112 @@ await t('«Мои заказы» на экране: вкладки с числа
   assert.ok(/apiBin\('POST','\/api\/courier\/inv-photo\?id='/.test(fnc('crInvPhoto')) && /S\.tg\.shareMessage\(r\.data\.pid\)/.test(fnc('crInvPhoto')) && /api\('GET','\/api\/courier\/my\?'/.test(fnc('loadCrMy')), 'запросы; фото уходит в выбор контакта Telegram');
   assert.ok(/l\.innerHTML=crMyListHTML\(\);if\(g\)g\.innerHTML=crMySegHTML\(\);/.test(fnc('paintCrMy')), 'при вводе в поиск перерисовываются только список и числа');
   for (const a of ['cmyst', 'cmydays', 'cmymore', 'cmyretry', 'crinvp', 'crinvb', 'crivno']) assert.ok(crHtml.includes("a==='" + a + "'"), 'обработчик ' + a);
+});
+
+/* ---------- смена способа оплаты выданного заказа ---------- */
+const pcAdm = (sid, body, init) => callS(sid, 'POST', '/api/admin/pay-change', { init: init || iD(), body });
+const pcDone = async (sid, U, pay) => {
+  const o = (await jsonOf(await callS(sid, 'POST', '/api/order', { init: U.init(), body: { cart: CART, form: formFor(S.DEFAULT, 'pickup', {}), lang: 'ru', expectTotal: 1394000 } }))).order;
+  for (const to of ['accepted', 'ready']) assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id: o.id, to } })).status, 200);
+  assert.equal((await callS(sid, 'POST', '/api/admin/status', { init: iD(), body: { id: o.id, to: 'done', pay } })).status, 200);
+  return o.id;
+};
+
+await t('смена оплаты: продажа на месте наличными → в долг → снова наличные; касса доставщика, долг и итоги доставки как при выдаче; отмена после смены всё возвращает', async () => {
+  const { sid, rec, cid, vu } = await svWorld();
+  const base = JSON.parse(await svState(sid, rec, cid));
+  const id = (await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }))).order.id;
+  tgLog = [];
+  // покупатель попросил оставить в долг
+  let r = await pcAdm(sid, { id, pay: { m: 'credit', days: 7 } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  let d = await jsonOf(r);
+  assert.deepEqual([d.ok, d.order.pay.m, d.order.pay.days, d.cash], [true, 'credit', 7, 0], 'наличных за заказ у доставщика больше нет');
+  assert.deepEqual(d.order.pch.map(x => [x.f, x.to, x.bn]), [['cash', 'credit', 'Dilshod']], 'в заказе видно, кто и что поменял');
+  assert.equal((await debtOf2(sid, vu)).bal, 1394000, 'долг покупателя записан');
+  assert.deepEqual((await shopSt(sid).get('lg:' + vu)).rows.map(x => [x.k, x.ref, x.a, x.cf]), [['ch', id, 1394000, 'wait']]);
+  assert.deepEqual((await drvCash(iR(), sid)).rows.map(x => [x.k, x.o, x.a]), [['in', id, 1394000], ['pc', id, 1394000]]);
+  assert.equal((await shopSt(sid).get('dl:' + svDay())).find(x => x.id === id).pm, 'credit', 'итоги доставки: в долг');
+  assert.ok(lastTg('sendMessage', p => p.chat_id === DRV.id && p.text.includes(id) && p.text.includes('Наличные → В долг')), 'доставщик узнал о смене');
+  // повторно тот же способ: нечего менять
+  assert.equal((await (await pcAdm(sid, { id, pay: { m: 'card' } })).json()).ok, true);
+  assert.equal((await (await pcAdm(sid, { id, pay: { m: 'card' } })).json()).error, 'same');
+  // карта → наличные: безнал уходит из списка сверки, наличные возвращаются на руки
+  let c = await shopSt(sid).get('cr:' + cid);
+  assert.deepEqual([c.cash, (c.nv || []).length], [0, 1]);
+  assert.equal((await debtOf2(sid, vu)).bal, 0, 'долг убран');
+  d = await jsonOf(await pcAdm(sid, { id, pay: { m: 'cash' } }));
+  assert.deepEqual([d.ok, d.cash], [true, 1394000]);
+  c = await shopSt(sid).get('cr:' + cid);
+  assert.equal((c.nv || []).length, 0);
+  assert.deepEqual(d.order.pch.map(x => x.to), ['credit', 'card', 'cash']);
+  assert.equal((await shopSt(sid).get('dl:' + svDay())).find(x => x.id === id).pm, 'cash');
+  // отмена продажи после смен: касса, долг, склад, отчёт как до продажи
+  r = await svAdm(sid, { id });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const s1 = JSON.parse(await svState(sid, rec, cid));
+  assert.deepEqual([s1.cash, s1.stk, s1.stats, s1.rp.n, s1.rp.sum, s1.lg[1]], [[0, 0], base.stk, base.stats, 0, 0, 0]);
+});
+
+await t('смена оплаты: обычный заказ наличными → в долг с частью картой; покупатель подтверждает долг в Telegram; обратно — долг убран и сообщение; ошибки и права', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const U = newUser();
+  const id = await pcDone(sid, U, { m: 'cash' });
+  tgLog = [];
+  let r = await pcAdm(sid, { id, pay: { m: 'credit', days: 3, paid: 394000, pm: 'card' } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  let lg = await shopSt(sid).get('lg:' + U.u.id);
+  assert.deepEqual(lg.rows.map(x => [x.k, x.a, x.m || '', x.g || 0]), [['ch', 1394000, '', lg.rows[0].n], ['pay', 394000, 'card', lg.rows[0].n]], 'долг и часть картой, одной группой');
+  assert.equal((await debtOf2(sid, U.u.id)).bal, 1000000);
+  assert.ok(lastTg('sendMessage', p => p.chat_id === U.u.id && JSON.stringify(p.reply_markup).includes('q:')), 'покупатель получил вопрос «Всё верно?»');
+  // обратно на перечисление: записи отменены, сообщение покупателю
+  tgLog = [];
+  const d = await jsonOf(await pcAdm(sid, { id, pay: { m: 'bank' } }));
+  assert.equal(d.order.pay.m, 'bank');
+  lg = await shopSt(sid).get('lg:' + U.u.id);
+  assert.deepEqual(lg.rows.map(x => x.k), ['ch', 'pay', 'rv', 'rv']);
+  assert.equal((await debtOf2(sid, U.u.id)).bal, 0);
+  assert.ok(lastTg('sendMessage', p => p.chat_id === U.u.id && p.text.includes('Долг по этому заказу убран')));
+  // ошибки
+  assert.equal((await (await pcAdm(sid, { id, pay: { m: 'gold' } })).json()).error, 'bad_pay');
+  assert.equal((await (await pcAdm(sid, { id, pay: { m: 'credit', days: 0 } })).json()).error, 'bad_pay');
+  assert.equal((await pcAdm(sid, { id: 'Z-NOPE1', pay: { m: 'cash' } })).status, 404);
+  const o2 = (await jsonOf(await callS(sid, 'POST', '/api/order', { init: U.init(), body: { cart: CART, form: formFor(S.DEFAULT, 'pickup', {}), lang: 'ru', expectTotal: 1394000 } }))).order;
+  assert.equal((await (await pcAdm(sid, { id: o2.id, pay: { m: 'cash' } })).json()).error, 'bad_state', 'невыданный заказ: оплату выбирают при выдаче');
+  assert.equal((await pcAdm(sid, { id, pay: { m: 'cash' } }, U.init())).status, 403, 'покупатель менять не может');
+});
+
+await t('смена оплаты: покупатель уже отдал часть долга — без подтверждения не меняется, с подтверждением остаётся переплата', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const U = newUser();
+  const id = await pcDone(sid, U, { m: 'credit', days: 3 });
+  assert.equal((await callS(sid, 'POST', '/api/admin/debts/' + U.u.id + '/pay', { init: iD(), body: { amount: 400000, m: 'cash' } })).status, 200);
+  const r = await pcAdm(sid, { id, pay: { m: 'cash' } });
+  assert.equal(r.status, 409);
+  const e = await r.json();
+  assert.deepEqual([e.error, e.warn.bal.before, e.warn.bal.after], ['need_ack', 994000, -400000]);
+  assert.equal((await shopSt(sid).get('o:' + id)).pay.m, 'credit', 'без подтверждения ничего не записано');
+  const ok = await jsonOf(await pcAdm(sid, { id, pay: { m: 'cash' }, ack: true }));
+  assert.equal(ok.order.pay.m, 'cash');
+  assert.equal((await debtOf2(sid, U.u.id)).bal, -400000, 'переплата видна в «Долгах»');
+});
+
+await t('смена оплаты: экран — кнопка «Изменить оплату» у выданного заказа, тот же выбор способа, вопрос перед записью, предупреждение, оба языка', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const sa = html.slice(html.indexOf('function sellerActs('), html.indexOf('function farActs('));
+  assert.ok(/if\(o\.status==='done'&&pcOn\(o\)\)return payBlockHTML\(o\);/.test(sa) && /return o\.status==='done'\?pk\+pcBtn\(o\):'';/.test(sa), 'кнопка у любого выданного заказа, окно оплаты на её месте');
+  assert.ok(/o\.status==='done'\?\(pcOn\(o\)\?payBlockHTML\(o\):pk\+pcBtn\(o\)\)/.test(html), 'и у дальней доставки');
+  assert.ok(/a==='pcopen'\)payOpen\(t\.dataset\.id,'chg'\)/.test(html), 'обработчик');
+  const pb = html.slice(html.indexOf('function payBlockHTML('), html.indexOf('function payRestTxt('));
+  assert.ok(/Новый способ оплаты/.test(pb) && /Yangi toʻlov usuli/.test(pb) && /Записать в долг/.test(pb) && /Qarzga yozish/.test(pb));
+  assert.ok(/filter\(k=>!\(chg&&o\.pay&&o\.pay\.m===k&&k!=='credit'\)\)/.test(pb), 'текущий способ не предлагается (кроме долга: можно сменить срок)');
+  assert.ok(/p\.mode==='chg'&&PAYN\[m\]&&m!=='later'\)\{payChg\(p\.id,\{m\}\);return\}/.test(html) && /p\.mode==='chg'\)\{payChg\(o\.id,pay\);return\}/.test(html));
+  const pc = html.slice(html.indexOf('function payChg('), html.indexOf('/* ---------- «Мой долг»'));
+  assert.ok(pc.lastIndexOf('askConfirm(') > pc.indexOf("'/api/admin/pay-change'"), 'перед записью вопрос «Было / Станет»');
+  assert.ok(/e==='need_ack'&&r\.data\.warn\)\{askConfirm\(pcWarnTxt\(r\.data\.warn\),\(\)=>go\(true\)\)/.test(pc), 'предупреждение с цифрами и повтор с ack');
+  assert.ok(/if\(!o\|\|S\.pcBusy\)return/.test(pc));
+  assert.ok(/\+\(\(m==='seller'\|\|m==='courier'\)\?pcLogHTML\(o\):''\)/.test(html), 'история смен в карточке');
+  assert.ok(/r\.k==='pc'\)\{t=L\('Оплата изменена: заказ ','Toʻlov oʻzgartirildi: buyurtma '\)/.test(html), 'строка в кассе доставщика');
 });
 
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');

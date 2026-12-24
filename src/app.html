@@ -2894,15 +2894,16 @@ function sellerActs(o){
     if(S.pay&&S.pay.key===okey(o.id,S.did))return payBlockHTML(o);
     return '<button type="button" class="btn sm" data-act="payopen" data-id="'+esc(o.id)+'">'+(del?L('Доставлен покупателю','Xaridorga yetkazildi'):L('Выдан покупателю','Xaridorga topshirildi'))+'</button>'+cx+pk;
   }
-  if(o.fs&&(o.status==='done'||o.status==='cancelled'&&o.vd))return pk+svBtn(o,'admin');
-  return o.status==='done'?pk:'';
+  if(o.status==='done'&&pcOn(o))return payBlockHTML(o);
+  if(o.fs&&(o.status==='done'||o.status==='cancelled'&&o.vd))return pk+(o.status==='done'?pcBtn(o):'')+svBtn(o,'admin');
+  return o.status==='done'?pk+pcBtn(o):'';
 }
 /* Дальняя доставка у продавца: оплата получена → груз отправлен (можно записать водителя) → доставлен. Без оплаты груз не отправить. */
 function farActs(o,pk){
   const key=okey(o.id,S.did),fp=S.farp&&S.farp.key===key?S.farp:null,cx=o.pay?'':cancelBtn(o),id=esc(o.id);   // после «Оплата получена» отмены нет
   const b=(act,label,cls)=>'<button type="button" class="btn '+(cls||'')+' sm" data-act="'+act+'" data-id="'+id+'">'+label+'</button>';
   if(o.status==='ready')return pk;   // «Доставлен» у продавца нет: заказ закрывает покупатель кнопкой «Получил»
-  if(o.status!=='accepted')return o.status==='done'?pk:'';
+  if(o.status!=='accepted')return o.status==='done'?(pcOn(o)?payBlockHTML(o):pk+pcBtn(o)):'';
   if(!o.pay){
     if(farInPrice(o)&&!farFeeKnown(o))return cx+pk;   // сначала цена перевозки: без неё сумма к оплате не окончательная
     return (fp&&fp.mode==='pay'?farPayHTML(o):b('farpayopen',L('Оплата получена','Toʻlov olindi'))+cx)+pk;
@@ -3058,6 +3059,7 @@ function orderCard(o,m){
     +((m==='seller'||m==='courier')&&(o.loc||(o.bs&&o.bs.loc))?(l=>'<div class="oloc"><button type="button" class="lchip" data-act="map" data-lat="'+l.lat+'" data-lng="'+l.lng+'" data-t="'+esc(o.org||o.name)+'">'+ICO.pin+L('Точка на карте','Xaritadagi nuqta')+'</button></div>')(o.loc||o.bs.loc):'')
     +(o.comment?'<div class="cm">'+esc(o.comment)+'</div>':'')
     +(m==='mine'?rateHTML(o,od):'')
+    +((m==='seller'||m==='courier')?pcLogHTML(o):'')
     +((m==='seller'||m==='courier')&&o.debt?'<div class="note warnnote">'+L('Долг покупателя: ','Xaridor qarzi: ')+money(o.debt.bal)+(o.debt.days?' · '+L('просрочка '+o.debt.days+' дн.',o.debt.days+' kun kechikdi'):'')+'</div>':'')
     +'<div class="tot">'+(sc?'':'<b>'+money(o.total)+'</b>')+'<span>'+(o.vd?L('продажа отменена','sotuv bekor qilindi'):o.pay?esc(payText(o)):o.far?L('оплата до отправки','joʻnatishdan oldin toʻlov'):noWhen(o)?L('оплата по договорённости','toʻlov kelishuv boʻyicha'):L('оплата при получении','olganda toʻlanadi'))+'</span></div>';
   if(!sc)return '<article class="ord'+(fold?' fold'+(open?' open':''):'')+'" data-st="'+esc(o.status)+'"><div class="otop">'+orderThumbs(o,od)+pill(o)+'</div><div class="ob">'+inner+(acts?'<div class="acts">'+acts+'</div>':'')+'</div></article>';
@@ -3460,24 +3462,25 @@ const lateTxt=d=>d.days?L('просрочка '+d.days+' дн.',d.days+' kun kec
 function payOpen(id,mode){
   // отправка уже разрешена с оплатой: при выдаче способ не спрашиваем, сервер берёт записанный
   const o0=curOrder(id);
-  if(mode!=='ship'&&o0&&o0.ship&&o0.pay){setStatus(id,'done');return}
+  if(mode!=='chg'&&mode!=='ship'&&o0&&o0.ship&&o0.pay){setStatus(id,'done');return}
   S.pay={id,key:okey(id,S.did),step:'m',days:'7',paid:'',pm:'cash',mode:mode||''};
   paintSeller();
 }
 const curPay=()=>S.view==='courier'?S.cr.pay:S.pay;
 const curOrder=id=>(S.view==='courier'?S.cr.orders:S.allOrders).find(x=>x.id===id);
 function payBlockHTML(o){
-  const p=curPay(),ship=p.mode==='ship';
-  let h='<div class="payb"><div class="pt">'+(ship?L('Как договорились об оплате?','Toʻlov haqida qanday kelishdingiz?'):L('Как оплатил покупатель?','Xaridor qanday toʻladi?'))+'</div><div class="pmute">'+L('К оплате: ','Toʻlanadi: ')+money(o.total)+'</div>';
+  const p=curPay(),ship=p.mode==='ship',chg=p.mode==='chg';
+  let h='<div class="payb"><div class="pt">'+(chg?L('Новый способ оплаты','Yangi toʻlov usuli'):ship?L('Как договорились об оплате?','Toʻlov haqida qanday kelishdingiz?'):L('Как оплатил покупатель?','Xaridor qanday toʻladi?'))+'</div>'
+    +(chg&&o.pay?'<div class="pmute">'+L('Сейчас: ','Hozir: ')+esc(payText(o))+'</div>':'')+'<div class="pmute">'+L('К оплате: ','Toʻlanadi: ')+money(o.total)+'</div>';
   if(p.step==='m'){
-    h+='<div class="pyrow">'+['cash','card','bank','credit'].filter(k=>k!=='credit'||S.view!=='courier'||S.courier.credit!==false).map(k=>'<button type="button" class="chip" data-act="paym" data-m="'+k+'"'+(S.cr.busy&&S.view==='courier'?' disabled':'')+'>'+esc(payName(k))+'</button>').join('')+'</div>'+(ship?hintD('Оплата записывается здесь один раз. Склад увидит только «Разрешено», покупатель получит сообщение.','Toʻlov shu yerda bir marta yoziladi. Ombor faqat «Ruxsat berilgan»ni koʻradi, xaridorga xabar boradi.'):'');
+    h+='<div class="pyrow">'+['cash','card','bank','credit'].filter(k=>k!=='credit'||S.view!=='courier'||S.courier.credit!==false).filter(k=>!(chg&&o.pay&&o.pay.m===k&&k!=='credit')).map(k=>'<button type="button" class="chip" data-act="paym" data-m="'+k+'"'+(S.cr.busy&&S.view==='courier'?' disabled':'')+'>'+esc(payName(k))+'</button>').join('')+'</div>'+(chg?hintD('Долг и касса доставщика пересчитаются, как будто покупатель сразу заплатил так. Когда он вернёт долг, запишите оплату в «Долгах».','Qarz va yetkazuvchi kassasi xaridor darhol shunday toʻlagandek qayta hisoblanadi. U qarzni qaytarganda, toʻlovni «Qarzlar»da yozing.'):'')+(ship?hintD('Оплата записывается здесь один раз. Склад увидит только «Разрешено», покупатель получит сообщение.','Toʻlov shu yerda bir marta yoziladi. Ombor faqat «Ruxsat berilgan»ni koʻradi, xaridorga xabar boradi.'):'');
   }else{
     h+='<div class="pyrow"><label for="pd-days">'+L('В долг на (дней)','Qarzga (kun)')+'</label><input type="number" id="pd-days" inputmode="numeric" min="1" max="90" step="1" value="'+esc(p.days)+'">'
       +[3,7,14,30].map(n=>'<button type="button" class="chip" data-act="paydays" data-n="'+n+'" aria-pressed="'+(String(p.days)===String(n))+'">'+n+'</button>').join('')+'</div>'+hintD('Через сколько дней покупатель должен вернуть деньги. Пример: 7.','Xaridor pulni necha kundan keyin qaytarishi kerak. Masalan: 7.')+''
       +'<div class="pyrow"><label for="pd-paid">'+L('Оплачено сразу (необязательно)','Darhol toʻlangan (ixtiyoriy)')+'</label><input type="number" id="pd-paid" inputmode="numeric" min="0" step="1" value="'+esc(p.paid)+'" placeholder="0">'
       +['cash','card','bank'].map(k=>'<button type="button" class="chip" data-act="paypm" data-v="'+k+'" aria-pressed="'+(p.pm===k)+'">'+esc(payName(k))+'</button>').join('')+'</div>'+hintD('Часть суммы, которую покупатель отдал сразу, и как он заплатил. Остальное запишется в долг.','Xaridor darhol bergan summa qismi va qanday toʻlagani. Qolgani qarzga yoziladi.')+''
       +'<div class="pmute" id="pd-rest">'+payRestTxt(o)+'</div>'
-      +'<div class="pyrow"><button type="button" class="btn sm" data-act="paygo">'+(ship?L('Разрешить в долг','Qarzga ruxsat berish'):L('Выдать в долг','Qarzga topshirish'))+'</button></div>';
+      +'<div class="pyrow"><button type="button" class="btn sm" data-act="paygo">'+(chg?L('Записать в долг','Qarzga yozish'):ship?L('Разрешить в долг','Qarzga ruxsat berish'):L('Выдать в долг','Qarzga topshirish'))+'</button></div>';
   }
   return h+'<div class="pyrow"><button type="button" class="btn ghost sm" data-act="payback">'+L('Назад','Orqaga')+'</button></div></div>';
 }
@@ -3489,6 +3492,7 @@ function payMethod(m){
   const p=curPay(),cr=S.view==='courier';
   if(!p)return;
   if(m==='credit'){p.step='credit';if(cr)paintCourier();else paintSeller();return}
+  if(p.mode==='chg'&&PAYN[m]&&m!=='later'){payChg(p.id,{m});return}
   if(p.mode==='ship'&&PAYN[m]){shipAllow(p.id,{m});return}
   if(PAYN[m]&&m!=='later'){if(cr)crDone(p.id,{m});else setStatus(p.id,'done',{m})}
 }
@@ -3504,6 +3508,7 @@ function payGo(){
     if(pEl)pEl.focus();return;
   }
   const pay=paid>0?{m:'credit',days,paid,pm:p.pm}:{m:'credit',days};
+  if(p.mode==='chg'){payChg(o.id,pay);return}
   if(p.mode==='ship'){shipAllow(o.id,pay);return}
   if(cr)crDone(o.id,pay);else setStatus(o.id,'done',pay);
 }
@@ -3527,6 +3532,54 @@ function shipAllow(id,pay){
     if(r.data&&r.data.order)applyOrder(r.data.order);
     S.pay=null;paintSeller();
   });
+}
+/* «Изменить оплату» у выданного заказа: магазин попросил оставить в долг, или оплату записали не так. Тот же выбор способа, что при выдаче;
+   сервер пересчитывает долг, кассу доставщика и «Итоги доставки», в заказе остаётся отметка, кто и когда менял. */
+const pcOn=o=>!!(S.pay&&S.pay.mode==='chg'&&S.pay.key===okey(o.id,S.did));
+const pcBtn=o=>'<button type="button" class="btn ghost sm" data-act="pcopen" data-id="'+esc(o.id)+'">'+L('Изменить оплату','Toʻlovni oʻzgartirish')+'</button>';
+/* строки истории смен оплаты в карточке заказа */
+function pcLogHTML(o){
+  const a=o.pch||[];
+  if(!a.length)return '';
+  return a.map(x=>'<div class="note">✏️ '+L('Оплата изменена: ','Toʻlov oʻzgartirildi: ')+esc(payName(x.f).trim())+' → '+esc(payName(x.to).trim())+(x.bn?' · '+esc(x.bn):'')+' · '+esc(fmtWhen(x.t))+'</div>').join('');
+}
+const PC_ERR=()=>({
+  same:L('Этот способ оплаты уже записан','Bu toʻlov usuli allaqachon yozilgan'),
+  no_buyer:L('У этого заказа нет покупателя в базе: долг записать не на кого','Bu buyurtmaning bazada xaridori yoʻq: qarzni hech kimga yozib boʻlmaydi'),
+  archived:L('Запись о долге по этому заказу старая и свёрнута в архив. Исправьте долг оплатой в «Долгах».','Bu buyurtma boʻyicha qarz yozuvi eski va arxivga jamlangan. Qarzni «Qarzlar»da toʻlov bilan tuzating.'),
+  bad_state:L('Заказ уже в другом состоянии. Список обновлён.','Buyurtma boshqa holatda. Roʻyxat yangilandi.'),
+  bad_pay:L('Проверьте способ оплаты, срок и сумму','Toʻlov usuli, muddat va summani tekshiring'),
+  nv_full:L('У доставщика много несверенных оплат картой и переводом. Сначала сверьте их.','Yetkazuvchida tekshirilmagan karta va oʻtkazma toʻlovlari koʻp. Avval ularni tekshiring.'),
+  not_found:L('Заказ не найден','Buyurtma topilmadi')
+});
+function pcWarnTxt(w){
+  const li=[];
+  if(w.cash)li.push(L('Наличные за этот заказ уже сданы продавцу: у доставщика на руках '+money(w.cash.have)+', после смены станет '+svSign(w.cash.after)+'. Если покупатель забирает деньги назад, верните их сами.','Bu buyurtma uchun naqd pul allaqachon sotuvchiga topshirilgan: yetkazuvchining qoʻlida '+money(w.cash.have)+', oʻzgargach '+svSign(w.cash.after)+' boʻladi. Xaridor pulni qaytarib olsa, uni oʻzingiz qaytaring.'));
+  if(w.bank)li.push(L('Оплата картой или переводом ('+money(w.bank.a)+') уже сверена: деньги у продавца. Если её нужно вернуть покупателю, верните сами.','Karta yoki oʻtkazma toʻlovi ('+money(w.bank.a)+') allaqachon tekshirilgan: pul sotuvchida. Uni xaridorga qaytarish kerak boʻlsa, oʻzingiz qaytaring.'));
+  if(w.bal)li.push(L('Покупатель уже отдавал деньги за этот долг. После смены у него будет переплата '+money(-w.bal.after)+': верните её или зачтите в следующий заказ.','Xaridor bu qarz uchun pul bergan. Oʻzgargach uning ortiqcha toʻlovi '+money(-w.bal.after)+' boʻladi: uni qaytaring yoki keyingi buyurtmaga hisoblang.'));
+  return li.join('\n\n')+'\n\n'+L('Всё равно изменить оплату?','Baribir toʻlovni oʻzgartirasizmi?');
+}
+function payChg(id,pay){
+  const o=curOrder(id);
+  if(!o||S.pcBusy)return;
+  const go=async ack=>{
+    S.pcBusy=true;
+    const r=await api('POST','/api/admin/pay-change',ack?{id,pay,ack:true}:{id,pay});
+    S.pcBusy=false;
+    if(r.ok&&r.data&&r.data.ok){
+      S.pay=null;applyOrder(r.data.order);loadDebts();loadAdmin();
+      toast(pay.m==='credit'?L('Записано в долг. Покупатель получил сообщение','Qarzga yozildi. Xaridorga xabar yuborildi'):L('Оплата изменена','Toʻlov oʻzgartirildi'));
+      return;
+    }
+    const e=r.data&&r.data.error;
+    if(e==='need_ack'&&r.data.warn){askConfirm(pcWarnTxt(r.data.warn),()=>go(true));return}
+    toast(PC_ERR()[e]||L('Не получилось. Проверьте соединение и попробуйте ещё раз.','Boʻlmadi. Ulanishni tekshirib, qayta urining.'));
+    if(r.data&&r.data.order)applyOrder(r.data.order);
+    S.pay=null;paintSeller();
+  };
+  const t=Number(o.total)||0;
+  askConfirm(L('Изменить оплату заказа '+id+'?\nБыло: '+payText(o)+'\nСтанет: '+payAskTxt(pay,t)+(pay.m==='credit'?'\nДолг запишется на покупателя, ему придёт сообщение.':''),
+    id+' buyurtmasi toʻlovi oʻzgartirilsinmi?\nEdi: '+payText(o)+'\nBoʻladi: '+payAskTxt(pay,t)+(pay.m==='credit'?'\nQarz xaridorga yoziladi, unga xabar boradi.':'')),()=>go(false));
 }
 /* ---------- «Мой долг»: что видит сам магазин ---------- */
 function newMyDebt(){return {ok:false,full:false,list:[],total:0,over:0,late:0,n:0,ask:0,busy:false,ex:{}}}
@@ -4156,6 +4209,7 @@ function crRowHTML(r,cid){
   else if(r.k==='nv'){t=L('Принято без наличных: ','Naqdsiz qabul qilindi: ')+esc(payName(r.m))+' · '+(r.o?L('заказ ','buyurtma ')+esc(r.o):esc(r.nm||''));sum=money(r.a)}
   else if(r.k==='vr'){t=L('Продавец подтвердил поступление: ','Sotuvchi tushganini tasdiqladi: ')+esc(payName(r.m))+' · '+(r.o?esc(r.o):esc(r.nm||''));sum=money(r.a)}
   else if(r.k==='vs'){t=L('Продажа отменена: заказ ','Sotuv bekor qilindi: buyurtma ')+esc(r.o||'')+(r.nm?' · '+esc(r.nm):'');sum='−'+money(r.a)}
+  else if(r.k==='pc'){t=L('Оплата изменена: заказ ','Toʻlov oʻzgartirildi: buyurtma ')+esc(r.o||'')+' · '+esc(payName(r.f).trim())+' → '+esc(payName(r.m).trim())+(r.nm?' · '+esc(r.nm):'');sum=(r.d<0?'−':'+')+money(r.a);pos=r.d>0}
   else if(r.k==='nx'){t=L('Продавец отменил запись: ','Sotuvchi yozuvni bekor qildi: ')+esc(payName(r.m))+' · '+esc(r.nm||'');sum=money(r.a)}
   else{t=L('Продавец отменил запись об оплате: ','Sotuvchi toʻlov yozuvini bekor qildi: ')+esc(r.nm||'');sum='−'+money(r.a)}
   let sub=esc(jrDate(r.t));
@@ -11835,6 +11889,7 @@ document.addEventListener('click',e=>{
   }
   else if(a==='status'){setStatus(t.dataset.id,t.dataset.to)}
   else if(a==='payopen')payOpen(t.dataset.id)
+  else if(a==='pcopen')payOpen(t.dataset.id,'chg')
   else if(a==='farpayopen'||a==='farsendopen'){S.farp={key:okey(t.dataset.id,S.did),mode:a==='farpayopen'?'pay':'send',busy:false};paintSeller()}
   else if(a==='farx'){S.farp=null;paintSeller()}
   else if(a==='farpay'){if(S.farp&&!S.farp.busy){S.farp.busy=true;paintSeller();farCall('/api/admin/far/paid',{id:t.dataset.id,pay:{m:t.dataset.m}},L('Оплата записана. Покупателю отправлено сообщение','Toʻlov yozildi. Xaridorga xabar yuborildi'))}}
