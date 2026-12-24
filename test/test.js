@@ -15702,7 +15702,7 @@ await t('отмена продажи: экран в приложении под�
   for (const a of ['svopen', 'svx', 'svmode', 'svback', 'svgo']) assert.ok(new RegExp("a==='" + a + "'").test(html), 'есть обработчик ' + a);
   assert.ok(/t\.dataset\.svwhy!==undefined\)\{if\(S\.sv\)S\.sv\.why=t\.value\}/.test(html), 'поле причины сохраняется');
   assert.ok(/if\(o\.fs&&\(o\.status==='done'\|\|o\.status==='cancelled'&&o\.vd\)\)return pk\+\(o\.status==='done'\?pcBtn\(o\):''\)\+svBtn\(o,'admin'\)/.test(html), 'кнопка в карточке продавца (рядом с «Изменить оплату»)');
-  assert.ok(/if\(o\.mine&&o\.status==='done'\)return crInvBtns\(o\)\+\(o\.fs\?svBtn\(o,'courier'\):''\);/.test(html) && /if\(o\.fs&&o\.mine&&o\.status==='cancelled'\)return svBtn\(o,'courier'\)/.test(html), 'кнопка в карточке доставщика (рядом с накладной)');
+  assert.ok(/if\(o\.mine&&o\.status==='done'\)return pcOn\(o\)\?payBlockHTML\(o\):crInvBtns\(o\)\+pcBtn\(o\)\+\(o\.fs\?svBtn\(o,'courier'\):''\);/.test(html) && /if\(o\.fs&&o\.mine&&o\.status==='cancelled'\)return svBtn\(o,'courier'\)/.test(html), 'кнопка в карточке доставщика (рядом с накладной)');
   assert.ok(/sv:null/.test(html.match(/function resetShopState[\s\S]*?\n\}/)[0]) || (html.match(/sv:null/g) || []).length >= 2, 'состояние шторки сбрасывается вместе с магазином');
   assert.ok(/r\.k==='vs'/.test(html) && /ret:L\(|ret:\s*L\(|'ret'/.test(html), 'строки «отмена» видны в кассе и журнале склада');
   assert.ok(/o\.vd\?'<div class="note">❌ /.test(html) && /Отменено сегодня/.test(html), 'в карточке видно, кто и когда отменил');
@@ -18812,7 +18812,9 @@ await t('смена оплаты: экран — кнопка «Изменить
   const sa = html.slice(html.indexOf('function sellerActs('), html.indexOf('function farActs('));
   assert.ok(/if\(o\.status==='done'&&pcOn\(o\)\)return payBlockHTML\(o\);/.test(sa) && /return o\.status==='done'\?pk\+pcBtn\(o\):'';/.test(sa), 'кнопка у любого выданного заказа, окно оплаты на её месте');
   assert.ok(/o\.status==='done'\?\(pcOn\(o\)\?payBlockHTML\(o\):pk\+pcBtn\(o\)\)/.test(html), 'и у дальней доставки');
-  assert.ok(/a==='pcopen'\)payOpen\(t\.dataset\.id,'chg'\)/.test(html), 'обработчик');
+  assert.ok(/a==='pcopen'\)pcOpen\(t\.dataset\.id\)/.test(html) && /if\(S\.view!=='courier'\)\{payOpen\(id,'chg'\);return\}/.test(html), 'обработчик: продавец и доставщик');
+  assert.ok(/if\(o\.mine&&o\.status==='done'\)return pcOn\(o\)\?payBlockHTML\(o\):crInvBtns\(o\)\+pcBtn\(o\)\+\(o\.fs\?svBtn\(o,'courier'\):''\);/.test(html), 'кнопка у доставщика рядом с накладной');
+  assert.ok(/cr\?'\/api\/courier\/pay-change':'\/api\/admin\/pay-change'/.test(html) && /seller_only:L\(/.test(html), 'запрос доставщика и текст, когда деньги уже ушли дальше');
   const pb = html.slice(html.indexOf('function payBlockHTML('), html.indexOf('function payRestTxt('));
   assert.ok(/Новый способ оплаты/.test(pb) && /Yangi toʻlov usuli/.test(pb) && /Записать в долг/.test(pb) && /Qarzga yozish/.test(pb));
   assert.ok(/filter\(k=>!\(chg&&o\.pay&&o\.pay\.m===k&&k!=='credit'\)\)/.test(pb), 'текущий способ не предлагается (кроме долга: можно сменить срок)');
@@ -18823,6 +18825,36 @@ await t('смена оплаты: экран — кнопка «Изменить
   assert.ok(/if\(!o\|\|S\.pcBusy\)return/.test(pc));
   assert.ok(/\+\(\(m==='seller'\|\|m==='courier'\)\?pcLogHTML\(o\):''\)/.test(html), 'история смен в карточке');
   assert.ok(/r\.k==='pc'\)\{t=L\('Оплата изменена: заказ ','Toʻlov oʻzgartirildi: buyurtma '\)/.test(html), 'строка в кассе доставщика');
+});
+
+await t('смена оплаты доставщиком: свой выданный заказ — можно, и вчерашний (продавцы получают сообщение); сданные деньги, чужой и «в долг» без права — нельзя', async () => {
+  const { sid, rec, cid, vu } = await svWorld();
+  const id = (await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }))).order.id;
+  const pcCr = (body, init) => callS(sid, 'POST', '/api/courier/pay-change', { init: init || iR(), body });
+  tgLog = [];
+  const r = await pcCr({ id, pay: { m: 'credit', days: 7 } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await jsonOf(r);
+  assert.deepEqual([d.order.pay.m, d.cash, d.order.pch[0].bn], ['credit', 0, 'Рустам']);
+  assert.equal((await debtOf2(sid, vu)).bal, 1394000);
+  assert.ok(lastTg('sendMessage', p => p.chat_id === DIL.id && p.text.includes('Доставщик') && p.text.includes(id) && p.text.includes('Наличные → В долг')), 'продавец узнал, кто поменял');
+  // в долг без права выдавать в долг
+  const c = await shopSt(sid).get('cr:' + cid);
+  await shopSt(sid).put('cr:' + cid, Object.assign({}, c, { credit: false }));
+  assert.equal((await (await pcCr({ id, pay: { m: 'credit', days: 3 } })).json()).error, 'no_credit');
+  await shopSt(sid).put('cr:' + cid, Object.assign({}, await shopSt(sid).get('cr:' + cid), { credit: true }));
+  // заказ позавчера: доставщик тоже меняет
+  const o = await shopSt(sid).get('o:' + id);
+  await shopSt(sid).put('o:' + id, Object.assign({}, o, { statusAt: new Date(Date.now() - 2 * 86400000).toISOString() }));
+  assert.equal((await pcCr({ id, pay: { m: 'cash' } })).status, 200, 'старый заказ тоже');
+  // наличные «сданы»: касса пустая — доставщику отказ, продавец меняет с подтверждением
+  await shopSt(sid).put('cr:' + cid, Object.assign({}, await shopSt(sid).get('cr:' + cid), { cash: 0 }));
+  const so = await (await pcCr({ id, pay: { m: 'credit', days: 7 } })).json();
+  assert.deepEqual([so.error, so.warn.cash.a], ['seller_only', 1394000]);
+  assert.equal((await (await pcAdm(sid, { id, pay: { m: 'credit', days: 7 } })).json()).error, 'need_ack');
+  // чужой заказ
+  await shopSt(sid).put('o:' + id, Object.assign({}, await shopSt(sid).get('o:' + id), { cr: 'zzzz', statusAt: new Date().toISOString() }));
+  assert.equal((await pcCr({ id, pay: { m: 'card' } })).status, 403);
 });
 
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
