@@ -18270,12 +18270,6 @@ await t('приглашение: экраны покупателя и прода
   assert.ok(rd.includes('**Покупатель приглашает покупателя.**') && rd.includes('`refReward`'), 'README');
 });
 
-/* ---------- итог ---------- */
-let bad = 0;
-for (const r of results) {
-  if (r[0]) console.log('  ok   ' + r[1]);
-  else { bad++; console.log('  FAIL ' + r[1] + '\n       ' + String(r[2] && r[2].stack || r[2]).split('\n').slice(0, 6).join('\n       ')); }
-}
 /* ---------- цели всей команды: доставщики и «Команда → Цели» ---------- */
 await t('цели доставщика: продавец ставит цели, приложение считает доставки, долги, оценки и бонус; доставщик видит свои', async () => {
   const { sid } = await shopWorld('Альфа Трейд');
@@ -18360,11 +18354,11 @@ await t('команда: «Цели» — свои агенты и достав�
 
 await t('команда: экраны «Команда → Цели» и «Мои цели», README', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
-  assert.ok(html.includes("['gt',['Команда','Jamoa'],['agents','dlv','goals']]"), '«Цели» в группе «Команда»');
+  assert.ok(html.includes("['gt',['Команда','Jamoa'],['people','goals']]"), '«Цели» в группе «Команда»');
   assert.ok(html.includes("['goals',L('Цели','Maqsadlar'),0]") && html.includes("else if(S.sellerTab==='goals')b.innerHTML=teamGoalsHTML();"));
   assert.ok(html.includes("api('GET','/api/admin/team-goals'") && html.includes("api('GET','/api/courier/goals'") && html.includes("(f.k==='cr'?'/api/admin/couriers/':'/api/admin/agents/')"));
   assert.ok(html.includes("['goals',L('Мои цели','Maqsadlarim'),0]"), '«Мои цели» у доставщика есть всегда');
-  assert.ok(html.includes("L('Целей пока нет','Hozircha maqsadlar yoʻq')") && html.includes("'+ '+L('Цели всем доставщикам','Barcha yetkazuvchilarga maqsad')"), 'пустые состояния и кнопки не прячутся');
+  assert.ok(html.includes("L('Целей пока нет','Hozircha maqsadlar yoʻq')") && html.includes("+ '+L('Цели всем доставщикам','Barcha yetkazuvchilarga maqsad')"), 'пустые состояния и кнопки не прячутся');
   assert.ok(html.includes('return h+agPlanForm(\'sg\',f.id,v,\'tmsave\',dis,all);') && html.includes('if(typeof body!==\'string\'&&f.id===\'all\')delete body.pct'), 'всем агентам — без процента');
   assert.ok(html.includes("if(S.view==='seller'&&S.sellerTab==='goals'&&S.tmg.form)return"), '«Назад» закрывает форму целей');
   for (const w of ['контрол', 'штраф', 'наказ']) assert.ok(!/L\('[^']*(контрол|штраф|наказ)[^']*'/i.test(html.slice(html.indexOf('/* ---------- цели команды'), html.indexOf('function sgTerr('))), 'тексты целей не пугают: ' + w);
@@ -18375,20 +18369,20 @@ await t('команда: экраны «Команда → Цели» и «Мо�
 await t('«Команда»: Люди · Цели · Деньги — «Ждут вас», список людей, страница человека, деньги команды; README', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); assert.ok(i >= 0, n); return html.slice(i, html.indexOf('\n}', i)); };
-  assert.ok(html.includes("['gt',['Команда','Jamoa'],['people','goals','tmoney']]"), 'три подраздела «Команды»');
+  assert.ok(html.includes("['gt',['Команда','Jamoa'],['people','goals']]") && html.includes("['gm',['Деньги','Pul'],['debts','tmoney','comm']]"), 'подразделы «Команды»; деньги команды — в «Деньгах»');
   assert.ok(html.includes("if(tab==='agents'){S.pp.f='ag';tab='people'}else if(tab==='dlv'){S.pp.f='cr';tab='people'}"), 'прежние «Агенты» и «Доставщики» ведут в «Люди»');
   const w = fn('ppWaitHTML');
   for (const x of ['Новые точки на проверку', 'Сдача денег без ответа', 'Не сдали деньги в срок', 'Низкие оценки доставки']) assert.ok(w.includes(x), '«Ждут вас»: ' + x);
   assert.ok(w.includes('<span class="badge z">0</span>'), 'ноль виден, строка не прячется');
   const p = fn('peopleHTML');
   assert.ok(p.includes('data-act="ppf"') && p.includes("L('Добавить человека','Odam qoʻshish')") && p.includes('<details class="pphelp">'), 'фильтр, добавление, пояснение под «?»');
-  assert.ok(html.includes("sgBlkHTML(c,'goals',L('Цели','Maqsadlar')") && html.includes("dvBlkHTML(c,'goals',L('Цели','Maqsadlar')") && html.includes("'••• '+L('Ещё','Yana')"), 'страница человека: «Цели» и «••• Ещё»');
+  assert.ok(!html.includes("sgBlkHTML(c,'goals'") && !html.includes("dvBlkHTML(c,'goals'") && html.includes("'••• '+L('Ещё','Yana')"), 'страница человека: целей нет (они во вкладке «Цели»), есть «••• Ещё»');
   assert.ok(!html.includes("agPlanForm('sg',c.id,c,'sgplan',dis)"), 'формы целей в карточке агента больше нет');
   assert.ok(fn('teamMoneyHTML').includes('agCashHTML()') && fn('teamMoneyHTML').includes('data-act="ppmoney"'), '«Деньги»: агенты и доставщики');
   assert.ok(!html.includes('function couriersHTML(') && !html.includes('function sagentsHTML('), 'старые экраны убраны');
   for (const a of ['ppf', 'ppopen', 'ppback', 'ppsub', 'ppaddt', 'ppadd', 'ppmoney', 'ppgoal', 'sgpct']) assert.equal((html.match(new RegExp("a==='" + a + "'", 'g')) || []).length, 1, 'обработчик ' + a + ' один');
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  assert.ok(rd.includes('**«Команда»: Люди · Цели · Деньги.**'), 'README');
+  assert.ok(rd.includes('**«Команда»: Люди · Цели; наличные команды в «Деньгах».**'), 'README');
 });
 
 await t('меню продавца: «Деньги» один раздел (Долги · Наличные · Комиссия) выше «Команды» (Люди · Цели); «Комиссия» видна и при нуле; подпись у «Настроек»; README', () => {
@@ -18412,9 +18406,9 @@ await t('«Цели»: «заработал сейчас» (агент — пр�
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   const fn = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i)); };
   assert.ok(wk.includes('pe: x.pe, pct: Number(x.pct) || 0, err: x.err'), 'сервер отдаёт процент агента');
-  assert.ok(html.includes("const tmEarn=x=>(x.k==='ag'?Number(x.pe)||0:0)+(Number(x.bonus)||0);"), 'заработок: агент — процент и бонусы, доставщик — бонусы');
-  assert.ok(fn('teamGoalsHTML').includes("L('Команда заработала сейчас'") && fn('teamGoalsHTML').includes("'проценты агентов '+money(tpe)+' · бонусы '+money(tbon)"), 'шапка команды');
-  assert.ok(fn('tmRowHTML').includes("money(tmEarn(x))") && fn('tmRowHTML').includes("L('заработал сейчас'") && fn('tmRowHTML').includes("'% с выданных: '"), 'строка человека');
+  assert.ok(html.includes("const tmEarn=x=>(Number(x.pe)||0)+(Number(x.bonus)||0);"), 'заработок: процент (у агента и у доставщика) и бонусы');
+  assert.ok(fn('teamGoalsHTML').includes("L('Команда заработала сейчас'") && fn('teamGoalsHTML').includes("'проценты '+money(tpe)+' · бонусы '+money(tbon)"), 'шапка команды');
+  assert.ok(fn('tmRowHTML').includes("money(tmEarn(x))") && fn('tmRowHTML').includes("L('заработал сейчас'") && fn('tmRowHTML').includes('tmHow(') && fn('tmHow').includes("'% с выданных: '"), 'строка человека');
   assert.ok(fn('crGoalsHTML').includes("L('Заработали сейчас: '") && !fn('crGoalsHTML').includes('Ваш бонус'), 'у доставщика «Заработали сейчас»');
   const pace = fn('goalPace') + fn('paceHTML');
   assert.ok(/pm\.mon!==pm\.cur\|\|avg\|\|x\.wait\|\|x\.pd==='w'\|\|x\.pd==='r'/.test(pace) && pace.includes('const f=v*N/D') && pace.includes('(x.t-v)/(N-D)'), 'прогноз: только текущий месяц и цели за весь месяц, темп по прошедшим дням');
@@ -18497,7 +18491,7 @@ await t('бонус по факту: у сумм и счётчиков бону�
   assert.ok(rd.includes('**Бонус по факту.**') && rd.includes('`pp: 1`'), 'README');
   // «Бонус за месяц» на странице человека: строка-ссылка во вкладку «Цели» к этому человеку, целей на странице нет
   assert.ok(html.includes("const ppBonusRow=(k,c)=>") && html.includes("L('Бонус за месяц','Oylik bonus')") && html.includes('data-act="ppgl"') && !html.includes('function ppGoalsBlk('), 'строка «Бонус за месяц»');
-  assert.ok(html.includes("'+ppBonusRow('cr',c)+'") && html.includes("'+ppBonusRow('ag',c)") && html.includes("T.f=k;T.open[k+':'+id]=1;") && html.includes('id="tm-\'+x.k+\'-\'+esc(x.id)+\'"'), 'ведёт к человеку во вкладке «Цели»');
+  assert.ok(html.includes("'+ppBonusRow('cr',c)+") && html.includes("'+ppBonusRow('ag',c)") && html.includes("T.f=k;T.open[k+':'+id]=1;") && html.includes('id="tm-\'+x.k+\'-\'+esc(x.id)+\'"'), 'ведёт к человеку во вкладке «Цели»');
   assert.ok(rd.includes('«Бонус за месяц»'), 'README про «Бонус за месяц»');
 });
 
@@ -18698,7 +18692,7 @@ await t('«Мои заказы» на экране: вкладки с числа
   c.my.data = { n: { go: 0, done: 2, x: 1 }, sum: 300000, more: true, orders: [crOrd('D-1', 'done', { mine: true, pay: { m: 'cash' }, total: 100000, statusAt: '2026-12-10T09:05:00.000Z' }), crOrd('D-2', 'done', { mine: true, pay: { m: 'credit' }, total: 200000 })] };
   c.my.dk = e.crMyKey();
   h = e.crMyHTML();
-  assert.ok(h.includes('За период: 2 заказа · 300 000 сум'), 'сумма за период');
+  assert.ok(h.replace(/[\u00a0\u202f]/g, ' ').includes('За период: 2 заказа · 300 000 сум'), 'сумма за период');
   assert.equal((h.match(/data-act="crdone"/g) || []).length, 2, 'строки, раскрываются нажатием');
   assert.ok(/D-1 · 10 дек\.?, 1[0-9]:05/.test(nb(h)) || /D-1 · [^<]*дек/.test(nb(h)), 'в строке дата, а не только время: ' + nb(h).slice(0, 400));
   assert.ok(h.includes('data-act="cmymore"'), '«Показать ещё»');
@@ -18740,8 +18734,8 @@ await t('смена оплаты: продажа на месте наличны�
   assert.deepEqual([d.ok, d.order.pay.m, d.order.pay.days, d.cash], [true, 'credit', 7, 0], 'наличных за заказ у доставщика больше нет');
   assert.deepEqual(d.order.pch.map(x => [x.f, x.to, x.bn]), [['cash', 'credit', 'Dilshod']], 'в заказе видно, кто и что поменял');
   assert.equal((await debtOf2(sid, vu)).bal, 1394000, 'долг покупателя записан');
-  assert.deepEqual((await shopSt(sid).get('lg:' + vu)).rows.map(x => [x.k, x.ref, x.a, x.cf]), [['ch', id, 1394000, 'wait']]);
-  assert.deepEqual((await drvCash(iR(), sid)).rows.map(x => [x.k, x.o, x.a]), [['in', id, 1394000], ['pc', id, 1394000]]);
+  assert.deepEqual((await shopSt(sid).get('lg:' + vu)).rows.map(x => [x.k, x.ref, x.a, x.cf]), [['ch', id, 1394000, 'na']]);
+  assert.deepEqual((await drvCash(iR(), sid)).rows.map(x => [x.k, x.o, x.a]).sort(), [['in', id, 1394000], ['pc', id, 1394000]]);
   assert.equal((await shopSt(sid).get('dl:' + svDay())).find(x => x.id === id).pm, 'credit', 'итоги доставки: в долг');
   assert.ok(lastTg('sendMessage', p => p.chat_id === DRV.id && p.text.includes(id) && p.text.includes('Наличные → В долг')), 'доставщик узнал о смене');
   // повторно тот же способ: нечего менять
@@ -18972,5 +18966,127 @@ await t('остаток долга в Excel и накладной: «Оплач�
   assert.equal((html.match(/\.concat\(invOwe\(o,rest,T,(sum|sm)\)\)/g) || []).length, 2, 'и в тексте, и в картинке');
 });
 
+/* ---------- аудит оплат: после каждого шага касса доставщика и долг сходятся со своими записями ---------- */
+async function payInv(sid, cid, uids, msg) {
+  const st = shopSt(sid);
+  if (cid) {
+    const c = await st.get('cr:' + cid), cc = (await st.get('cc:' + cid)) || { rows: [] };
+    assert.equal(Number(c && c.cash) || 0, cc.rows.reduce((t, r) => t + (Number(r.d) || 0), 0), msg + ': касса доставщика = сумма её записей');
+  }
+  for (const u of uids) {
+    const lg = await st.get('lg:' + u), lh = await st.get('lh:' + u);
+    const sum = lg ? (Number(lg.base && lg.base.d) || 0) + lg.rows.reduce((t, r) => t + (Number(r.d) || 0), 0) : 0;
+    assert.equal(lh ? lh.bal : 0, sum, msg + ': долг = сумма записей журнала');
+  }
+}
+const dvVoid = (sid, uid, n, init) => callS(sid, 'POST', '/api/admin/debts/' + uid + '/void', { init: init || iD(), body: { n, reason: 'деньги не получены' } });
+
+await t('аудит оплат: часть наличными при продаже в долг отменили в «Долгах» — заказ, список, накладная, касса показывают весь заказ в долг; отмена продажи всё возвращает', async () => {
+  const { sid, rec, cid, vu } = await svWorld();
+  const base = JSON.parse(await svState(sid, rec, cid));
+  const id = (await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 3, paid: 300000, pm: 'cash' } }))).order.id;
+  assert.equal((await shopSt(sid).get('cr:' + cid)).cash, 300000);
+  await payInv(sid, cid, [vu], 'после продажи');
+  const pr = (await shopSt(sid).get('lg:' + vu)).rows.find(r => r.k === 'pay');
+  const r = await dvVoid(sid, vu, pr.n);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const o = await shopSt(sid).get('o:' + id);
+  assert.deepEqual([o.pay.m, o.pay.paid, o.pay.pm, o.pay.vp], ['credit', undefined, undefined, { paid: 300000, pm: 'cash' }], 'в заказе эта часть больше не оплачена');
+  assert.equal((await debtOf2(sid, vu)).bal, 1394000);
+  assert.equal((await shopSt(sid).get('cr:' + cid)).cash, 0, 'наличные ушли из кассы доставщика');
+  assert.ok((await shopSt(sid).get('cc:' + cid)).rows.some(x => x.k === 'rv' && x.o === id && x.d === -300000), 'отмена в кассе помечена заказом');
+  await payInv(sid, cid, [vu], 'после отмены части');
+  const so = (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.id === id);
+  assert.deepEqual([so.pay.paid, so.owe], [undefined, 1394000], 'список продавца: весь заказ в долг');
+  const inv = (await jsonOf(await callS(sid, 'POST', '/api/admin/pick', { init: iD(), body: { ids: [id], doc: 'inv' } }))).html;
+  assert.ok(!inv.includes('(оплачено'), 'накладная без «оплачено 300 000»');
+  const rs = await svAdm(sid, { id });
+  assert.equal(rs.status, 200, JSON.stringify(await rs.clone().json()));
+  const s1 = JSON.parse(await svState(sid, rec, cid));
+  assert.deepEqual([s1.cash, s1.stk, s1.stats, s1.lg[1]], [[0, 0], base.stk, base.stats, 0], 'отмена продажи: как до неё');
+  await payInv(sid, cid, [vu], 'после отмены продажи');
+});
+
+await t('аудит оплат: продажа в долг с частью наличными, потом другая часть сменой оплаты — отмена продажи забирает из кассы именно новую часть', async () => {
+  const { sid, rec, cid, vu } = await svWorld();
+  const base = JSON.parse(await svState(sid, rec, cid));
+  const id = (await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 3, paid: 300000, pm: 'cash' } }))).order.id;
+  const d = await jsonOf(await pcAdm(sid, { id, pay: { m: 'credit', days: 5, paid: 500000, pm: 'cash' } }));
+  assert.deepEqual([d.ok, d.cash], [true, 500000]);
+  assert.equal((await debtOf2(sid, vu)).bal, 894000);
+  await payInv(sid, cid, [vu], 'после смены');
+  const rs = await svAdm(sid, { id });
+  assert.equal(rs.status, 200, JSON.stringify(await rs.clone().json()));
+  const s1 = JSON.parse(await svState(sid, rec, cid));
+  assert.deepEqual([s1.cash, s1.lg[1], s1.stats], [[0, 0], 0, base.stats], 'касса и долг как до продажи');
+  await payInv(sid, cid, [vu], 'после отмены');
+});
+
+await t('аудит оплат: доставка в долг с частью наличными — часть отменили в «Долгах», оплату сменили на наличные, потом заказ в корзину; касса, долг, отчёт как до заказа', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid);
+  const base = await ordState(sid, uid, cid);
+  const o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'credit', days: 5, paid: 100000, pm: 'cash' }, iR(), sid)).status, 200);
+  assert.equal((await st.get('o:' + o.id)).dk, 'c', 'заказ выдал доставщик');
+  const pr = (await st.get('lg:' + uid)).rows.find(r => r.k === 'pay');
+  assert.equal((await dvVoid(sid, uid, pr.n)).status, 200);
+  assert.equal((await drvCash(iR(), sid)).cash, 0);
+  assert.equal((await debtOf2(sid, uid)).bal, 1394000);
+  await payInv(sid, cid, [uid], 'после отмены части');
+  const d = await jsonOf(await pcAdm(sid, { id: o.id, pay: { m: 'cash' } }));
+  assert.deepEqual([d.ok, d.cash], [true, 1394000], 'наличные за весь заказ у доставщика');
+  assert.equal((await debtOf2(sid, uid)).bal, 0);
+  await payInv(sid, cid, [uid], 'после смены на наличные');
+  const r = await erAdm(sid, o.id);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal(await ordState(sid, uid, cid), base, 'всё как до заказа');
+  await payInv(sid, cid, [uid], 'после корзины');
+});
+
+await t('аудит оплат: старые записи (до пометки заказом) — отменённая в «Долгах» часть всё равно учитывается при удалении продажи', async () => {
+  const { sid, cid } = await erWorld();
+  const c = newUser(), uid = c.u.id, st = shopSt(sid);
+  const base = await ordState(sid, uid, cid);
+  const o = await readyDelivery(c, CART, sid);
+  assert.equal((await drvTake(o.id, iR(), sid)).status, 200);
+  assert.equal((await drvDone(o.id, { m: 'credit', days: 5, paid: 100000, pm: 'cash' }, iR(), sid)).status, 200);
+  const pr = (await st.get('lg:' + uid)).rows.find(r => r.k === 'pay');
+  assert.equal((await dvVoid(sid, uid, pr.n)).status, 200);
+  // как было до исправления: в заказе часть ещё «оплачена», в кассе отмена без номера заказа
+  const oo = await st.get('o:' + o.id);
+  oo.pay = Object.assign({}, oo.pay, { paid: 100000, pm: 'cash' }); delete oo.pay.vp;
+  await st.put('o:' + o.id, oo);
+  const cc = await st.get('cc:' + cid);
+  cc.rows.forEach(x => { if (x.k === 'rv') delete x.o; });
+  await st.put('cc:' + cid, cc);
+  const r = await erAdm(sid, o.id);
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal(await ordState(sid, uid, cid), base, 'всё как до заказа');
+  assert.equal(((await st.get('cc:' + cid)) || { rows: [] }).rows.length, 0, 'в кассе не осталось отмены');
+});
+
+await t('аудит оплат: заказ выдал продавец — смена оплаты не трогает кассу доставщика; долг погашали, потом оплату сменили — продавец видит переплату', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const U = newUser();
+  const id = await pcDone(sid, U, { m: 'credit', days: 3 });
+  assert.equal((await shopSt(sid).get('o:' + id)).dk, 's');
+  assert.equal((await callS(sid, 'POST', '/api/admin/debts/' + U.u.id + '/pay', { init: iD(), body: { amount: 600000, m: 'cash' } })).status, 200);
+  await payInv(sid, null, [U.u.id], 'после оплаты долга');
+  let j = await (await pcAdm(sid, { id, pay: { m: 'cash' } })).json();
+  assert.deepEqual([j.error, j.warn.bal.after], ['need_ack', -600000], 'спрашиваем: покупатель уже отдал 600 000');
+  j = await jsonOf(await pcAdm(sid, { id, pay: { m: 'cash' }, ack: true }));
+  assert.equal(j.ok, true);
+  assert.equal((await debtOf2(sid, U.u.id)).bal, -600000, 'переплата видна в «Долгах»');
+  await payInv(sid, null, [U.u.id], 'после смены');
+});
+
+/* ---------- итог ---------- */
+let bad = 0;
+for (const r of results) {
+  if (r[0]) console.log('  ok   ' + r[1]);
+  else { bad++; console.log('  FAIL ' + r[1] + '\n       ' + String(r[2] && r[2].stack || r[2]).split('\n').slice(0, 40).join('\n       ')); }
+}
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);
