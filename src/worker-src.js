@@ -2117,6 +2117,17 @@ function lgClosed(lg, ids) {
   });
   return out;
 }
+/* Сколько ещё не оплачено по каждому заказу ids (в долг): Map id → остаток долга. Платежи гасят долги по очереди, старые первыми (как в lgState).
+   Заказ без живой записи о долге (отменена или ушла в архив журнала) в Map не попадает. */
+function lgOwe(lg, ids) {
+  const out = new Map();
+  if (!lg || !Array.isArray(lg.rows)) return out;
+  const st = lgState(lg.rows, lg.base, lg.rows);
+  const voided = new Set(lg.rows.filter(r => r.k === 'rv').map(r => r.of));
+  const live = new Set(lg.rows.filter(r => r.k === 'ch' && r.ref && !voided.has(r.n)).map(r => r.ref));
+  ids.forEach(id => { if (live.has(id)) out.set(id, st.open.filter(q => q.ref === id).reduce((a, q) => a + q.r, 0)); });
+  return out;
+}
 /* Когда срок и сколько просрочено на день today. */
 function lgDue(open, today) {
   let over = 0, days = 0;
@@ -2867,8 +2878,8 @@ export class Shop {
     if (dc.length) {
       const uids = [...new Set(dc.map(x => om.get(x.id).uid))], lgs = await this.getMany(uids.map(u => 'lg:' + u));
       uids.forEach(u => {
-        const done = lgClosed(lgs.get('lg:' + u), dc.filter(x => om.get(x.id).uid === u).map(x => x.id));
-        dc.forEach(x => { if (done.has(x.id)) x.dc = 1; });
+        const ids = dc.filter(x => om.get(x.id).uid === u).map(x => x.id), done = lgClosed(lgs.get('lg:' + u), ids), ow = lgOwe(lgs.get('lg:' + u), ids);
+        dc.forEach(x => { if (done.has(x.id)) x.dc = 1; if (ow.has(x.id)) x.ow = ow.get(x.id); });
       });
     }
     return r;
@@ -3831,6 +3842,9 @@ export class Shop {
             const mine = cr.filter(([o]) => o.uid === u), done = lgClosed(lgs.get('lg:' + u), mine.map(([o]) => o.id));
             mine.forEach(([o, i]) => { if (!done.has(o.id)) orders[i].dop = 1; });
           });
+          // сколько ещё не оплачено по каждому заказу в долг: в списке видно «долг X» вместо всей суммы, если покупатель уже отдал часть
+          const ow = await this.oweOf(cr.map(([o]) => o));
+          cr.forEach(([o, i]) => { if (ow.has(o.id)) orders[i].owe = ow.get(o.id); });
         }
         const stats = (await this.st.get('stats')) || { doneSum: 0, doneCount: 0 };
         // доставщики, которым можно передать заказ; пока они есть, продавец не закрывает доставку сам
@@ -5307,6 +5321,15 @@ export class Shop {
   }
   /* Доставщики, которым можно передать заказ: вошли по ссылке и не отключены. Пока такие есть, доставку закрывает только доставщик. */
   async crActive() { return (await this.crList()).filter(c => c.uid && c.on !== false); }
+  /* Остаток долга по заказам «в долг» из списка: Map id → сколько ещё не оплачено (0 — долг погашен). */
+  async oweOf(list) {
+    const cr = (list || []).filter(o => o && o.uid && o.pay && o.pay.m === 'credit' && o.status === 'done');
+    const out = new Map();
+    if (!cr.length) return out;
+    const cu = [...new Set(cr.map(o => o.uid))], lgs = await this.getMany(cu.map(u => 'lg:' + u));
+    cu.forEach(u => lgOwe(lgs.get('lg:' + u), cr.filter(o => o.uid === u).map(o => o.id)).forEach((v, k) => out.set(k, v)));
+    return out;
+  }
   async crGet(id) { const c = validCid(id) ? await this.st.get('cr:' + id) : null; return c && typeof c === 'object' ? c : null; }
   /* Доставщик по номеру в Telegram: только тот, кто вошёл по ссылке и не отключён. */
   async courierOf(uid) {
@@ -5370,9 +5393,10 @@ export class Shop {
     const today = dayOf(new Date().toISOString());
     const done = (await this.getOrders(hist)).filter(o => (o.status === 'done' || o.status === 'cancelled' && o.fs && o.vd) && o.mode === 'delivery' && o.cr === cour.id && dayOf(o.statusAt) === today);
     const list = await this.withBs(del.filter(o => o.status === 'ready').concat(done));
-    const heads = await this.getMany([...new Set(list.map(o => o.uid).filter(Boolean))].map(u => 'lh:' + u));
+    const heads = await this.getMany([...new Set(list.map(o => o.uid).filter(Boolean))].map(u => 'lh:' + u)), ow = await this.oweOf(done);
     const orders = list.map(o => {
       const x = this.cview(o, cour);
+      if (ow.has(o.id)) x.owe = ow.get(o.id);
       const h = o.status === 'ready' && o.uid ? heads.get('lh:' + o.uid) : null;
       if (h && h.bal > 0) { const d = lgDue(h.open, today); x.debt = { bal: h.bal, over: d.over, days: d.days, due: d.due, uid: o.uid }; }
       return x;
@@ -5405,8 +5429,8 @@ export class Shop {
       // без поиска грузим только нужную страницу; с поиском — все записи периода (не больше CMY_SCAN)
       list = (await this.getOrders((s ? src : src.slice(0, lim + 1)).map(r => r.id))).filter(hit);
     }
-    const page = await this.withBs(list.slice(0, lim));
-    return { st, days, n, sum, found: list.length, more: list.length > lim, orders: page.map(o => this.cview(o, cour)) };
+    const page = await this.withBs(list.slice(0, lim)), ow = await this.oweOf(page);
+    return { st, days, n, sum, found: list.length, more: list.length > lim, orders: page.map(o => Object.assign(this.cview(o, cour), ow.has(o.id) ? { owe: ow.get(o.id) } : {})) };
   }
   /* Накладная фото по своему выданному заказу (доставка или продажа на месте).
      toBuyer — бот присылает фото покупателю (он должен быть в боте; не чаще раза в минуту на заказ).
@@ -5640,8 +5664,8 @@ export class Shop {
       const st = { not_found: 404, bad_request: 400, bad_pay: 400, not_yours: 403, no_credit: 403 }[res.err] || 409;
       return json({ error: res.err, warn: res.warn, order: res.order ? adminOrder(await this.bs1(res.order)) : undefined }, st);
     }
-    const c = res.cid ? await this.crGet(res.cid) : null;
-    return json({ ok: true, order: adminOrder(await this.bs1(res.order)), cash: c ? Number(c.cash) || 0 : undefined });
+    const c = res.cid ? await this.crGet(res.cid) : null, ow = await this.oweOf([res.order]);
+    return json({ ok: true, order: Object.assign(adminOrder(await this.bs1(res.order)), ow.has(res.order.id) ? { owe: ow.get(res.order.id) } : {}), cash: c ? Number(c.cash) || 0 : undefined });
   }
   /* opts.cour — меняет доставщик: только свой выданный заказ, «в долг» — только если ему разрешены долги (как при выдаче). Если деньги заказа уже ушли дальше
      (наличные сданы, безнал сверен, долг частично оплачен), доставщику отказ seller_only: это решает продавец. О каждой смене доставщиком продавцы получают сообщение.
