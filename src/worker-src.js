@@ -5632,7 +5632,10 @@ export class Shop {
      Отчёт, комиссия, склад и счётчики не меняются: сумма заказа та же. В заказе остаётся история: кто, когда, с какого способа на какой (o.pch).
      Если деньги уже ушли дальше (наличные сданы, долг оплачен, безнал сверен), без ack: true вернётся need_ack с цифрами. */
   async payChangeApi(u, cour, b) {
-    const res = await this.payChange(String(b.id || ''), b.pay, { id: u.id, name: whoName(u) }, { ack: b.ack === true, cour });
+    // доставщик, который ещё и продавец этой компании (продал сам), меняет оплату как продавец
+    if (cour && await this.isAdmin(u.id)) cour = null;
+    const res = await this.payChange(String(b.id || ''), b.pay, { id: u.id, name: whoName(u) }, { ack: b.ack === true, cour, probe: b.probe === true });
+    if (res.probe) return json({ ok: true, probe: true, seller: !cour });
     if (res.err) {
       const st = { not_found: 404, bad_request: 400, bad_pay: 400, not_yours: 403, no_credit: 403 }[res.err] || 409;
       return json({ error: res.err, warn: res.warn, order: res.order ? adminOrder(await this.bs1(res.order)) : undefined }, st);
@@ -5641,7 +5644,8 @@ export class Shop {
     return json({ ok: true, order: adminOrder(await this.bs1(res.order)), cash: c ? Number(c.cash) || 0 : undefined });
   }
   /* opts.cour — меняет доставщик: только свой выданный заказ, «в долг» — только если ему разрешены долги (как при выдаче). Если деньги заказа уже ушли дальше
-     (наличные сданы, безнал сверен, долг частично оплачен), доставщику отказ seller_only: это решает продавец. О каждой смене доставщиком продавцы получают сообщение. */
+     (наличные сданы, безнал сверен, долг частично оплачен), доставщику отказ seller_only: это решает продавец. О каждой смене доставщиком продавцы получают сообщение.
+     opts.probe — только проверить до открытия формы: ничего не пишется; способ берётся «худший» (наличные/безнал → в долг, долг → наличные), чтобы доставщик сразу узнал, что менять будет продавец. */
   async payChange(id, p, by, opts) {
     opts = opts || {};
     const cour = opts.cour || null;
@@ -5653,12 +5657,14 @@ export class Shop {
     if (o.status !== 'done') return { err: 'bad_state', order: o };
     const nowIso = new Date().toISOString(), today = dayOf(nowIso), total = Number(o.total) || 0, uid = o.uid;
     if (cour && o.cr !== cour.id) return { err: 'not_yours', order: o };
-    if (cour && p && p.m === 'credit' && cour.credit === false) return { err: 'no_credit', order: o };
+    const op = o.pay && PAY_X[o.pay.m] ? o.pay : { m: 'cash' };
+    const probe = !!opts.probe;
+    if (probe) p = op.m === 'credit' ? { m: 'cash' } : { m: 'credit', days: 1 };
+    else if (cour && p && p.m === 'credit' && cour.credit === false) return { err: 'no_credit', order: o };
     const np = cleanPay(p, total, today);
     if (!np || !p || typeof p !== 'object') return { err: 'bad_pay', order: o };
-    const op = o.pay && PAY_X[o.pay.m] ? o.pay : { m: 'cash' };
     if (np.m !== 'credit' && np.m === op.m) return { err: 'same', order: o };
-    if (np.m === 'credit' && !(uid && total > 0)) return { err: 'no_buyer', order: o };
+    if (!probe && np.m === 'credit' && !(uid && total > 0)) return { err: 'no_buyer', order: o };
     const upd = { ['o:' + id]: o }, warn = {};
 
     // --- журнал расчётов: живые записи этого заказа (долг и часть, оплаченная сразу) отменяются, новый долг пишется следом
@@ -5696,6 +5702,7 @@ export class Shop {
     if (c && nv1 > 0 && !nvE && (c.nv || []).length >= NV_MAX) return { err: 'nv_full', order: o };
     // деньги ушли дальше (сданы, сверены, долг частично оплачен): доставщик сам не меняет, это решает продавец
     if (cour && Object.keys(warn).length) return { err: 'seller_only', warn, order: o };
+    if (probe) return { probe: true, order: o };
     if (Object.keys(warn).length && !opts.ack) return { err: 'need_ack', warn, order: o };
 
     // --- новый долг: одной записью с отменами, в одном put; магазин подтверждает его в Telegram
@@ -5748,6 +5755,8 @@ export class Shop {
     await this.st.put(upd);
 
     // --- сообщения: после записи; ошибки Telegram откат не трогают
+    // карточки заказа в Telegram у продавцов и доставщика показывают оплату: перерисовываем их
+    try { await this.afterChange(o, null); } catch (e) { console.error('pay change cards failed', e && e.message || e); }
     if (chN) await this.askConfirm(uid, chN);
     else if (op.m === 'credit' && uid && !o.vu && this.env.BOT_TOKEN) {
       try {

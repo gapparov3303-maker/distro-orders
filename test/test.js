@@ -18870,5 +18870,52 @@ await t('смена оплаты доставщиком: «В долг» у за
   assert.ok(/if\(!o\)\{toast\(L\('Заказ не найден/.test(html.slice(html.indexOf('function payGo('), html.indexOf('function payGo(') + 300)), 'если заказа нет — сообщение, а не тишина');
 });
 
+await t('смена оплаты меняет всё, что связано с оплатой: карточка в Telegram, список продавца, «Мои заказы» покупателя, «Мой долг», и обратно', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const U = newUser();
+  const id = await pcDone(sid, U, { m: 'cash' });
+  const so = async () => (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.id === id);
+  const mine = async () => (await jsonOf(await callS(sid, 'GET', '/api/my-orders', { init: U.init() }))).orders.find(x => x.id === id);
+  const myDebt = async () => (await jsonOf(await call('GET', '/api/hub/debts', { init: U.init() }))).total;
+  tgLog = [];
+  assert.equal((await pcAdm(sid, { id, pay: { m: 'credit', days: 5 } })).status, 200);
+  assert.ok(lastTg('editMessageText', p => p.chat_id === DIL.id && p.text.includes(id) && p.text.includes('В долг')), 'карточка заказа у продавца в Telegram перерисована');
+  let a = await so();
+  assert.deepEqual([a.pay.m, a.dop], ['credit', 1], 'список продавца: в долг, не оплачен');
+  assert.equal((await mine()).pay.m, 'credit', '«Мои заказы» покупателя');
+  assert.equal(await myDebt(), 1394000, '«Мой долг» покупателя');
+  // обратно
+  tgLog = [];
+  assert.equal((await pcAdm(sid, { id, pay: { m: 'cash' } })).status, 200);
+  assert.ok(lastTg('editMessageText', p => p.chat_id === DIL.id && p.text.includes(id) && p.text.includes('Наличные')));
+  a = await so();
+  assert.deepEqual([a.pay.m, a.dop], ['cash', undefined]);
+  assert.equal((await mine()).pay.m, 'cash');
+  assert.equal(await myDebt(), 0, 'долг у покупателя пропал');
+});
+
+await t('смена оплаты в режиме доставщика: проверка до формы (probe ничего не пишет); доставщик-продавец меняет и сданные деньги, с подтверждением', async () => {
+  const { sid, rec, cid } = await svWorld();
+  const id = (await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash' } }))).order.id;
+  const pcCr = body => callS(sid, 'POST', '/api/courier/pay-change', { init: iR(), body });
+  // деньги ещё у доставщика: можно открывать форму, ничего не записано
+  let d = await jsonOf(await pcCr({ id, probe: true }));
+  assert.deepEqual([d.ok, d.probe, d.seller], [true, true, false]);
+  assert.equal((await shopSt(sid).get('o:' + id)).pay.m, 'cash');
+  assert.equal((await shopSt(sid).get('cr:' + cid)).cash, 1394000, 'probe кассу не трогает');
+  // деньги сданы: доставщик узнаёт сразу, до формы
+  await shopSt(sid).put('cr:' + cid, Object.assign({}, await shopSt(sid).get('cr:' + cid), { cash: 0 }));
+  const r = await pcCr({ id, probe: true });
+  assert.equal((await r.json()).error, 'seller_only');
+  // тот же человек — продавец этой компании: меняет из «Моих заказов», с подтверждением про сданные деньги
+  await shopSt(sid).put('admins', ((await shopSt(sid).get('admins')) || []).concat([DRV.id]));
+  d = await jsonOf(await pcCr({ id, probe: true }));
+  assert.deepEqual([d.ok, d.seller], [true, true]);
+  const w = await (await pcCr({ id, pay: { m: 'credit', days: 3 } })).json();
+  assert.deepEqual([w.error, w.warn.cash.a], ['need_ack', 1394000]);
+  const ok = await jsonOf(await pcCr({ id, pay: { m: 'credit', days: 3 }, ack: true }));
+  assert.deepEqual([ok.order.pay.m, ok.cash], ['credit', -1394000], 'касса пересчитана: сданные наличные продавцу теперь видны как минус');
+});
+
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);
