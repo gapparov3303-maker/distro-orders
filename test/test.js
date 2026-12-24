@@ -18942,5 +18942,35 @@ await t('долг частично оплачен: в списках прода�
   assert.ok(/'owe','pch'\]\.forEach/.test(html), 'старый остаток не остаётся после обновления заказа');
 });
 
+await t('остаток долга в Excel и накладной: «Оплачено» и «Остаток долга» в выгрузке заказов, «отдано / осталось» в накладной и реестре, текст и картинка накладной у доставщика', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const U = newUser();
+  const id = await pcDone(sid, U, { m: 'credit', days: 3 });
+  assert.equal((await callS(sid, 'POST', '/api/admin/debts/' + U.u.id + '/pay', { init: iD(), body: { amount: 600000, m: 'cash' } })).status, 200);
+  // Excel «Заказы»
+  tgLog = [];
+  assert.equal((await callS(sid, 'POST', '/api/admin/export', { init: iD(), body: { kind: 'orders' } })).status, 200);
+  const x = readXlsx(lastDoc().file.bytes), head = x['Заказы'][0], row = x['Заказы'].find(r => r[0] === id);
+  assert.deepEqual([row[head.indexOf('Оплачено, сум')], row[head.indexOf('Остаток долга, сум')]], [600000, 794000]);
+  // накладная и реестр
+  const inv = (await jsonOf(await callS(sid, 'POST', '/api/admin/pick', { init: iD(), body: { ids: [id], doc: 'inv' } }))).html.replace(/[\u00a0\u202f]/g, ' ');
+  assert.ok(/В долг · отдано 600 000, осталось 794 000/.test(inv), 'накладная: отдано и осталось');
+  const reg = (await jsonOf(await callS(sid, 'POST', '/api/admin/pick', { init: iD(), body: { ids: [id], doc: 'reg' } }))).html.replace(/[\u00a0\u202f]/g, ' ');
+  assert.ok(/В долг: 794 000/.test(reg), 'реестр: в долг — остаток, а не вся сумма');
+  // погашен
+  assert.equal((await callS(sid, 'POST', '/api/admin/debts/' + U.u.id + '/pay', { init: iD(), body: { amount: 794000, m: 'cash' } })).status, 200);
+  const inv2 = (await jsonOf(await callS(sid, 'POST', '/api/admin/pick', { init: iD(), body: { ids: [id], doc: 'inv' } }))).html;
+  assert.ok(inv2.includes('долг погашен'));
+  // накладная доставщика (текст и картинка) из приложения
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const i0 = html.indexOf('function invOwe('), src = html.slice(i0, html.indexOf('\n}\n', i0) + 3);
+  const f = new Function(src + 'return invOwe;')(), T = ru => ru, sum = n => n + ' сум';
+  assert.deepEqual(f({ pay: { m: 'credit' }, owe: 794000 }, 1394000, T, sum), ['Отдано в счёт долга: 600000 сум', 'Осталось долга: 794000 сум']);
+  assert.deepEqual(f({ pay: { m: 'credit' }, owe: 0 }, 1394000, T, sum), ['Долг погашен']);
+  assert.deepEqual(f({ pay: { m: 'credit' } }, 1394000, T, sum), [], 'остаток неизвестен — как раньше');
+  assert.deepEqual(f({ pay: { m: 'credit' }, owe: 1394000 }, 1394000, T, sum), [], 'ничего не отдано — строки нет');
+  assert.equal((html.match(/\.concat\(invOwe\(o,rest,T,(sum|sm)\)\)/g) || []).length, 2, 'и в тексте, и в картинке');
+});
+
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);

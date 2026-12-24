@@ -4829,6 +4829,13 @@ function onsPayWord(o,lg){
 /* ссылка, по которой покупатель попадёт к этому агенту: ему не придётся ничего искать */
 const onsLink=()=>{const m=S.hub.me||{};return (m.agent&&m.agent.link)||((m.sells||[]).find(x=>x.id===S.did)||{}).link||''};
 /* Накладная покупателю. Текст на одном языке: строки только из того, что известно (нет телефона, адреса, района — строки нет). Скидка = цены по обычной цене минус итог. */
+/* накладная по заказу в долг: сколько покупатель уже отдал после продажи и сколько осталось (owe — остаток по журналу «Долгов») */
+function invOwe(o,rest,T,sum){
+  const ow=o.owe;
+  if(!(o.pay&&o.pay.m==='credit')||ow===undefined||ow===null||!(rest>0)||ow>=rest)return [];
+  if(ow<=0)return [T('Долг погашен','Qarz toʻlangan')];
+  return [T('Отдано в счёт долга: ','Qarz hisobiga berildi: ')+sum(rest-ow),T('Осталось долга: ','Qarz qoldi: ')+sum(ow)];
+}
 function onsInv(o,lg){
   const uz=lg==='uz',T=(ru,u)=>uz?u:ru,sum=n=>num(n)+(uz?' soʻm':' сум'),co=S.cfg.shop.name||DEFAULT.shop.name,b=o.bs||{},p=o.pay||{},total=Number(o.total)||0;
   const pad2=n=>String(n).padStart(2,'0'),w=new Date(o.createdAt||o.statusAt);
@@ -4843,7 +4850,7 @@ function onsInv(o,lg){
   });
   const nmM=m=>(PAYN[m]?PAYN[m][uz?1:0]:m).toLowerCase(),rest=Math.max(0,total-(Number(p.paid)||0));
   const pay=p.m==='credit'
-    ?[Number(p.paid)>0?T('Оплачено: ','Toʻlangan: ')+nmM(p.pm)+' '+sum(p.paid):'',rest>0?T('В долг: ','Qarzga: ')+sum(rest)+(p.due?uz?', '+fDay(p.due)+' gacha':', срок до '+fDay(p.due):''):''].filter(Boolean)
+    ?[Number(p.paid)>0?T('Оплачено: ','Toʻlangan: ')+nmM(p.pm)+' '+sum(p.paid):'',rest>0?T('В долг: ','Qarzga: ')+sum(rest)+(p.due?uz?', '+fDay(p.due)+' gacha':', срок до '+fDay(p.due):''):''].concat(invOwe(o,rest,T,sum)).filter(Boolean)
     :p.m?[T('Оплата: ','Toʻlov: ')+nmM(p.m)+T(', оплачено полностью',', toʻliq toʻlangan')]:[];
   const disc=Math.max(0,base-total);
   const seller=[T('Продавец: ','Sotuvchi: ')+co,o.crn?T('Отпустил: ','Topshirdi: ')+o.crn+(o.crp?', '+o.crp:''):''];
@@ -4864,7 +4871,7 @@ function invParts(o,lg){
   });
   const nmM=m=>(PAYN[m]?PAYN[m][uz?1:0]:m).toLowerCase(),rest=Math.max(0,total-(Number(p.paid)||0)),sm=n=>num(n)+(uz?' soʻm':' сум');
   const pay=p.m==='credit'
-    ?[Number(p.paid)>0?T('Оплачено: ','Toʻlangan: ')+nmM(p.pm)+' '+sm(p.paid):'',rest>0?T('В долг: ','Qarzga: ')+sm(rest)+(p.due?uz?', '+fDay(p.due)+' gacha':', срок до '+fDay(p.due):''):''].filter(Boolean)
+    ?[Number(p.paid)>0?T('Оплачено: ','Toʻlangan: ')+nmM(p.pm)+' '+sm(p.paid):'',rest>0?T('В долг: ','Qarzga: ')+sm(rest)+(p.due?uz?', '+fDay(p.due)+' gacha':', срок до '+fDay(p.due):''):''].concat(invOwe(o,rest,T,sm)).filter(Boolean)
     :p.m?[T('Оплата: ','Toʻlov: ')+nmM(p.m)+T(', оплачено полностью',', toʻliq toʻlangan')]:[];
   return {rows,disc:Math.max(0,base-total),total,pay,phones,addr:o.address||b.addr||'',terr:b.terr||'',ty:INV_TY[b.ty]?INV_TY[b.ty][uz?1:0]:''};
 }

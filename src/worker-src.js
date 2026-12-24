@@ -1016,22 +1016,25 @@ function whenDay(s) {
 const XL_LANG = lang => lang === 'uz' ? 'uz' : 'ru';
 const PAY_X = { cash: ['Наличные', 'Naqd'], card: ['Карта', 'Karta'], bank: ['Перечисление', 'Oʻtkazma'], credit: ['В долг', 'Qarzga'] };
 const payX = k => PAY_X[k] ? L(PAY_X[k][0], PAY_X[k][1]) : '';
+/* «Оплачено» и «Остаток долга» для Excel: только у заказов в долг с известным остатком (owe из журнала «Долгов»), иначе пусто */
+const owePair = o => o.pay && o.pay.m === 'credit' && Number.isFinite(o.owe) ? [Math.max(0, (Number(o.total) || 0) - o.owe), Math.max(0, o.owe)] : ['', ''];
 function ordersSheets(orders, lang) {
   setLang(XL_LANG(lang));
   const list = orders.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const rows = [[L('№ заказа', 'Buyurtma №'), L('Создан', 'Yaratilgan'), L('Статус', 'Holat'), L('Получение', 'Olish usuli'), L('Когда', 'Qachon'), L('Покупатель', 'Xaridor'), L('Телефон', 'Telefon'),
     L('Организация', 'Tashkilot'), 'Telegram', L('Адрес доставки', 'Yetkazib berish manzili'), L('Комментарий', 'Izoh'), L('Товары, сум', 'Mahsulotlar, soʻm'), L('Скидка, сум', 'Chegirma, soʻm'),
-    L('Доставка, сум', 'Yetkazib berish, soʻm'), L('Итого, сум', 'Jami, soʻm'), L('Позиций', 'Pozitsiyalar'), L('Оплата', 'Toʻlov'), L('Доставщик', 'Yetkazuvchi')]];
+    L('Доставка, сум', 'Yetkazib berish, soʻm'), L('Итого, сум', 'Jami, soʻm'), L('Позиций', 'Pozitsiyalar'), L('Оплата', 'Toʻlov'), L('Доставщик', 'Yetkazuvchi'),
+    L('Оплачено, сум', 'Toʻlangan, soʻm'), L('Остаток долга, сум', 'Qarz qoldigʻi, soʻm')]];
   const items = [[L('№ заказа', 'Buyurtma №'), L('Статус', 'Holat'), L('Когда', 'Qachon'), L('Покупатель', 'Xaridor'), L('Товар', 'Mahsulot'), L('Вес / объём', 'Ogʻirlik / hajm'),
     L('Количество', 'Soni'), L('В упаковках', 'Qadoqlarda'), L('Цена, сум', 'Narx, soʻm'), L('Сумма, сум', 'Summa, soʻm')]];
   list.forEach(o => {
     const fee = Number(o.fee) || 0, total = Number(o.total) || 0, disc = Number(o.disc) || 0, so = stOf(o.status, o.mode, o), st = L(so.name, so.uz), when = String(o.pickupAt || '').replace('T', ' ');
     rows.push([o.id, shopTime(o.createdAt), st, noWhen(o) ? recvName(o) : o.mode === 'delivery' ? L('Доставка', 'Yetkazib berish') : L('Самовывоз', 'Olib ketish'), when, o.name || '', o.phone || '', o.org || '',
-      o.tg && o.tg.username ? '@' + o.tg.username : '', o.mode === 'delivery' ? (o.address || '') : '', o.comment || '', total - fee + disc, disc, fee, total, (o.items || []).length, payPlain(o.pay), o.crn || '']);
+      o.tg && o.tg.username ? '@' + o.tg.username : '', o.mode === 'delivery' ? (o.address || '') : '', o.comment || '', total - fee + disc, disc, fee, total, (o.items || []).length, payPlain(o.pay), o.crn || ''].concat(owePair(o)));
     (o.items || []).forEach(it => items.push([o.id, st, when, o.name || '', nm(it) || '', weightLabel(it), Number(it.qty) || 0, packText(it, it.qty), Number(it.price) || 0, lineSum(it.price, it.qty)]));
   });
   return [
-    { name: L('Заказы', 'Buyurtmalar'), w: [11, 17, 16, 12, 17, 22, 17, 22, 16, 34, 30, 14, 12, 14, 14, 9, 30, 18], money: [11, 12, 13, 14], rows },
+    { name: L('Заказы', 'Buyurtmalar'), w: [11, 17, 16, 12, 17, 22, 17, 22, 16, 34, 30, 14, 12, 14, 14, 9, 30, 18, 14, 16], money: [11, 12, 13, 14, 18, 19], rows },
     { name: L('Товары в заказах', 'Buyurtmadagi mahsulotlar'), w: [11, 16, 17, 22, 32, 13, 12, 20, 14, 14], money: [8, 9], rows: items }
   ];
 }
@@ -1083,7 +1086,14 @@ function debtsSheets(list, logs, lang) {
    'reg' — реестр (одна таблица). Без doc — прежний сборочный лист: общий список и страница на каждый заказ (кнопка в карточке заказа). */
 const DOC_KIND = ['pick', 'reg', 'inv'];
 const docTitle = doc => doc === 'reg' ? L('Реестр заказов', 'Buyurtmalar reyestri') : doc === 'inv' ? L('Накладные', 'Yuk xatlari') : L('Сборочный лист', 'Yigʻish roʻyxati');
-const docPayTxt = o => o.pay && PAY_X[o.pay.m] ? L(PAY_X[o.pay.m][0], PAY_X[o.pay.m][1]) + (o.pay.m === 'credit' && o.pay.paid ? ' (' + L('оплачено ', 'toʻlangan ') + num(o.pay.paid) + ')' : '') : o.dop ? L('Оплачен', 'Toʻlangan') : L('При получении', 'Olganda');
+/* остаток долга заказа (owe кладёт oweOf перед выгрузкой): сколько отдано после продажи и сколько осталось; пусто, если остаток неизвестен или не менялся */
+const oweTxt = o => {
+  if (!(o.pay && o.pay.m === 'credit') || !Number.isFinite(o.owe)) return '';
+  const rest = Math.max(0, (Number(o.total) || 0) - (Number(o.pay.paid) || 0));
+  if (!(rest > 0) || o.owe >= rest) return '';
+  return o.owe <= 0 ? L('долг погашен', 'qarz toʻlangan') : L('отдано ', 'berildi ') + num(rest - o.owe) + L(', осталось ', ', qoldi ') + num(o.owe);
+};
+const docPayTxt = o => o.pay && PAY_X[o.pay.m] ? L(PAY_X[o.pay.m][0], PAY_X[o.pay.m][1]) + (o.pay.m === 'credit' && o.pay.paid ? ' (' + L('оплачено ', 'toʻlangan ') + num(o.pay.paid) + ')' : '') + (oweTxt(o) ? ' · ' + oweTxt(o) : '') : o.dop ? L('Оплачен', 'Toʻlangan') : L('При получении', 'Olganda');
 function docHtml(doc, orders, shop, prod, cut, lang) {
   return doc === 'reg' ? regHtml(orders, shop, cut, lang) : pickHtml(orders, shop, prod, cut, lang, doc);
 }
@@ -1109,7 +1119,7 @@ function regHtml(orders, shop, cut, lang) {
   h += '<table><thead><tr><th>№</th><th>' + L('Заказ и покупатель', 'Buyurtma va xaridor') + '</th><th>' + L('Адрес', 'Manzil') + '</th><th>' + L('Оплата', 'Toʻlov') + '</th><th class="s">' + L('Сумма', 'Summa') + '</th><th class="c">✓</th></tr></thead><tbody>';
   list.forEach((o, i) => {
     const t = Number(o.total) || 0, paid = !!(o.dop || (o.pay && o.pay.m && o.pay.m !== 'credit')), cr = o.pay && o.pay.m === 'credit';
-    sum += t; if (cr) cred += Math.max(0, t - (Number(o.pay.paid) || 0)); else if (!paid) open += t;
+    sum += t; if (cr) cred += Number.isFinite(o.owe) ? Math.max(0, o.owe) : Math.max(0, t - (Number(o.pay.paid) || 0)); else if (!paid) open += t;
     h += '<tr><td class="n">' + (i + 1) + '</td><td><span class="id">' + esc(o.id) + '</span><small>' + esc(o.name || '') + (o.org ? ' · ' + esc(o.org) : '') + '</small><small>' + esc(o.phone || '') + '</small></td>'
       + '<td>' + esc(o.mode === 'delivery' ? (o.address || '') : L('Самовывоз', 'Olib ketish')) + (!one ? '<small>' + (o.crn ? esc(o.crn) : L('без доставщика', 'yetkazuvchisiz')) + '</small>' : '') + '</td><td>' + esc(docPayTxt(o)) + '</td><td class="s">' + num(t) + '</td><td class="c"><input type="checkbox"></td></tr>';
   });
@@ -2513,9 +2523,9 @@ function dlvSheets(r, lang, scope) {
   setLang(XL_LANG(lang));
   const nmx = it => L(it.name, it.uz || it.name);
   const rows = [[L('№ заказа', 'Buyurtma №'), L('Выдан', 'Topshirilgan'), L('Покупатель', 'Xaridor'), L('Телефон', 'Telefon'), L('Адрес', 'Manzil'), L('Доставщик', 'Yetkazuvchi'), L('Откуда', 'Qayerdan'), L('Оплата', 'Toʻlov'),
-    L('Сумма, сум', 'Summa, soʻm'), L('Скидки, сум', 'Chegirmalar, soʻm'), L('Состояние', 'Holat'), L('Товары', 'Mahsulotlar')]];
+    L('Сумма, сум', 'Summa, soʻm'), L('Скидки, сум', 'Chegirmalar, soʻm'), L('Состояние', 'Holat'), L('Товары', 'Mahsulotlar'), L('Остаток долга, сум', 'Qarz qoldigʻi, soʻm')]];
   r.list.forEach(x => rows.push([x.id, shopTime(x.t), x.nm || '', x.ph || '', x.ad || '', x.crn || '', x.f ? L('Продажа на месте', 'Joyida sotuv') : L('Заказ с доставкой', 'Yetkazib berish buyurtmasi'), x.c ? '' : payX(x.pm),
-    x.a, x.d || 0, x.x ? (x.c ? L('Заказ отменён', 'Buyurtma bekor qilingan') : L('Продажа отменена', 'Sotuv bekor qilingan')) : L('Выдан', 'Topshirilgan'), (x.it || []).map(it => nmx(it) + ' × ' + qtyStr(it, it.qty)).join('; ')]));
+    x.a, x.d || 0, x.x ? (x.c ? L('Заказ отменён', 'Buyurtma bekor qilingan') : L('Продажа отменена', 'Sotuv bekor qilingan')) : L('Выдан', 'Topshirilgan'), (x.it || []).map(it => nmx(it) + ' × ' + qtyStr(it, it.qty)).join('; '), x.pm === 'credit' && !x.x && Number.isFinite(x.ow) ? x.ow : '']));
   const sum = [[L('Показатель', 'Koʻrsatkich'), L('Заказов', 'Buyurtmalar'), L('Сумма, сум', 'Summa, soʻm')],
     [L('Период: ', 'Davr: ') + ruDay(r.from) + ' — ' + ruDay(r.to) + (scope === 'all' ? L(' (все доставщики)', ' (barcha yetkazuvchilar)') : L(' (мои)', ' (meniki)')), '', ''],
     [L('Всего', 'Jami'), r.tot.n, r.tot.sum], [L('Скидки', 'Chegirmalar'), '', r.tot.disc], [L('Отменено (заказы и продажи)', 'Bekor qilingan (buyurtmalar va sotuvlar)'), r.tot.cx, r.tot.cxs || 0]];
@@ -2524,7 +2534,7 @@ function dlvSheets(r, lang, scope) {
   sum.push([L('Заказы с доставкой', 'Yetkazib berish buyurtmalari'), r.ch.o.n, r.ch.o.sum], [L('Продажи на месте', 'Joyidagi sotuvlar'), r.ch.f.n, r.ch.f.sum]);
   if (scope === 'all') r.cr.forEach(c => sum.push([L('Доставщик: ', 'Yetkazuvchi: ') + (c.name || L('без доставщика', 'yetkazuvchisiz')), c.n, c.sum]));
   return [
-    { name: L('Доставки', 'Yetkazishlar'), w: [11, 17, 22, 17, 34, 18, 22, 14, 14, 13, 18, 60], money: [8, 9], rows },
+    { name: L('Доставки', 'Yetkazishlar'), w: [11, 17, 22, 17, 34, 18, 22, 14, 14, 13, 18, 60, 16], money: [8, 9, 12], rows },
     { name: L('Итоги', 'Natijalar'), w: [52, 12, 16], money: [2], rows: sum }
   ];
 }
@@ -3131,6 +3141,7 @@ export class Shop {
   /* Заказы для сборочного листа: названные по номерам или все «новые» и «в работе» (можно только на один день). */
   /* Файл документа (doc) для Telegram: имя, HTML и подпись на языке lang */
   async docFile(doc, orders, cut, lang) {
+    orders = await this.withOwe(orders);
     const shop = (await this.getCfg()).shop, html = docHtml(doc, orders, shop, await this.getProd(), cut || 0, lang);
     setLang(XL_LANG(lang));
     const day = dayOf(new Date().toISOString()).slice(5).split('-').reverse().join('-'), sum = orders.reduce((a, o) => a + (Number(o.total) || 0), 0), sn = (shop && shop.name) || DEFAULT.shop.name;
@@ -3280,7 +3291,7 @@ export class Shop {
     setLang(lang);
     const day = ymd(shopNow());
     if (kind === 'orders') {
-      const orders = await this.allOrders();
+      const orders = await this.withOwe(await this.allOrders());
       return { name: 'orders-' + day + '.xlsx', bytes: xlsxBuild(ordersSheets(orders, lang)), mime: XLSX_MIME, n: orders.length,
         caption: uz ? 'Buyurtmalar: ' + orders.length + ' (faol va oxirgi yakunlanganlar). Excelda oching.' : 'Заказы: ' + orders.length + ' (активные и последние завершённые). Откройте в Excel.' };
     }
@@ -4083,6 +4094,7 @@ export class Shop {
         const p = await this.pickOrders(r.body);
         if (!p.orders.length) return json({ error: 'empty' }, 404);
         const doc = DOC_KIND.includes(r.body.doc) ? r.body.doc : '', lg = r.body.lang === 'uz' ? 'uz' : 'ru', shop = (await this.getCfg()).shop;
+        p.orders = await this.withOwe(p.orders);
         return json({ html: doc ? docHtml(doc, p.orders, shop, await this.getProd(), p.cut, lg) : pickHtml(p.orders, shop, await this.getProd(), p.cut, lg), n: p.orders.length, cut: p.cut, doc });
       }
       if (path === '/api/admin/docsend' && method === 'POST') {
@@ -5322,6 +5334,11 @@ export class Shop {
   /* Доставщики, которым можно передать заказ: вошли по ссылке и не отключены. Пока такие есть, доставку закрывает только доставщик. */
   async crActive() { return (await this.crList()).filter(c => c.uid && c.on !== false); }
   /* Остаток долга по заказам «в долг» из списка: Map id → сколько ещё не оплачено (0 — долг погашен). */
+  /* копии заказов с остатком долга owe: для накладных, реестра и Excel */
+  async withOwe(orders) {
+    const ow = await this.oweOf(orders);
+    return ow.size ? orders.map(o => ow.has(o.id) ? Object.assign({}, o, { owe: ow.get(o.id) }) : o) : orders;
+  }
   async oweOf(list) {
     const cr = (list || []).filter(o => o && o.uid && o.pay && o.pay.m === 'credit' && o.status === 'done');
     const out = new Map();
