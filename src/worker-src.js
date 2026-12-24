@@ -2018,7 +2018,8 @@ function cashSince(rows, cash) {
   let need = cash, last = '';
   for (let i = rows.length - 1; i >= 0 && need > 0; i--) {
     const r = rows[i];
-    if (r.k === 'rv' && r.du || r.k === 'vs' && r.o) { vs.push(r); continue; }
+    if (r.k === 'rv' && r.du || r.k === 'vs' && r.o || r.k === 'pc' && r.o && r.d < 0) { vs.push(r); continue; }
+    if (r.k === 'pc') { need -= Number(r.d) || 0; last = r.t; continue; }   // оплату заказа сменили на наличные: деньги пришли на руки
     if (r.k !== 'in') continue;
     const vi = r.du ? vs.findIndex(v => v.du === r.du && v.a === r.a) : r.o ? vs.findIndex(v => v.o === r.o) : -1;
     if (vi >= 0) { vs.splice(vi, 1); continue; }
@@ -3837,6 +3838,18 @@ export class Shop {
         return json({ orders, stats, crs });
       }
       if (path === '/api/admin/trash' || path === '/api/admin/trash-purge' || path.startsWith('/api/admin/trash/')) return await this.trashApi(u, path, method, request);
+      // смена способа оплаты выданного заказа (магазин попросил в долг и т.п.)
+      if (path === '/api/admin/pay-change' && method === 'POST') {
+        const r = await this.readBody(request, 1000);
+        if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+        const res = await this.payChange(String(r.body.id || ''), r.body.pay, { id: uid, name: whoName(u) }, { ack: r.body.ack === true });
+        if (res.err) {
+          const st = { not_found: 404, bad_request: 400, bad_pay: 400 }[res.err] || 409;
+          return json({ error: res.err, warn: res.warn, order: res.order ? adminOrder(await this.bs1(res.order)) : undefined }, st);
+        }
+        const c = res.cid ? await this.crGet(res.cid) : null;
+        return json({ ok: true, order: adminOrder(await this.bs1(res.order)), cash: c ? Number(c.cash) || 0 : undefined });
+      }
       if (path === '/api/admin/sale-void' && method === 'POST') {
         const r = await this.readBody(request, 1000);
         if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
@@ -5619,6 +5632,129 @@ export class Shop {
     const c = res.cid ? await this.crGet(res.cid) : null;
     return json({ ok: true, erased: !!res.erased, same: !!res.same, order: res.order && !res.erased ? adminOrder(await this.bs1(res.order)) : undefined, cash: c ? Number(c.cash) || 0 : undefined });
   }
+  /* Смена способа оплаты уже выданного заказа: магазин попросил оставить в долг, или оплату записали не так.
+     Записи считаются так, будто при выдаче сразу выбрали новый способ: долг этого заказа в журнале расчётов отменяется (rv) и пишется новый,
+     касса доставщика (если заказ выдал доставщик) получает строку pc на разницу наличных, несверенный безнал пересобирается, в «Итогах доставки» меняется способ.
+     Отчёт, комиссия, склад и счётчики не меняются: сумма заказа та же. В заказе остаётся история: кто, когда, с какого способа на какой (o.pch).
+     Если деньги уже ушли дальше (наличные сданы, долг оплачен, безнал сверен), без ack: true вернётся need_ack с цифрами. */
+  async payChange(id, p, by, opts) {
+    opts = opts || {};
+    await this.ensureClients();
+    await this.ensureDlv();
+    if (!validId(id)) return { err: 'bad_request' };
+    const o = await this.st.get('o:' + id);
+    if (!o || typeof o !== 'object') return { err: 'not_found' };
+    if (o.status !== 'done') return { err: 'bad_state', order: o };
+    const nowIso = new Date().toISOString(), today = dayOf(nowIso), total = Number(o.total) || 0, uid = o.uid;
+    const np = cleanPay(p, total, today);
+    if (!np || !p || typeof p !== 'object') return { err: 'bad_pay', order: o };
+    const op = o.pay && PAY_X[o.pay.m] ? o.pay : { m: 'cash' };
+    if (np.m !== 'credit' && np.m === op.m) return { err: 'same', order: o };
+    if (np.m === 'credit' && !(uid && total > 0)) return { err: 'no_buyer', order: o };
+    const upd = { ['o:' + id]: o }, warn = {};
+
+    // --- журнал расчётов: живые записи этого заказа (долг и часть, оплаченная сразу) отменяются, новый долг пишется следом
+    const ord = uid ? await this.lgLoad(uid) : null;
+    const gone = ord ? new Set(ord.lg.rows.filter(r => r.k === 'rv').map(r => r.of)) : new Set();
+    const mine = ord ? ord.lg.rows.filter(r => r.ref === o.id && (r.k === 'ch' || r.k === 'pay')) : [];
+    const live = mine.filter(r => !gone.has(r.n));
+    if (op.m === 'credit' && uid && total > 0 && !live.some(r => r.k === 'ch')) return { err: 'archived', order: o };   // запись о долге свёрнута в архив журнала
+    const payRow = mine.filter(r => r.k === 'pay').pop(), paidVoided = op.m === 'credit' && !!(payRow && gone.has(payRow.n));
+    const why = 'Смена оплаты / Toʻlov oʻzgardi: ' + PAY_X[op.m][0] + ' → ' + PAY_X[np.m][0];
+    let chN = 0, payN = 0, bal0 = 0, bal1 = 0;
+    if (ord && (live.length || np.m === 'credit')) {
+      const lg = ord.lg;
+      bal0 = lgState(lg.rows, lg.base, lg.rows).bal;
+      let seq = Number(lg.seq) || 0;
+      const add = a => { seq += 1; lg.rows.push(Object.assign({ n: seq, t: nowIso }, a)); return seq; };
+      live.forEach(r => add({ k: 'rv', of: r.n, d: -r.d, a: r.a, by: by.id, bn: by.name, why }));
+      lg.seq = seq;
+      bal1 = lgState(lg.rows, lg.base, lg.rows).bal;
+      // переплата: покупатель уже гасил этот долг, а теперь заказ оплачен иначе
+      if (np.m !== 'credit' && bal1 < 0 && bal1 < bal0) warn.bal = { before: bal0, after: bal1 };
+      ord.np = np;
+    }
+
+    // --- касса доставщика: заказ выдал доставщик (продажа на месте или доставка, закреплённая за ним)
+    const c = o.cr && (o.fs || o.mode === 'delivery' && !o.far && !o.ship) ? await this.crGet(o.cr) : null;
+    const cashOf = (q, skipPaid) => q.m === 'cash' ? total : q.m === 'credit' && q.pm === 'cash' && !skipPaid ? Number(q.paid) || 0 : 0;
+    const nvOf = (q, skipPaid) => q.m === 'card' || q.m === 'bank' ? total : q.m === 'credit' && q.paid && q.pm !== 'cash' && !skipPaid ? Number(q.paid) || 0 : 0;
+    const cash0 = c ? cashOf(op, paidVoided) : 0, cash1 = c ? cashOf(np) : 0, dCash = cash1 - cash0;
+    const nv0 = c ? nvOf(op, paidVoided) : 0, nv1 = c ? nvOf(np) : 0;
+    const nvE = c ? (c.nv || []).find(x => x.o === o.id) : null;
+    const have = c ? Number(c.cash) || 0 : 0;
+    if (c && dCash < 0 && have + dCash < 0) warn.cash = { have, a: -dCash, after: have + dCash };
+    if (c && nv0 > 0 && !nvE) warn.bank = { a: nv0 };
+    if (c && nv1 > 0 && !nvE && (c.nv || []).length >= NV_MAX) return { err: 'nv_full', order: o };
+    if (Object.keys(warn).length && !opts.ack) return { err: 'need_ack', warn, order: o };
+
+    // --- новый долг: одной записью с отменами, в одном put; магазин подтверждает его в Telegram
+    if (ord && ord.np) {
+      const lg = ord.lg;
+      if (np.m === 'credit') {
+        const mk = r => Object.assign(r, { by: by.id, bn: by.name, cf: 'wait' }, c ? { cid: c.id } : {});
+        lg.seq += 1; chN = lg.seq;
+        lg.rows.push(mk({ n: chN, t: nowIso, k: 'ch', d: total, a: total, ref: o.id, due: np.due }));
+        if (np.paid) {
+          lg.seq += 1; payN = lg.seq;
+          const pr = mk({ n: payN, t: nowIso, k: 'pay', d: -np.paid, a: np.paid, m: np.pm, ref: o.id, g: chN });
+          if (c && np.pm !== 'cash') pr.vr = 'wait';
+          lg.rows.push(pr);
+          lg.rows.find(r => r.n === chN).g = chN;
+        }
+      }
+      const snap = {};
+      if (o.name) snap.name = o.name;
+      if (o.org) snap.org = o.org;
+      if (o.phone) snap.phone = o.phone;
+      if (o.mode === 'delivery' && o.address) snap.addr = o.address;
+      if (o.lang) snap.lang = o.lang;
+      Object.assign(upd, (await this.lgSave(uid, lg, ord.lh, snap, nowIso)).put);
+    }
+
+    // --- касса доставщика и список сверки безнала
+    if (c) {
+      const adds = [], nm = o.name || '';
+      if (dCash) adds.push({ k: 'pc', d: dCash, a: Math.abs(dCash), o: o.id, nm, m: np.m, f: op.m });
+      if (nvE) { c.nv = c.nv.filter(x => x.o !== o.id); adds.push({ k: 'nx', d: 0, a: Number(nvE.a) || nv0, m: nvE.m, o: o.id, nm }); }
+      if (nv1 > 0) {
+        const m = np.m === 'credit' ? np.pm : np.m;
+        this.nvAdd(c, Object.assign({ k: 'o', a: nv1, m, o: o.id, nm }, payN ? { uid, n: payN } : {}));
+        adds.push({ k: 'nv', d: 0, a: nv1, m, o: o.id, nm });
+      }
+      if (adds.length) Object.assign(upd, await this.crAdd(c, adds));
+    }
+
+    // --- «Итоги доставки»: способ оплаты в записи дня
+    if (dlOk(o)) {
+      const key = 'dl:' + dayOf(o.statusAt), cur = await this.st.get(key);
+      if (Array.isArray(cur) && cur.some(x => x.id === o.id)) upd[key] = cur.map(x => x.id === o.id ? Object.assign({}, x, { pm: dlPm({ pay: np }) }) : x);
+    }
+
+    // --- сам заказ: новый способ и история смен
+    o.pay = np;
+    if (o.ship) o.ship.m = np.m;
+    o.pch = (o.pch || []).concat([{ t: nowIso, by: by.id, bn: by.name, f: op.m, to: np.m }]).slice(-10);
+    await this.st.put(upd);
+
+    // --- сообщения: после записи; ошибки Telegram откат не трогают
+    if (chN) await this.askConfirm(uid, chN);
+    else if (op.m === 'credit' && uid && !o.vu && this.env.BOT_TOKEN) {
+      try {
+        setLang(o.lang === 'uz' ? 'uz' : 'ru');
+        await this.tg('sendMessage', { chat_id: uid, text: L('ℹ️ Оплата заказа ' + o.id + ' (' + money(total) + ') изменена: ' + PAY_X[np.m][0] + '. Долг по этому заказу убран.',
+          'ℹ️ ' + o.id + ' buyurtmasi (' + money(total) + ') toʻlovi oʻzgardi: ' + PAY_X[np.m][1] + '. Bu buyurtma boʻyicha qarz olib tashlandi.'), reply_markup: openBtn(this.origin, o.lang === 'uz' ? 'Mening qarzim' : 'Мой долг', this.origin + '/?v=debt') });
+      } catch (e) { console.error('pay change notify failed', e && e.message || e); }
+    }
+    if (c && c.uid && c.uid !== by.id && (dCash || nvE || nv1) && this.env.BOT_TOKEN) {
+      try {
+        await this.tg('sendMessage', { chat_id: c.uid, text: biL(() => L('ℹ️ Продавец изменил оплату заказа ' + o.id + ' (' + (o.name || '') + ', ' + money(total) + '): ' + PAY_X[op.m][0] + ' → ' + PAY_X[np.m][0] + '.\nНаличные на руках: ' + money(Number(c.cash) || 0) + '.',
+          'ℹ️ Sotuvchi ' + o.id + ' buyurtmasi toʻlovini oʻzgartirdi (' + (o.name || '') + ', ' + money(total) + '): ' + PAY_X[op.m][1] + ' → ' + PAY_X[np.m][1] + '.\nQoʻlingizdagi naqd: ' + money(Number(c.cash) || 0) + '.')),
+          reply_markup: openBtn(this.origin, btn2('Mening kassam', 'Моя касса'), courierUrl(this.origin, this.did)) });
+      } catch (e) { console.error('pay change courier notify failed', e && e.message || e); }
+    }
+    return { order: o, cid: c ? c.id : '' };
+  }
   /* mode: cancel (заказ остаётся серым «Отменён», откат пишется сегодняшним числом) или erase (заказ и все его следы исчезают).
      Откатываются: долг покупателя, касса доставщика, остаток на складе, комиссия, отчёт, счётчики. Если деньги уже ушли дальше (сдача, оплата долга, сверка безнала),
      без ack: true вернётся need_ack с цифрами. Все записи кладутся одним put, сообщения уходят после. */
@@ -5672,15 +5808,16 @@ export class Shop {
     // (продажа на месте всегда идёт через доставщика, там сумма считается по способу оплаты)
     if (plain && done) {
       const mineRows = ccl ? ccl.rows.filter(r => r.o === o.id) : [];
-      cashIn = Math.max(0, mineRows.filter(r => r.k === 'in').reduce((t, r) => t + (Number(r.a) || 0), 0) - (paidVoided && pay.pm === 'cash' ? paid : 0));
-      nvIn = mineRows.filter(r => r.k === 'nv').reduce((t, r) => t + (Number(r.a) || 0), 0);
+      // pc — смена способа оплаты после выдачи (разница наличных со знаком), nx — снятая запись безнала
+      cashIn = Math.max(0, mineRows.filter(r => r.k === 'in').reduce((t, r) => t + (Number(r.a) || 0), 0) + mineRows.filter(r => r.k === 'pc').reduce((t, r) => t + (Number(r.d) || 0), 0) - (paidVoided && pay.pm === 'cash' ? paid : 0));
+      nvIn = Math.max(0, mineRows.filter(r => r.k === 'nv').reduce((t, r) => t + (Number(r.a) || 0), 0) - mineRows.filter(r => r.k === 'nx').reduce((t, r) => t + (Number(r.a) || 0), 0));
       // записи кассы хранятся не бесконечно: если этот заказ старше самой ранней сохранённой записи, сказать, ушли ли его деньги в кассу доставщика, уже нельзя
       if (c && !mineRows.length && ccl.rows.length >= CC_KEEP && String(ccl.rows[0].t) > String(o.statusAt) && (pay.m === 'cash' || pay.m === 'card' || pay.m === 'bank' || paid > 0)) return { err: 'old_cash', order: o };
     }
     const have = c ? Number(c.cash) || 0 : 0;
     let hp = null;
     if (erase && c) {
-      const inAmt = Math.max(0, ccl.rows.filter(r => r.k === 'in' && r.o === o.id).reduce((t, r) => t + (Number(r.a) || 0), 0) - (paidVoided && pay.pm === 'cash' ? paid : 0));
+      const inAmt = Math.max(0, ccl.rows.filter(r => (r.k === 'in' || r.k === 'pc') && r.o === o.id).reduce((t, r) => t + (r.k === 'pc' ? Number(r.d) || 0 : Number(r.a) || 0), 0) - (paidVoided && pay.pm === 'cash' ? paid : 0));
       const need = done ? (have - cashIn < 0 ? cashIn : 0) : (have < 0 ? Math.min(inAmt, -have) : 0);
       if (need > 0) hp = handPlan(ccl.rows, o.id, need);
     }
