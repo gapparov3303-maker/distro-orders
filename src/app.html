@@ -3535,7 +3535,17 @@ function shipAllow(id,pay){
 }
 /* «Изменить оплату» у выданного заказа: магазин попросил оставить в долг, или оплату записали не так. Тот же выбор способа, что при выдаче;
    сервер пересчитывает долг, кассу доставщика и «Итоги доставки», в заказе остаётся отметка, кто и когда менял. */
-const pcOn=o=>!!(S.pay&&S.pay.mode==='chg'&&S.pay.key===okey(o.id,S.did));
+const pcOn=o=>S.view==='courier'?!!(S.cr.pay&&S.cr.pay.mode==='chg'&&S.cr.pay.id===o.id):!!(S.pay&&S.pay.mode==='chg'&&S.pay.key===okey(o.id,S.did));
+/* заказ доставщика: в «Продаже» и в «Моих заказах» */
+const crOrd=id=>S.cr.orders.concat(S.cr.my&&S.cr.my.data&&S.cr.my.data.orders||[]).find(x=>x.id===id);
+/* доставщик меняет оплату своего выданного заказа; если деньги уже сданы или сверены, сервер отвечает seller_only */
+function pcOpen(id){
+  if(S.view!=='courier'){payOpen(id,'chg');return}
+  const o=crOrd(id);
+  if(!o)return;
+  S.cr.pay={id,step:'m',days:'7',paid:'',pm:'cash',mode:'chg'};
+  paintCourier();
+}
 const pcBtn=o=>'<button type="button" class="btn ghost sm" data-act="pcopen" data-id="'+esc(o.id)+'">'+L('Изменить оплату','Toʻlovni oʻzgartirish')+'</button>';
 /* строки истории смен оплаты в карточке заказа */
 function pcLogHTML(o){
@@ -3550,7 +3560,10 @@ const PC_ERR=()=>({
   bad_state:L('Заказ уже в другом состоянии. Список обновлён.','Buyurtma boshqa holatda. Roʻyxat yangilandi.'),
   bad_pay:L('Проверьте способ оплаты, срок и сумму','Toʻlov usuli, muddat va summani tekshiring'),
   nv_full:L('У доставщика много несверенных оплат картой и переводом. Сначала сверьте их.','Yetkazuvchida tekshirilmagan karta va oʻtkazma toʻlovlari koʻp. Avval ularni tekshiring.'),
-  not_found:L('Заказ не найден','Buyurtma topilmadi')
+  not_found:L('Заказ не найден','Buyurtma topilmadi'),
+  seller_only:L('Деньги за этот заказ уже сданы продавцу или сверены. Оплату поменяет продавец: «Моя компания» → «Заказы».','Bu buyurtma puli allaqachon sotuvchiga topshirilgan yoki tekshirilgan. Toʻlovni sotuvchi oʻzgartiradi: «Mening kompaniyam» → «Buyurtmalar».'),
+  not_yours:L('Это не ваш заказ','Bu sizning buyurtmangiz emas'),
+  no_credit:L('Продавец не разрешил вам выдавать в долг','Sotuvchi sizga qarzga berishga ruxsat bermagan')
 });
 function pcWarnTxt(w){
   const li=[];
@@ -3560,20 +3573,22 @@ function pcWarnTxt(w){
   return li.join('\n\n')+'\n\n'+L('Всё равно изменить оплату?','Baribir toʻlovni oʻzgartirasizmi?');
 }
 function payChg(id,pay){
-  const o=curOrder(id);
+  const cr=S.view==='courier',o=cr?crOrd(id):curOrder(id);
   if(!o||S.pcBusy)return;
   const go=async ack=>{
     S.pcBusy=true;
-    const r=await api('POST','/api/admin/pay-change',ack?{id,pay,ack:true}:{id,pay});
+    const r=await api('POST',cr?'/api/courier/pay-change':'/api/admin/pay-change',ack?{id,pay,ack:true}:{id,pay});
     S.pcBusy=false;
     if(r.ok&&r.data&&r.data.ok){
-      S.pay=null;applyOrder(r.data.order);loadDebts();loadAdmin();
+      if(cr){S.cr.pay=null;await loadCourier();loadCrMy()}
+      else{S.pay=null;applyOrder(r.data.order);loadDebts();loadAdmin()}
       toast(pay.m==='credit'?L('Записано в долг. Покупатель получил сообщение','Qarzga yozildi. Xaridorga xabar yuborildi'):L('Оплата изменена','Toʻlov oʻzgartirildi'));
       return;
     }
     const e=r.data&&r.data.error;
     if(e==='need_ack'&&r.data.warn){askConfirm(pcWarnTxt(r.data.warn),()=>go(true));return}
     toast(PC_ERR()[e]||L('Не получилось. Проверьте соединение и попробуйте ещё раз.','Boʻlmadi. Ulanishni tekshirib, qayta urining.'));
+    if(cr){S.cr.pay=null;paintCourier();return}
     if(r.data&&r.data.order)applyOrder(r.data.order);
     S.pay=null;paintSeller();
   };
@@ -4073,7 +4088,7 @@ function crTodayHTML(){
   return h;
 }
 function courierActs(o){
-  if(o.mine&&o.status==='done')return crInvBtns(o)+(o.fs?svBtn(o,'courier'):'');
+  if(o.mine&&o.status==='done')return pcOn(o)?payBlockHTML(o):crInvBtns(o)+pcBtn(o)+(o.fs?svBtn(o,'courier'):'');
   if(o.fs&&o.mine&&o.status==='cancelled')return svBtn(o,'courier');
   if(o.status!=='ready')return '';
   if(o.mine){
@@ -11889,7 +11904,7 @@ document.addEventListener('click',e=>{
   }
   else if(a==='status'){setStatus(t.dataset.id,t.dataset.to)}
   else if(a==='payopen')payOpen(t.dataset.id)
-  else if(a==='pcopen')payOpen(t.dataset.id,'chg')
+  else if(a==='pcopen')pcOpen(t.dataset.id)
   else if(a==='farpayopen'||a==='farsendopen'){S.farp={key:okey(t.dataset.id,S.did),mode:a==='farpayopen'?'pay':'send',busy:false};paintSeller()}
   else if(a==='farx'){S.farp=null;paintSeller()}
   else if(a==='farpay'){if(S.farp&&!S.farp.busy){S.farp.busy=true;paintSeller();farCall('/api/admin/far/paid',{id:t.dataset.id,pay:{m:t.dataset.m}},L('Оплата записана. Покупателю отправлено сообщение','Toʻlov yozildi. Xaridorga xabar yuborildi'))}}

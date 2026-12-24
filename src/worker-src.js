@@ -3842,13 +3842,7 @@ export class Shop {
       if (path === '/api/admin/pay-change' && method === 'POST') {
         const r = await this.readBody(request, 1000);
         if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
-        const res = await this.payChange(String(r.body.id || ''), r.body.pay, { id: uid, name: whoName(u) }, { ack: r.body.ack === true });
-        if (res.err) {
-          const st = { not_found: 404, bad_request: 400, bad_pay: 400 }[res.err] || 409;
-          return json({ error: res.err, warn: res.warn, order: res.order ? adminOrder(await this.bs1(res.order)) : undefined }, st);
-        }
-        const c = res.cid ? await this.crGet(res.cid) : null;
-        return json({ ok: true, order: adminOrder(await this.bs1(res.order)), cash: c ? Number(c.cash) || 0 : undefined });
+        return await this.payChangeApi(u, null, r.body);
       }
       if (path === '/api/admin/sale-void' && method === 'POST') {
         const r = await this.readBody(request, 1000);
@@ -5637,8 +5631,20 @@ export class Shop {
      касса доставщика (если заказ выдал доставщик) получает строку pc на разницу наличных, несверенный безнал пересобирается, в «Итогах доставки» меняется способ.
      Отчёт, комиссия, склад и счётчики не меняются: сумма заказа та же. В заказе остаётся история: кто, когда, с какого способа на какой (o.pch).
      Если деньги уже ушли дальше (наличные сданы, долг оплачен, безнал сверен), без ack: true вернётся need_ack с цифрами. */
+  async payChangeApi(u, cour, b) {
+    const res = await this.payChange(String(b.id || ''), b.pay, { id: u.id, name: whoName(u) }, { ack: b.ack === true, cour });
+    if (res.err) {
+      const st = { not_found: 404, bad_request: 400, bad_pay: 400, not_yours: 403, no_credit: 403 }[res.err] || 409;
+      return json({ error: res.err, warn: res.warn, order: res.order ? adminOrder(await this.bs1(res.order)) : undefined }, st);
+    }
+    const c = res.cid ? await this.crGet(res.cid) : null;
+    return json({ ok: true, order: adminOrder(await this.bs1(res.order)), cash: c ? Number(c.cash) || 0 : undefined });
+  }
+  /* opts.cour — меняет доставщик: только свой выданный заказ, «в долг» — только если ему разрешены долги (как при выдаче). Если деньги заказа уже ушли дальше
+     (наличные сданы, безнал сверен, долг частично оплачен), доставщику отказ seller_only: это решает продавец. О каждой смене доставщиком продавцы получают сообщение. */
   async payChange(id, p, by, opts) {
     opts = opts || {};
+    const cour = opts.cour || null;
     await this.ensureClients();
     await this.ensureDlv();
     if (!validId(id)) return { err: 'bad_request' };
@@ -5646,6 +5652,8 @@ export class Shop {
     if (!o || typeof o !== 'object') return { err: 'not_found' };
     if (o.status !== 'done') return { err: 'bad_state', order: o };
     const nowIso = new Date().toISOString(), today = dayOf(nowIso), total = Number(o.total) || 0, uid = o.uid;
+    if (cour && o.cr !== cour.id) return { err: 'not_yours', order: o };
+    if (cour && p && p.m === 'credit' && cour.credit === false) return { err: 'no_credit', order: o };
     const np = cleanPay(p, total, today);
     if (!np || !p || typeof p !== 'object') return { err: 'bad_pay', order: o };
     const op = o.pay && PAY_X[o.pay.m] ? o.pay : { m: 'cash' };
@@ -5686,6 +5694,8 @@ export class Shop {
     if (c && dCash < 0 && have + dCash < 0) warn.cash = { have, a: -dCash, after: have + dCash };
     if (c && nv0 > 0 && !nvE) warn.bank = { a: nv0 };
     if (c && nv1 > 0 && !nvE && (c.nv || []).length >= NV_MAX) return { err: 'nv_full', order: o };
+    // деньги ушли дальше (сданы, сверены, долг частично оплачен): доставщик сам не меняет, это решает продавец
+    if (cour && Object.keys(warn).length) return { err: 'seller_only', warn, order: o };
     if (Object.keys(warn).length && !opts.ack) return { err: 'need_ack', warn, order: o };
 
     // --- новый долг: одной записью с отменами, в одном put; магазин подтверждает его в Telegram
@@ -5746,7 +5756,9 @@ export class Shop {
           'ℹ️ ' + o.id + ' buyurtmasi (' + money(total) + ') toʻlovi oʻzgardi: ' + PAY_X[np.m][1] + '. Bu buyurtma boʻyicha qarz olib tashlandi.'), reply_markup: openBtn(this.origin, o.lang === 'uz' ? 'Mening qarzim' : 'Мой долг', this.origin + '/?v=debt') });
       } catch (e) { console.error('pay change notify failed', e && e.message || e); }
     }
-    if (c && c.uid && c.uid !== by.id && (dCash || nvE || nv1) && this.env.BOT_TOKEN) {
+    if (cour) await this.notifyAdmins(biL(() => L('ℹ️ Доставщик ' + (o.crn || by.name) + ' изменил оплату заказа ' + o.id + ' (' + (o.name || '') + ', ' + money(total) + '): ' + PAY_X[op.m][0] + ' → ' + PAY_X[np.m][0] + '.',
+      'ℹ️ Yetkazuvchi ' + (o.crn || by.name) + ' ' + o.id + ' buyurtmasi toʻlovini oʻzgartirdi (' + (o.name || '') + ', ' + money(total) + '): ' + PAY_X[op.m][1] + ' → ' + PAY_X[np.m][1] + '.')), btn2('Buyurtmalar', 'Заказы'));
+    else if (c && c.uid && c.uid !== by.id && (dCash || nvE || nv1) && this.env.BOT_TOKEN) {
       try {
         await this.tg('sendMessage', { chat_id: c.uid, text: biL(() => L('ℹ️ Продавец изменил оплату заказа ' + o.id + ' (' + (o.name || '') + ', ' + money(total) + '): ' + PAY_X[op.m][0] + ' → ' + PAY_X[np.m][0] + '.\nНаличные на руках: ' + money(Number(c.cash) || 0) + '.',
           'ℹ️ Sotuvchi ' + o.id + ' buyurtmasi toʻlovini oʻzgartirdi (' + (o.name || '') + ', ' + money(total) + '): ' + PAY_X[op.m][1] + ' → ' + PAY_X[np.m][1] + '.\nQoʻlingizdagi naqd: ' + money(Number(c.cash) || 0) + '.')),
@@ -6185,6 +6197,12 @@ export class Shop {
       const r = await this.readBody(request, 1000);
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
       return await this.voidSaleApi(u, cour, r.body);
+    }
+    // смена способа оплаты своего выданного заказа (покупатель попросил оставить в долг)
+    if (path === '/api/courier/pay-change' && method === 'POST') {
+      const r = await this.readBody(request, 1000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      return await this.payChangeApi(u, cour, r.body);
     }
     if (path === '/api/courier/calls' || path === '/api/courier/calls/del') return await this.callsApi(request, path, method, u, cour);
     if (path === '/api/courier/debts' && method === 'GET') return json(await this.debtList());
