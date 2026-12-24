@@ -10320,7 +10320,7 @@ await t('склад, часть 3 на экране: «Отвёз на скла�
   const fn = html.slice(html.indexOf('async function whSent('), html.indexOf('/* ---------- дистрибьюторы: список'));
   for (const e of ['/api/hub/wh/unsent', '/api/hub/wh/sent', '/api/admin/unship', '/api/hub/orders/got', "e==='not_allowed'", "e==='received'", "e==='sent'", "e==='credit'"]) assert.ok(fn.includes(e), e);
   assert.ok(/if\(!o\|\|W\.busy\)return/.test(fn) && /if\(S\.gotBusy\)return/.test(fn), 'двойное нажатие');
-  assert.ok(/\['cr','crn','crAt','crp','ship','pay','sent','got','fee','sub'\]/.test(html), 'после «Снять разрешение» старые поля не остаются');
+  assert.ok(/\['cr','crn','crAt','crp','ship','pay','sent','got','fee','sub','owe','pch'\]/.test(html), 'после «Снять разрешение» старые поля не остаются');
   // подписи на двух языках
   for (const t of ['Снять разрешение', 'Ruxsatni qaytarish', 'Joʻnatilganlardan qaytarish', 'Navoiyga joʻnatildi', 'Omborga olib bordim', 'Отвёз на склад']) assert.ok(html.includes(t) || fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8').includes(t), t);
 });
@@ -16644,7 +16644,7 @@ const crTop = name => {
   const rest = crHtml.slice(m.index), e = rest.search(/\n(?![ \t}\n)\]])/);
   return e < 0 ? rest : rest.slice(0, e);
 };
-const CR_NAMES = ['crTabs', 'crMine', 'crIvAskHTML', 'CMY_ST', 'crMyKey', 'crMyHit', 'crMySegHTML', 'crMyHTML', 'crMyListHTML', 'crFree', 'crLimHit', 'dlName', 'hmTxt', 'payShort', 'PAYN', 'crDoneRow', 'crTodayHTML', 'crMoneyHTML', 'crTopHTML', 'courierOpen', 'csScope', 'csBase', 'csRange', 'CS_DAYS', 'csRowHTML', 'csChartHTML', 'csHeroHTML', 'csOpenHTML', 'csRingHTML', 'csTtl', 'csChipsHTML', 'csWaitHTML', 'csSinceHTML', 'csListHTML', 'crTurnHTML', 'crStatsHTML', 'bkLink', 'crcStats', 'crcProd', 'crCallsApply',
+const CR_NAMES = ['crTabs', 'crMine', 'crIvAskHTML', 'CMY_ST', 'crMyKey', 'crMyHit', 'crMySegHTML', 'crMyHTML', 'crMyListHTML', 'crFree', 'crLimHit', 'dlName', 'hmTxt', 'payShort', 'payPill', 'PAYN', 'crDoneRow', 'crTodayHTML', 'crMoneyHTML', 'crTopHTML', 'courierOpen', 'csScope', 'csBase', 'csRange', 'CS_DAYS', 'csRowHTML', 'csChartHTML', 'csHeroHTML', 'csOpenHTML', 'csRingHTML', 'csTtl', 'csChipsHTML', 'csWaitHTML', 'csSinceHTML', 'csListHTML', 'crTurnHTML', 'crStatsHTML', 'bkLink', 'crcStats', 'crcProd', 'crCallsApply',
   'repBuckets', 'readHTML', 'rankHTML', 'deltaHTML', 'ordTxt', 'ruPl', 'cCompact', 'niceMax', 'fDay', 'jrDate', 'itemRow', 'MO_S_RU', 'mShort', 'mFull', 'MO_F_RU', 'dShort', 'readTxt'];
 function crEnv(lang, over) {
   const S0 = Object.assign({
@@ -18915,6 +18915,31 @@ await t('смена оплаты в режиме доставщика: пров�
   assert.deepEqual([w.error, w.warn.cash.a], ['need_ack', 1394000]);
   const ok = await jsonOf(await pcCr({ id, pay: { m: 'credit', days: 3 }, ack: true }));
   assert.deepEqual([ok.order.pay.m, ok.cash], ['credit', -1394000], 'касса пересчитана: сданные наличные продавцу теперь видны как минус');
+});
+
+await t('долг частично оплачен: в списках продавца и доставщика видно, сколько осталось («Долг X»), а не вся сумма; погашен — «Долг закрыт»', async () => {
+  const { sid, rec, vu } = await svWorld();
+  const id = (await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7, paid: 394000, pm: 'cash' } }))).order.id;
+  const so = async () => (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.id === id);
+  const cr = async () => (await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.find(x => x.id === id);
+  const my = async () => (await jsonOf(await callS(sid, 'GET', '/api/courier/my?st=done&days=7', { init: iR() }))).orders.find(x => x.id === id);
+  assert.deepEqual([(await so()).owe, (await cr()).owe, (await my()).owe], [1000000, 1000000, 1000000], 'оплачено сразу 394 000: в долг 1 000 000');
+  // покупатель отдал ещё часть
+  assert.equal((await callS(sid, 'POST', '/api/admin/debts/' + vu + '/pay', { init: iD(), body: { amount: 600000, m: 'cash' } })).status, 200);
+  assert.deepEqual([(await so()).owe, (await my()).owe], [400000, 400000]);
+  assert.equal((await debtOf2(sid, vu)).bal, 400000, 'совпадает с «Долгами»');
+  assert.equal((await callS(sid, 'POST', '/api/admin/debts/' + vu + '/pay', { init: iD(), body: { amount: 400000, m: 'cash' } })).status, 200);
+  assert.equal((await so()).owe, 0, 'погашен');
+  // на экране: метка и строка оплаты
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const i0 = html.indexOf('function payPill('), src = html.slice(i0, html.indexOf('\n}\n', i0) + 3);
+  const pp = new Function('L', 'esc', 'money', 'payShort', src + 'return payPill;')((ru) => ru, x => String(x), n => n + ' сум', m => ({ credit: 'В долг', cash: 'Наличные' })[m]);
+  assert.ok(pp({ pay: { m: 'credit' }, total: 509600, owe: 200000 }).includes('Долг 200000 сум'));
+  assert.ok(pp({ pay: { m: 'credit' }, total: 509600, owe: 0 }).includes('Долг закрыт'));
+  assert.ok(pp({ pay: { m: 'credit' }, total: 509600, owe: 509600 }).includes('В долг'));
+  assert.ok(pp({ pay: { m: 'credit' }, total: 509600 }).includes('В долг'), 'остаток неизвестен — как раньше');
+  assert.ok(pp({ pay: { m: 'cash' }, total: 1 }).includes('Наличные'));
+  assert.ok(/'owe','pch'\]\.forEach/.test(html), 'старый остаток не остаётся после обновления заказа');
 });
 
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');

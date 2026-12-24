@@ -3443,7 +3443,8 @@ function ordDates(o){
 }
 /* строка под номером заказа: на месте, доставка или самовывоз, район или город покупателя, как оплатили */
 function ordInfo(o){
-  const p=o.pay&&PAYN[o.pay.m]?L(PAYN[o.pay.m][0],PAYN[o.pay.m][1]).toLowerCase():'';
+  const t=Number(o.total)||0,cr=o.pay&&o.pay.m==='credit';
+  const p=cr&&o.owe===0?L('долг закрыт','qarz yopilgan'):cr&&o.owe>0&&o.owe<t?L('долг ','qarz ')+money(o.owe):o.pay&&PAYN[o.pay.m]?L(PAYN[o.pay.m][0],PAYN[o.pay.m][1]).toLowerCase():'';
   return [o.fs?L('На месте','Joyida'):o.far?L('Дальняя доставка','Uzoq yetkazish'):o.mode==='delivery'?L('Доставка','Yetkazib berish'):noWhen(o)?'':L('Самовывоз','Olib ketish'),ordTerr(o),p].filter(Boolean).join(' · ');
 }
 /* ---------- оплата при выдаче и долги ---------- */
@@ -3455,7 +3456,10 @@ function payText(o){
   const p=o.pay;
   if(!p)return '';
   if(p.m!=='credit')return payName(p.m);
-  return (p.paid?payName(p.pm)+' '+money(p.paid)+' + ':'')+payName('credit')+(p.paid?' '+money(Math.max(0,(Number(o.total)||0)-p.paid)):'')+' · '+L('до ','gacha ')+fDay(p.due);
+  const rest=Math.max(0,(Number(o.total)||0)-(p.paid||0)),ow=o.owe;
+  // покупатель уже отдал часть долга: сколько осталось
+  const left=ow===0?' · '+L('долг погашен','qarz toʻlangan'):ow>0&&ow<rest?' · '+L('осталось ','qoldi ')+money(ow):'';
+  return (p.paid?payName(p.pm)+' '+money(p.paid)+' + ':'')+payName('credit')+(p.paid?' '+money(rest):'')+' · '+L('до ','gacha ')+fDay(p.due)+left;
 }
 const lateTxt=d=>d.days?L('просрочка '+d.days+' дн.',d.days+' kun kechikdi'):d.due?L('срок '+fDay(d.due),'muddat '+fDay(d.due)):L('без срока','muddatsiz');
 /* «Выдан клиенту»: сначала спрашиваем, как оплатил клиент. Наличные, карта и перечисление записываются одним нажатием, «в долг» просит срок и позволяет отметить часть, оплаченную сразу. */
@@ -4060,11 +4064,21 @@ function paintCourier(){
 }
 const loadingHTML=()=>'<div class="empty"><b>'+L('Загружаем','Yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
 const payShort=m=>PAYN[m]?L(PAYN[m][0],PAYN[m][1]):'';
+/* метка оплаты заказа в строке списка: у долга видно, сколько осталось (owe приходит с сервера: остаток по журналу долгов) */
+function payPill(o){
+  const p=o.pay;
+  if(!p)return '';
+  if(p.m!=='credit')return '<span class="crpill">'+esc(payShort(p.m))+'</span>';
+  const ow=o.owe,t=Number(o.total)||0;
+  if(ow===0)return '<span class="crpill ok">'+L('Долг закрыт','Qarz yopilgan')+'</span>';
+  if(ow>0&&ow<t)return '<span class="crpill bad">'+L('Долг ','Qarz ')+esc(money(ow))+'</span>';
+  return '<span class="crpill bad">'+esc(payShort('credit'))+'</span>';
+}
 const hmTxt=iso=>{const d=new Date(iso);return isNaN(d)?'':pad(d.getHours())+':'+pad(d.getMinutes())};
 /* выданный или отменённый сегодня заказ: одна строка; нажатие раскрывает полную карточку (в ней «Удалить продажу») */
 function crDoneRow(o,full){
   const open=!!S.cr.dx[o.id]||!!(S.sv&&S.sv.id===o.id),x=o.status==='cancelled';
-  const pill=x?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':o.pay?'<span class="crpill'+(o.pay.m==='credit'?' bad':'')+'">'+esc(payShort(o.pay.m))+'</span>':'';
+  const pill=x?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':payPill(o);
   return '<div class="crdn"><button type="button" class="crrow" data-act="crdone" data-id="'+esc(o.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(o.name||o.org||o.id)+'</b><small>'+esc([o.id,full?jrDate(o.statusAt):hmTxt(o.statusAt),o.fs?L('на месте','joyida'):''].filter(Boolean).join(' · '))+'</small></span><span class="s"><b'+(x?' class="strike"':'')+'>'+money(o.total)+'</b>'+pill+'</span></button>'
     +(open?'<div class="ordlist">'+orderCard(o,'courier')+'</div>':'')+'</div>';
 }
@@ -5254,7 +5268,7 @@ function csRowHTML(x,all){
   if(x.f)sub.push(L('на месте','joyida'));
   /* «В долг» — красная метка; когда долг по заказу уже погашен (dc приходит с сервера), зелёная «Долг закрыт» */
   const dcl=x.pm==='credit'&&!!x.dc;
-  const pill=cx?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':dcl?'<span class="crpill ok">'+L('Долг закрыт','Qarz yopilgan')+'</span>':'<span class="crpill'+(x.pm==='credit'?' bad':'')+'">'+esc(payShort(x.pm))+'</span>';
+  const pill=cx?'<span class="crpill bad">'+L('Отменена','Bekor qilingan')+'</span>':dcl?'<span class="crpill ok">'+L('Долг закрыт','Qarz yopilgan')+'</span>':x.pm==='credit'&&x.ow>0&&x.ow<x.a?'<span class="crpill bad">'+L('Долг ','Qarz ')+esc(money(x.ow))+'</span>':'<span class="crpill'+(x.pm==='credit'?' bad':'')+'">'+esc(payShort(x.pm))+'</span>';
   let h='<div class="crdn"><button type="button" class="crrow" data-act="csrow" data-id="'+esc(x.id)+'" aria-expanded="'+open+'"><span class="l"><b>'+esc(x.nm||x.id)+'</b><small>'+esc(sub.join(' · '))+'</small></span><span class="s"><b'+(cx?' class="strike"':'')+'>'+money(x.a)+'</b>'+pill+'</span></button>';
   if(open){
     h+='<div class="crx">'+(x.it&&x.it.length?'<div class="pls">'+x.it.map(it=>'<div class="pl">'+itemRow(it)+'</div>').join('')+'</div>':'<div class="pmute">'+L('Состав заказа не сохранился','Buyurtma tarkibi saqlanmagan')+'</div>')
@@ -7899,7 +7913,7 @@ function applyOrder(o,stats,did){
   const upd=(list,hub)=>list.map(x=>{
     if(!(x.id===o.id&&(!hub||(x.did||S.did)===did)))return x;
     const m=Object.assign({},x,o);
-    ['cr','crn','crAt','crp','ship','pay','sent','got','fee','sub'].forEach(k=>{if(!(k in o))delete m[k]});
+    ['cr','crn','crAt','crp','ship','pay','sent','got','fee','sub','owe','pch'].forEach(k=>{if(!(k in o))delete m[k]});
     if(!(m.pay&&m.pay.m==='credit'))delete m.dop;else if(!('dop' in o)&&!(x.pay&&x.pay.m==='credit'))m.dop=1;   // выдали в долг: «Неоплаченные» сразу, без перезагрузки
     return m;
   });
