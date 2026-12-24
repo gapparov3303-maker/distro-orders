@@ -3467,7 +3467,8 @@ function payOpen(id,mode){
   paintSeller();
 }
 const curPay=()=>S.view==='courier'?S.cr.pay:S.pay;
-const curOrder=id=>(S.view==='courier'?S.cr.orders:S.allOrders).find(x=>x.id===id);
+// у доставщика заказ может быть и в «Продаже», и в «Моих заказах» (выданные за прошлые дни)
+const curOrder=id=>S.view==='courier'?crOrd(id):S.allOrders.find(x=>x.id===id);
 function payBlockHTML(o){
   const p=curPay(),ship=p.mode==='ship',chg=p.mode==='chg';
   let h='<div class="payb"><div class="pt">'+(chg?L('Новый способ оплаты','Yangi toʻlov usuli'):ship?L('Как договорились об оплате?','Toʻlov haqida qanday kelishdingiz?'):L('Как оплатил покупатель?','Xaridor qanday toʻladi?'))+'</div>'
@@ -3498,7 +3499,7 @@ function payMethod(m){
 }
 function payGo(){
   const p=curPay(),o=p&&curOrder(p.id),cr=S.view==='courier';
-  if(!o)return;
+  if(!o){toast(L('Заказ не найден. Обновите список и попробуйте ещё раз.','Buyurtma topilmadi. Roʻyxatni yangilab, qayta urining.'));return}
   const dEl=$('#pd-days'),pEl=$('#pd-paid');
   const days=Number(String(dEl?dEl.value:p.days).trim());
   if(!Number.isInteger(days)||days<1||days>90){toast(L('Срок: целое число дней от 1 до 90','Muddat: 1 dan 90 gacha butun kun'));if(dEl)dEl.focus();return}

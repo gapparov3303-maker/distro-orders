@@ -18857,5 +18857,18 @@ await t('смена оплаты доставщиком: свой выданны
   assert.equal((await pcCr({ id, pay: { m: 'card' } })).status, 403);
 });
 
+await t('смена оплаты доставщиком: «В долг» у заказа из «Моих заказов» (прошлые дни) находит заказ — кнопка «Записать в долг» не молчит', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const line = re => (html.match(re) || [''])[0];
+  const src = line(/\nconst curOrder=[^\n]*\n/) + line(/\nconst crOrd=[^\n]*\n/);
+  const S = { view: 'courier', allOrders: [], cr: { orders: [{ id: 'Z-A' }], my: { data: { orders: [{ id: 'Z-OLD', st: 'my' }] } } } };
+  const f = new Function('S', src + 'return {curOrder};')(S);
+  assert.equal(f.curOrder('Z-A').id, 'Z-A', 'заказ из «Продажи»');
+  assert.equal(f.curOrder('Z-OLD').st, 'my', 'заказ из «Моих заказов» тоже находится');
+  S.view = 'seller'; S.allOrders = [{ id: 'Z-S' }];
+  assert.equal(f.curOrder('Z-S').id, 'Z-S');
+  assert.ok(/if\(!o\)\{toast\(L\('Заказ не найден/.test(html.slice(html.indexOf('function payGo('), html.indexOf('function payGo(') + 300)), 'если заказа нет — сообщение, а не тишина');
+});
+
 console.log('\n' + (results.length - bad) + ' из ' + results.length + ' проверок пройдено (часовой пояс: ' + (process.env.TZ || 'системный') + ')');
 process.exit(bad ? 1 : 0);
