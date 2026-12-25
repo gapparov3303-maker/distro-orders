@@ -5269,6 +5269,7 @@ export class Shop {
       // оплата: как заплатил магазин; выдача в долг (и часть, оплаченная сразу) попадает в журнал расчётов
       if (to === 'done') {
         o.pay = payRec;
+        o.dk = cour ? 'c' : 's';   // кто выдал: доставщик (деньги у него) или продавец — нужно смене оплаты
         await this.dlAdd(upd, o);   // журнал «Итогов» доставки: в том же put, что и сам заказ
         const total = Number(o.total) || 0;
         if (!prepaid && payRec.m === 'credit' && o.uid && total > 0) {
@@ -5731,7 +5732,7 @@ export class Shop {
     }
 
     // --- касса доставщика: заказ выдал доставщик (продажа на месте или доставка, закреплённая за ним)
-    const c = o.cr && (o.fs || o.mode === 'delivery' && !o.far && !o.ship) ? await this.crGet(o.cr) : null;
+    const c = o.cr && (o.fs || o.mode === 'delivery' && !o.far && !o.ship && o.dk !== 's') ? await this.crGet(o.cr) : null;
     const cashOf = (q, skipPaid) => q.m === 'cash' ? total : q.m === 'credit' && q.pm === 'cash' && !skipPaid ? Number(q.paid) || 0 : 0;
     const nvOf = (q, skipPaid) => q.m === 'card' || q.m === 'bank' ? total : q.m === 'credit' && q.paid && q.pm !== 'cash' && !skipPaid ? Number(q.paid) || 0 : 0;
     const cash0 = c ? cashOf(op, paidVoided) : 0, cash1 = c ? cashOf(np) : 0, dCash = cash1 - cash0;
@@ -5858,11 +5859,19 @@ export class Shop {
     const gone = ord ? new Set(ord.lg.rows.filter(r => r.k === 'rv').map(r => r.of)) : new Set();
     const mineNs = new Set(mine.map(r => r.n));
     if (done && pay.m === 'credit' && uid && total > 0 && !mine.some(r => r.k === 'ch')) return { err: 'archived', order: o };   // запись о долге уже свёрнута в архив журнала
-    const payRow = mine.find(r => r.k === 'pay'), paidVoided = !!(payRow && gone.has(payRow.n));
-    const paid = pay.m === 'credit' ? Number(pay.paid) || 0 : 0;
+    // часть, оплаченная сразу: последняя запись об оплате этого заказа (после смены оплаты старые уже отменены);
+    // если её отменили в «Долгах», заказ хранит её в vp
+    const payRow = mine.filter(r => r.k === 'pay').pop(), paidVoided = pay.m === 'credit' && (!!pay.vp || !!(payRow && gone.has(payRow.n)));
+    const pp = pay.m === 'credit' ? (pay.paid ? pay : pay.vp || {}) : {};
+    const paid = Number(pp.paid) || 0, ppm = pp.pm;
+    // отмена этой части в кассе доставщика: новые записи помечены заказом, у старых заказа нет
+    const ccRv = r => r.k === 'rv' && r.o === o.id;
+    const rvOf = new Map(ord ? ord.lg.rows.filter(r => r.k === 'rv').map(r => [r.of, r]) : []);
+    // наличные этого заказа, принятые доставщиком и отменённые в «Долгах» (не сменой оплаты): старые записи кассы без номера заказа
+    const dbVoid = mine.filter(r => r.k === 'pay' && r.m === 'cash' && r.cid && rvOf.has(r.n) && !/^Смена оплаты/.test(String(rvOf.get(r.n).why || ''))).map(r => Number(r.a) || 0);
     // сколько этот заказ дал в кассу доставщика (наличными) и в список сверки (карта, перечисление); отменённая оплата части уже убрана своей отменой
-    let cashIn = done ? (pay.m === 'cash' ? total : pay.m === 'credit' && pay.pm === 'cash' && !paidVoided ? paid : 0) : 0;
-    let nvIn = done ? (pay.m === 'card' || pay.m === 'bank' ? total : pay.m === 'credit' && paid && pay.pm !== 'cash' && !paidVoided ? paid : 0) : 0;
+    let cashIn = done ? (pay.m === 'cash' ? total : pay.m === 'credit' && ppm === 'cash' && !paidVoided ? paid : 0) : 0;
+    let nvIn = done ? (pay.m === 'card' || pay.m === 'bank' ? total : pay.m === 'credit' && paid && ppm !== 'cash' && !paidVoided ? paid : 0) : 0;
     const nvE = c ? (c.nv || []).find(x => x.o === o.id) : null;
     // стирание, если касса из-за него уйдёт в минус: сдача, в которую ушли эти деньги, стирается вместе с продажей (отмена сдачу не трогает)
     const ccl = c ? ((await this.st.get('cc:' + c.id)) || { rows: [], seq: 0 }) : null;
@@ -5871,7 +5880,8 @@ export class Shop {
     if (plain && done) {
       const mineRows = ccl ? ccl.rows.filter(r => r.o === o.id) : [];
       // pc — смена способа оплаты после выдачи (разница наличных со знаком), nx — снятая запись безнала
-      cashIn = Math.max(0, mineRows.filter(r => r.k === 'in').reduce((t, r) => t + (Number(r.a) || 0), 0) + mineRows.filter(r => r.k === 'pc').reduce((t, r) => t + (Number(r.d) || 0), 0) - (paidVoided && pay.pm === 'cash' ? paid : 0));
+      // rv с номером заказа — отменённая в «Долгах» часть, оплаченная сразу; у старых записей номера нет, их сумма вычитается по заказу
+      cashIn = Math.max(0, mineRows.filter(r => r.k === 'in').reduce((t, r) => t + (Number(r.a) || 0), 0) + mineRows.filter(r => r.k === 'pc' || ccRv(r)).reduce((t, r) => t + (Number(r.d) || 0), 0) - (mineRows.some(ccRv) ? 0 : dbVoid.reduce((t, a) => t + a, 0)));
       nvIn = Math.max(0, mineRows.filter(r => r.k === 'nv').reduce((t, r) => t + (Number(r.a) || 0), 0) - mineRows.filter(r => r.k === 'nx').reduce((t, r) => t + (Number(r.a) || 0), 0));
       // записи кассы хранятся не бесконечно: если этот заказ старше самой ранней сохранённой записи, сказать, ушли ли его деньги в кассу доставщика, уже нельзя
       if (c && !mineRows.length && ccl.rows.length >= CC_KEEP && String(ccl.rows[0].t) > String(o.statusAt) && (pay.m === 'cash' || pay.m === 'card' || pay.m === 'bank' || paid > 0)) return { err: 'old_cash', order: o };
@@ -5879,7 +5889,8 @@ export class Shop {
     const have = c ? Number(c.cash) || 0 : 0;
     let hp = null;
     if (erase && c) {
-      const inAmt = Math.max(0, ccl.rows.filter(r => (r.k === 'in' || r.k === 'pc') && r.o === o.id).reduce((t, r) => t + (r.k === 'pc' ? Number(r.d) || 0 : Number(r.a) || 0), 0) - (paidVoided && pay.pm === 'cash' ? paid : 0));
+      const tagged = ccl.rows.some(ccRv);
+      const inAmt = Math.max(0, ccl.rows.filter(r => (r.k === 'in' || r.k === 'pc' || ccRv(r)) && r.o === o.id).reduce((t, r) => t + (r.k === 'in' ? Number(r.a) || 0 : Number(r.d) || 0), 0) - (tagged ? 0 : dbVoid.reduce((t, a) => t + a, 0)));
       const need = done ? (have - cashIn < 0 ? cashIn : 0) : (have < 0 ? Math.min(inAmt, -have) : 0);
       if (need > 0) hp = handPlan(ccl.rows, o.id, need);
     }
@@ -5982,7 +5993,7 @@ export class Shop {
       if (erase) {
         const lg = ccl;
         let rows = lg.rows.filter(r => r.o !== o.id);
-        if (paidVoided && pay.pm === 'cash') { const i = rows.findIndex(r => r.k === 'rv' && r.du === uid && r.a === paid); if (i >= 0) rows.splice(i, 1); }
+        if (!lg.rows.some(ccRv)) dbVoid.forEach(a => { const i = rows.findIndex(r => r.k === 'rv' && r.du === uid && r.a === a && !r.o); if (i >= 0) rows.splice(i, 1); });
         if (hp) rows = handApply(rows, hp);
         lg.rows = rows;
         c.cash = have - cashIn + hTot;
@@ -7034,7 +7045,19 @@ export class Shop {
     const res = await this.lgAdd(uid, [{ k: 'rv', of: n, d: -row.d, a: row.a, by, bn, why }]);
     // наличные, принятые доставщиком, возвращаются из его кассы; неподтверждённый безнал уходит из списка сверки
     const c = row.cid ? await this.crGet(row.cid) : null;
-    if (c && row.m === 'cash') Object.assign(res.put, await this.crAdd(c, [{ k: 'rv', d: -row.a, a: row.a, du: uid, nm: who }]));
+    // часть, оплаченная сразу при выдаче в долг: запись кассы помечена заказом, чтобы удаление продажи и смена оплаты видели отмену
+    if (c && row.m === 'cash') Object.assign(res.put, await this.crAdd(c, [Object.assign({ k: 'rv', d: -row.a, a: row.a, du: uid, nm: who }, row.ref ? { o: row.ref } : {})]));
+    // в самом заказе эта часть больше не «оплачена»: карточки, накладная, Excel и итоги показывают весь заказ в долг
+    let vo = null;
+    if (row.ref && validId(row.ref)) {
+      const o = await this.st.get('o:' + row.ref);
+      const p = o && o.pay;
+      if (p && p.m === 'credit' && Number(p.paid) === Number(row.a) && (p.pm || 'cash') === (row.m || 'cash')) {
+        o.pay = Object.assign({}, p, { vp: { paid: Number(p.paid), pm: p.pm } });
+        delete o.pay.paid; delete o.pay.pm;
+        res.put['o:' + o.id] = o; vo = o;
+      }
+    }
     // наличные, которые принял агент: отменённая оплата уходит с его рук и не идёт в цель «Собранные долги»
     if (row.agk && row.m === 'cash' && AGK_RE.test(String(row.agk))) {
       const ac = await this.st.get('agc:' + row.agk);
@@ -7046,11 +7069,12 @@ export class Shop {
     }
     else if (c && (c.nv || []).some(x => x.uid === uid && x.n === n)) {
       c.nv = c.nv.filter(x => !(x.uid === uid && x.n === n));
-      Object.assign(res.put, await this.crAdd(c, [{ k: 'nx', d: 0, a: row.a, m: row.m, du: uid, nm: who }]));
+      Object.assign(res.put, await this.crAdd(c, [Object.assign({ k: 'nx', d: 0, a: row.a, m: row.m, du: uid, nm: who }, row.ref ? { o: row.ref } : {})]));
     }
     // отменённая оплата не идёт в цель доставщика «Собранные долги» того месяца, когда её приняли
     if (c) { crDco(c, dayOf(row.t).slice(0, 7), -(Number(row.a) || 0)); res.put['cr:' + c.id] = c; }
     await this.st.put(res.put);
+    if (vo) { try { await this.afterChange(vo, null); } catch (e) { console.error('void order cards failed', e && e.message || e); } }
     if (this.env.BOT_TOKEN) {
       try {
         setLang(lh.lang === 'uz' ? 'uz' : 'ru');
