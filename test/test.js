@@ -14365,7 +14365,7 @@ await t('продажа на месте: часть в долг — долг н�
   const vu = fsUid(rec.id);
   const lg = await shopSt(sid).get('lg:' + vu);
   assert.deepEqual(lg.rows.map(x => [x.k, x.d, x.by, x.bn, x.cid ? 1 : 0]), [['ch', 1394000, DRV.id, 'Рустам', 1], ['pay', -400000, DRV.id, 'Рустам', 1]]);
-  assert.ok(lg.rows.every(x => x.cf === 'na'), 'у заготовки нет Telegram: сообщение не дошло, ждёт ответа в приложении');
+  assert.ok(lg.rows.every(x => x.cf === 'nt'), 'у заготовки нет Telegram: подтверждать некому, записи обычные (когда зайдёт — спросим в приложении)');
   const dl = await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }));
   assert.deepEqual(dl.debtors.map(x => [x.name, x.bal]), [['Ромашка', 994000]]);
   const dh = await jsonOf(await callS(sid, 'GET', '/api/admin/debts/' + vu, { init: iD() }));
@@ -18734,7 +18734,7 @@ await t('смена оплаты: продажа на месте наличны�
   assert.deepEqual([d.ok, d.order.pay.m, d.order.pay.days, d.cash], [true, 'credit', 7, 0], 'наличных за заказ у доставщика больше нет');
   assert.deepEqual(d.order.pch.map(x => [x.f, x.to, x.bn]), [['cash', 'credit', 'Dilshod']], 'в заказе видно, кто и что поменял');
   assert.equal((await debtOf2(sid, vu)).bal, 1394000, 'долг покупателя записан');
-  assert.deepEqual((await shopSt(sid).get('lg:' + vu)).rows.map(x => [x.k, x.ref, x.a, x.cf]), [['ch', id, 1394000, 'na']]);
+  assert.deepEqual((await shopSt(sid).get('lg:' + vu)).rows.map(x => [x.k, x.ref, x.a, x.cf]), [['ch', id, 1394000, 'nt']]);
   assert.deepEqual((await drvCash(iR(), sid)).rows.map(x => [x.k, x.o, x.a]).sort(), [['in', id, 1394000], ['pc', id, 1394000]]);
   assert.equal((await shopSt(sid).get('dl:' + svDay())).find(x => x.id === id).pm, 'credit', 'итоги доставки: в долг');
   assert.ok(lastTg('sendMessage', p => p.chat_id === DRV.id && p.text.includes(id) && p.text.includes('Наличные → В долг')), 'доставщик узнал о смене');
@@ -19080,6 +19080,39 @@ await t('аудит оплат: заказ выдал продавец — см�
   assert.equal(j.ok, true);
   assert.equal((await debtOf2(sid, U.u.id)).bal, -600000, 'переплата видна в «Долгах»');
   await payInv(sid, null, [U.u.id], 'после смены');
+});
+
+await t('покупатель без Telegram: долг и оплаты сразу обычные, не «спорные» и не «ждут ответа»; старые записи «не получил сообщение» тоже; у покупателя в Telegram как раньше', async () => {
+  const { sid, rec, vu } = await svWorld();
+  const id = (await jsonOf(await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 3, paid: 300000, pm: 'cash' } }))).order.id;
+  const st = shopSt(sid);
+  assert.deepEqual((await st.get('lg:' + vu)).rows.map(x => [x.k, x.cf]), [['ch', 'nt'], ['pay', 'nt']], 'подтверждать некому: записи обычные');
+  let dl = await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }));
+  let x = dl.debtors.find(d => d.uid === vu);
+  assert.deepEqual([x.bal, x.fl, x.wt, dl.fl], [1094000, 0, 0, 0], 'в «Долгах» долг, спорных нет');
+  // старые записи: «не получил сообщение» и молчание больше суток
+  const lg = await st.get('lg:' + vu), lh = await st.get('lh:' + vu);
+  lg.rows[0].cf = 'na'; lg.rows[1].cf = 'wait'; lg.rows[1].t = new Date(Date.now() - 3 * 86400000).toISOString();
+  await st.put('lg:' + vu, lg); await st.put('lh:' + vu, Object.assign(lh, { fl: 1, na: 1, cwt: [lg.rows[1].t] }));
+  dl = await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }));
+  x = dl.debtors.find(d => d.uid === vu);
+  assert.deepEqual([x.fl, x.wt, dl.fl], [0, 0, 0], 'и старые не спорные');
+  const one = await debtOf2(sid, vu);
+  assert.deepEqual([one.fl, one.rows.filter(r => r.k !== 'rv').map(r => [r.cf, !!r.late])], [0, [['nt', false], ['nt', false]]]);
+  const dsp = await jsonOf(await callS(sid, 'GET', '/api/admin/disputes', { init: iD() }));
+  assert.ok(!JSON.stringify(dsp).includes(String(vu)), 'в списке спорных его нет');
+  // следующая запись пересохраняет журнал: старые пометки уходят
+  assert.equal((await callS(sid, 'POST', '/api/admin/debts/' + vu + '/pay', { init: iD(), body: { amount: 94000, m: 'cash' } })).status, 200);
+  assert.deepEqual((await st.get('lg:' + vu)).rows.map(r => r.cf), ['nt', 'nt', 'nt']);
+  assert.deepEqual([(await st.get('lh:' + vu)).fl, (await st.get('lh:' + vu)).cwt.length], [0, 0]);
+  // покупатель в Telegram: как раньше ждёт ответа
+  const { sid: s2 } = await shopWorld('Альфа Трейд');
+  const U = newUser();
+  await pcDone(s2, U, { m: 'credit', days: 3 });
+  assert.equal((await shopSt(s2).get('lg:' + U.u.id)).rows[0].cf, 'wait');
+  // экран: подпись без тревоги, в «спорные» не попадает
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("const cfFlag=r=>!!(r.cf&&r.cf!=='ok'&&r.cf!=='nt'&&") && html.includes("L('Покупатель без Telegram: подтверждать не нужно','Xaridorda Telegram yoʻq: tasdiqlash shart emas')"));
 });
 
 /* ---------- итог ---------- */
