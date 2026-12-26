@@ -18810,7 +18810,7 @@ await t('смена оплаты: экран — кнопка «Изменить
   const sa = html.slice(html.indexOf('function sellerActs('), html.indexOf('function farActs('));
   assert.ok(/if\(o\.status==='done'&&pcOn\(o\)\)return payBlockHTML\(o\);/.test(sa) && /return o\.status==='done'\?pk\+pcBtn\(o\):'';/.test(sa), 'кнопка у любого выданного заказа, окно оплаты на её месте');
   assert.ok(/o\.status==='done'\?\(pcOn\(o\)\?payBlockHTML\(o\):pk\+pcBtn\(o\)\)/.test(html), 'и у дальней доставки');
-  assert.ok(/a==='pcopen'\)pcOpen\(t\.dataset\.id\)/.test(html) && /if\(S\.view!=='courier'\)\{payOpen\(id,'chg'\);return\}/.test(html), 'обработчик: продавец и доставщик');
+  assert.ok(/a==='pcopen'\)pcOpen\(t\.dataset\.id\)/.test(html) && /if\(S\.view!=='courier'\)\{/.test(html) && /payOpen\(id,'chg'\);\n    if\(dp&&S\.pay\)\{S\.pay\.dp=dp;paintSeller\(\)\}/.test(html), 'обработчик: продавец и доставщик');
   assert.ok(/if\(o\.mine&&o\.status==='done'\)return pcOn\(o\)\?payBlockHTML\(o\):crInvBtns\(o\)\+pcBtn\(o\)\+\(o\.fs\?svBtn\(o,'courier'\):''\);/.test(html), 'кнопка у доставщика рядом с накладной');
   assert.ok(/cr\?'\/api\/courier\/pay-change':'\/api\/admin\/pay-change'/.test(html) && /seller_only:L\(/.test(html), 'запрос доставщика и текст, когда деньги уже ушли дальше');
   const pb = html.slice(html.indexOf('function payBlockHTML('), html.indexOf('function payRestTxt('));
@@ -19117,6 +19117,42 @@ await t('покупатель без Telegram: долг и оплаты сраз
   // экран: подпись без тревоги, в «спорные» не попадает
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   assert.ok(html.includes("const cfFlag=r=>!!(r.cf&&r.cf!=='ok'&&r.cf!=='nt'&&") && html.includes("L('Покупатель без Telegram: подтверждать не нужно','Xaridorda Telegram yoʻq: tasdiqlash shart emas')"));
+});
+
+await t('смена оплаты: долг заказа погасила оплата в «Долгах» (по ошибке) — «В долг → В долг» без изменений не записывается, форма показывает эту оплату и отменяет её; долг возвращается везде', async () => {
+  const { sid } = await shopWorld('Альфа Трейд');
+  const U = newUser(), uid = U.u.id, st = shopSt(sid);
+  const id = await pcDone(sid, U, { m: 'credit', days: 1 });
+  const due = (await st.get('o:' + id)).pay.due;
+  assert.equal((await callS(sid, 'POST', '/api/admin/debts/' + uid + '/pay', { init: iD(), body: { amount: 1394000, m: 'cash' } })).status, 200);
+  const pn = (await st.get('lg:' + uid)).rows.filter(r => r.k === 'pay').pop().n;
+  // проба до формы: сколько погашено и какой оплатой
+  let j = await jsonOf(await pcAdm(sid, { id, probe: true }));
+  assert.deepEqual([j.ok, j.dp.sum, j.dp.rows.map(r => [r.n, r.a, r.m])], [true, 1394000, [[pn, 1394000, 'cash']]]);
+  // «В долг» с тем же сроком: менять нечего, ничего не пишется
+  const rows0 = (await st.get('lg:' + uid)).rows.length;
+  const days = Math.round((Date.parse(due) - Date.parse(new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10))) / 86400000);
+  j = await (await pcAdm(sid, { id, pay: { m: 'credit', days } })).json();
+  assert.deepEqual([j.error, j.dp && j.dp.sum], ['same', 1394000], 'долг → долг без изменений не записывается');
+  assert.equal((await st.get('lg:' + uid)).rows.length, rows0);
+  // отмена оплаты из формы
+  assert.equal((await callS(sid, 'POST', '/api/admin/pay-undo', { init: iD(), body: { id, n: 999 } })).status, 404, 'чужая или несуществующая оплата');
+  tgLog = [];
+  const r = await callS(sid, 'POST', '/api/admin/pay-undo', { init: iD(), body: { id, n: pn } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  j = await jsonOf(r);
+  assert.deepEqual([j.ok, j.order.owe, j.dp], [true, 1394000, null], 'долг заказа снова весь');
+  assert.equal((await debtOf2(sid, uid)).bal, 1394000, 'в «Долгах» долг вернулся');
+  const lst = (await jsonOf(await callS(sid, 'GET', '/api/admin/debts', { init: iD() }))).debtors;
+  assert.deepEqual(lst.map(x => [x.uid, x.bal]), [[uid, 1394000]]);
+  assert.ok(lastTg('sendMessage', p => p.chat_id === uid && p.text.includes('отменена')), 'покупатель получил сообщение');
+  assert.equal((await callS(sid, 'POST', '/api/admin/pay-undo', { init: iD(), body: { id, n: pn } })).status, 404, 'повторно нечего отменять');
+  // доставщик, который не продавец, отменять не может
+  assert.equal((await callS(sid, 'POST', '/api/courier/pay-undo', { init: iR(), body: { id, n: pn } })).status === 200, false);
+  // экран
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  assert.ok(html.includes("(chg?pcDpHTML(o,p.dp):'')") && html.includes('data-act="pcundo"') && html.includes("a==='pcundo')pcUndo(t.dataset.id,Number(t.dataset.n))"));
+  assert.ok(html.includes("cr?'/api/courier/pay-undo':'/api/admin/pay-undo'") && html.includes("L('Отменить оплату','Toʻlovni bekor qilish')"));
 });
 
 /* ---------- итог ---------- */
