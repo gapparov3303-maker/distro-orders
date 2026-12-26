@@ -2154,7 +2154,7 @@ function lgPend(rows) {
   rows.forEach(r => { if (r.k === 'rv' || r.k === 'rs') gone.add(r.of); });
   let first = -1;
   rows.forEach((r, i) => {
-    if (!isCf(r) || !r.cf || r.cf === 'ok' || gone.has(r.n)) return;
+    if (!isCf(r) || !r.cf || r.cf === 'ok' || r.cf === 'nt' || gone.has(r.n)) return;   // nt — покупатель без Telegram: подтвердить некому, обычный долг
     if (first < 0) first = i;
     const g = r.g || r.n;
     if (r.cf === 'wait') { if (!cw.has(g) || r.t < cw.get(g)) cw.set(g, r.t); } else { fl.add(g); if (r.cf === 'na') na.add(g); }
@@ -2162,7 +2162,9 @@ function lgPend(rows) {
   return { fl: fl.size, na: na.size, cwt: [...cw.values()].sort().slice(0, 50), first };
 }
 /* Сколько записей магазина требуют внимания продавца сейчас: спорные и те, на которые магазин молчит дольше суток. */
-const lgFlags = (h, now) => (h.fl || 0) + (h.cwt || []).filter(t => now - Date.parse(t) > CF_LATE).length;
+const lgFlags = (h, now) => isVu(h.uid) ? 0 : (h.fl || 0) + (h.cwt || []).filter(t => now - Date.parse(t) > CF_LATE).length;   // покупатель без Telegram не может подтвердить: его записи не спорные
+/* Покупатель без Telegram (записан на месте): вопрос «Всё верно?» ему не уходит, поэтому его записи сразу обычные (cf «nt»), а не ждут ответа и не спорные. */
+const lgNoTg = (uid, rows) => { if (isVu(uid)) rows.forEach(r => { if (isCf(r) && (r.cf === 'wait' || r.cf === 'na')) r.cf = 'nt'; }); return rows; };
 function lgFold(rows, base) {
   if (rows.length <= LG_MAX) return { rows, base };
   let cut = rows.length - LG_MAX + LG_FOLD;
@@ -2173,7 +2175,7 @@ function lgFold(rows, base) {
   const s = lgState(rows.slice(0, cut), base, rows);
   return { rows: rows.slice(cut), base: { d: s.bal, due: s.open.map(q => q.due).filter(Boolean).sort()[0] || '' } };
 }
-const debtRow = (h, today) => Object.assign({ uid: h.uid, name: h.name || '', org: h.org || '', phone: h.phone || '', addr: h.addr || '', bal: h.bal, fl: lgFlags(h, Date.now()), wt: (h.cwt || []).length }, lgDue(h.open, today));
+const debtRow = (h, today) => Object.assign({ uid: h.uid, name: h.name || '', org: h.org || '', phone: h.phone || '', addr: h.addr || '', bal: h.bal, fl: lgFlags(h, Date.now()), wt: isVu(h.uid) ? 0 : (h.cwt || []).length }, lgDue(h.open, today));
 /* Оплата заказа простым текстом для Excel. */
 function payPlain(pay) {
   if (!pay) return '';
@@ -3499,8 +3501,10 @@ export class Shop {
       if (await this.st.get('lg:' + to)) ledger = 'kept';
       else {
         const hf = await this.st.get('lh:' + from);
+        // покупатель теперь в Telegram: записи, которые некому было подтвердить, ждут его ответа в приложении (как «не получил сообщение»)
+        (lf.rows || []).forEach(r => { if (r.cf === 'nt') r.cf = 'na'; });
         upd['lg:' + to] = lf;
-        if (hf) { hf.uid = to; upd['lh:' + to] = hf; }
+        if (hf) { const pd = lgPend(lf.rows || []); Object.assign(hf, { uid: to, fl: pd.fl, na: pd.na, cwt: pd.cwt }); upd['lh:' + to] = hf; }
         del.push('lg:' + from, 'lh:' + from);
         const dbi = (await this.st.get('dbi')) || [];
         if (dbi.includes(from)) upd.dbi = dbi.filter(x => x !== from).concat(dbi.includes(to) ? [] : [to]);
@@ -6623,6 +6627,7 @@ export class Shop {
   }
   /* Пересчитывает заголовок долга и список должников по журналу. now — время новой записи; без него заголовок только пересчитывается (подтверждение, закрытие спора). */
   async lgSave(uid, lg, lh, snap, now) {
+    lgNoTg(uid, lg.rows);
     const f = lgFold(lg.rows, lg.base);
     lg.rows = f.rows; lg.base = f.base;
     const st = lgState(lg.rows, lg.base), pd = lgPend(lg.rows);
@@ -6639,7 +6644,7 @@ export class Shop {
     const idx = (await this.st.get('dbi')) || [];
     const map = await this.getMany(idx.map(u => 'lh:' + u));
     const today = dayOf(new Date().toISOString());
-    const list = idx.map(u => map.get('lh:' + u)).filter(h => h && (h.bal !== 0 || lgFlags(h, Date.now()) > 0 || (h.cwt || []).length)).map(h => debtRow(h, today));
+    const list = idx.map(u => map.get('lh:' + u)).filter(h => h && (h.bal !== 0 || lgFlags(h, Date.now()) > 0 || (!isVu(h.uid) && (h.cwt || []).length))).map(h => debtRow(h, today));
     list.sort((a, b) => ((b.fl > 0) - (a.fl > 0)) || ((a.bal < 0) - (b.bal < 0)) || (b.days - a.days) || (a.due || '9').localeCompare(b.due || '9') || b.bal - a.bal);
     const owing = list.filter(x => x.bal > 0);
     return { debtors: list, total: owing.reduce((t, x) => t + x.bal, 0), overdue: owing.reduce((t, x) => t + x.over, 0), n: owing.length, late: owing.filter(x => x.days > 0).length, fl: list.reduce((t, x) => t + x.fl, 0), morning: (await this.st.get('mrn')) !== 0 };
@@ -6683,6 +6688,7 @@ export class Shop {
     const voided = new Set(lg.rows.filter(r => r.k === 'rv').map(r => r.of));
     const rsl = new Map(lg.rows.filter(r => r.k === 'rs').map(r => [r.of, r]));
     const now = Date.now();
+    lgNoTg(uid, lg.rows);   // старые записи покупателя без Telegram («не получил сообщение») показываются обычными
     const rows = lg.rows.filter(r => r.k !== 'rs').slice(-LG_SHOW).reverse().map(r => {
       const x = voided.has(r.n) ? Object.assign({}, r, { void: true }) : Object.assign({}, r);
       const z = rsl.get(r.n);
@@ -6824,7 +6830,7 @@ export class Shop {
       const { lg } = await this.lgLoad(h.uid);
       const gone = new Set(lg.rows.filter(r => r.k === 'rv' || r.k === 'rs').map(r => r.of)), seen = new Set();
       for (const r of lg.rows) {
-        if (!isCf(r) || !r.cf || r.cf === 'ok' || gone.has(r.n)) continue;
+        if (!isCf(r) || !r.cf || r.cf === 'ok' || r.cf === 'nt' || gone.has(r.n)) continue;
         if (r.cf === 'wait' && now - Date.parse(r.t) <= CF_LATE) continue;
         const g = r.g || r.n;
         if (seen.has(g)) continue;

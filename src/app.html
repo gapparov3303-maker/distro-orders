@@ -3646,7 +3646,7 @@ const balWords=v=>v>0?L('долг ','qarz ')+money(v):v<0?L('переплата 
 function mdAsks(x){
   const rows=x.rows||[],seen=new Set(),out=[];
   rows.forEach(r=>{
-    if(!cfK(r)||!r.cf||r.cf==='ok'||r.void||r.rsl)return;
+    if(!cfK(r)||!r.cf||r.cf==='ok'||r.cf==='nt'||r.void||r.rsl)return;
     const g=r.g||r.n;
     if(seen.has(g))return;
     seen.add(g);
@@ -3803,7 +3803,7 @@ function lgRowBox(key,o,left,inner,cls,ex,act){
   return '<button type="button" class="lrow'+(cls||'')+'" data-act="'+(act||'dord')+'" data-k="'+esc(key)+'" aria-expanded="'+on+'">'+inner+'<span class="lchev">'+ICO.chev+'</span></button>'+(on?ordBodyHTML(o,left):'');
 }
 /* Контроль денег: подписи под записью — ответил ли магазин, сверены ли деньги, закрыт ли спор. */
-const cfFlag=r=>!!(r.cf&&r.cf!=='ok'&&!r.void&&!r.rsl&&(r.cf!=='wait'||r.late));
+const cfFlag=r=>!!(r.cf&&r.cf!=='ok'&&r.cf!=='nt'&&!r.void&&!r.rsl&&(r.cf!=='wait'||r.late));
 function cfLines(r){
   if(!cfK(r))return '';
   const c=(cls,t)=>'<span class="cfc'+(cls?' '+cls:'')+'">'+t+'</span>';
@@ -3814,6 +3814,7 @@ function cfLines(r){
     else if(r.cf==='wait')h+=r.late?c('bad',L('Покупатель молчит больше суток','Xaridor bir sutkadan ortiq jim')):c('',L('Ждём ответа покупателя','Xaridor javobi kutilmoqda'));
     else if(r.cf==='no')h+=c('bad',L('Покупатель: «Не так»','Xaridor: «Notoʻgʻri»'));
     else if(r.cf==='na')h+=c('bad',L('Покупатель не получил сообщение','Xaridor xabarni olmadi'));
+    else if(r.cf==='nt')h+=c('',L('Покупатель без Telegram: подтверждать не нужно','Xaridorda Telegram yoʻq: tasdiqlash shart emas'));
     if(r.vr==='wait')h+=c('warn',L('Деньги не сверены','Pul tekshirilmagan'));
     else if(r.vr==='ok')h+=c('ok','✓ '+L('Деньги пришли','Pul tushdi'));
   }
