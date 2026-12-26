@@ -174,9 +174,9 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .tmearn{text-align:right;font-size:11px;color:var(--ink-2);margin:-2px 0 4px}
 .agpace{color:var(--ink-2)}
 .tmrow .pyrow{margin-top:8px}
-.tmnew{display:grid;gap:8px;margin:12px 0}
+.tmnew{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:12px 0}
 .tmst{margin-top:6px}
-.pprow{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 8px;width:100%;text-align:left;cursor:pointer;padding:12px 14px;margin-bottom:8px;font:inherit;color:inherit}
+.pprow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;width:100%;text-align:left;cursor:pointer;padding:12px 14px;margin-bottom:8px;font:inherit;color:inherit}
 .pprow .pptop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pprow small{grid-column:1;color:var(--ink-2);font-size:12px}.pprow small.bad{color:var(--bad,#d33);font-weight:600}
 .pprow>svg{grid-row:1/3;grid-column:2}
 .ppwait h3{margin:0 0 6px}.ppw{display:flex;align-items:center;gap:8px;width:100%;padding:9px 0;background:none;border:0;border-top:1px solid var(--edge);font:inherit;color:inherit;cursor:pointer;text-align:left}
@@ -230,11 +230,11 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crseg{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:4px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:14px;padding:4px;margin:0 0 12px}
 .crseg button{appearance:none;border:0;background:none;height:42px;border-radius:10px;font:600 13px var(--f-body);color:var(--ink-2);cursor:pointer;padding:0 2px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
 .crseg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);box-shadow:none}
-.hubl{display:grid;gap:8px;margin:0 0 10px}
-.hubr{appearance:none;display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 14px;border:1.5px solid var(--edge);border-radius:14px;background:var(--surface);color:var(--ink);font-size:15px;font-weight:600;text-align:left;cursor:pointer}
+.hubl{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0 0 10px}
+.hubr{appearance:none;display:flex;align-items:center;gap:12px;width:100%;min-width:0;min-height:56px;padding:10px 14px;border:1.5px solid var(--edge);border-radius:14px;background:var(--surface);color:var(--ink);font-size:15px;font-weight:600;text-align:left;cursor:pointer}
 .hubr .mic{flex:none;width:22px;height:22px;color:var(--ink-2)}
 .hubr>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hubr>span small{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:400;line-height:1.3;color:var(--ink-2)}
+.hubr>span small{display:block;margin-top:2px;white-space:normal;overflow-wrap:anywhere;font-size:13px;font-weight:400;line-height:1.3;color:var(--ink-2)}
 .hubr .chev{flex:none;color:var(--ink-2)}
 .crseg i,.crsw i,.crn1 i{min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 11px/16px var(--f-body);text-align:center;font-style:normal;padding:0 4px}
 .crseg i.w,.crsw i.w,.crn1 i.w{background:var(--bad);color:#fff}
@@ -244,9 +244,9 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crsum{font-size:13px;color:var(--ink-2);margin:0 0 10px}
 .crsum b{color:var(--ink)}
 .crivask .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.crtodo{display:grid;gap:6px;margin-bottom:10px}
+.crtodo{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-bottom:10px}
 .crtodo .btn{justify-self:start}
-.crlist{display:grid;gap:8px}
+.crlist{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .crdn{background:var(--surface);border:1.5px solid var(--edge);border-radius:14px;padding:0 12px}
 .crdn .crrow .l b{font-size:16px;font-weight:700;line-height:1.25}
 .crdn .crrow .l small{font-weight:400;margin-top:2px}
@@ -276,7 +276,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .crsw{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:12px;padding:3px;margin-bottom:10px}
 .crsw button{appearance:none;border:0;background:none;min-height:36px;border-radius:9px;font:600 13px var(--f-body);color:var(--ink-2);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 6px}
 .crsw button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);box-shadow:none}
-.crc{display:grid;gap:6px;margin-bottom:8px}
+.crc{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-bottom:8px}
 .crc-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .crc-h b:first-child{min-width:0;overflow-wrap:anywhere}
 .crc-s{white-space:nowrap}
@@ -347,7 +347,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 #farbox{display:grid;gap:10px}
 .farbox .farrq{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface);border:1px dashed var(--edge);border-radius:10px;padding:8px 10px;font-size:14px}
 .farbox .pyrow input[type=number]{width:150px}
-.dlist{display:grid;gap:8px}
+.dlist{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .drow{appearance:none;width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--surface);border:1.5px solid var(--edge);border-radius:14px;padding:12px 14px;cursor:pointer;color:inherit;font:inherit}
 .drow.late{border-color:var(--bad)}
 .dn{min-width:0}
@@ -544,8 +544,8 @@ button.lrow[aria-expanded="true"] .lchev svg{transform:rotate(180deg)}
 .ord.sc:not(.ex):not(.hp) .acts{display:none}
 .xtools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px}
 .xmenu{display:flex;flex-wrap:wrap;gap:6px;width:100%}
-.xdocs{display:grid;gap:8px;margin:0 0 10px}.xdocs .unit{margin:0}
-.xdoc{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 8px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.xdocs{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0 0 10px}.xdocs .unit{margin:0}
+.xdoc{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
 .xdoc b{font-size:15px}.xdoc small{grid-column:1;color:var(--ink-2);font-size:12px}.xdoc .chev{grid-row:1/3;grid-column:2}.xdoc:disabled{opacity:.5;cursor:default}
 .psend{position:absolute;inset:0;overflow:auto;background:var(--bg);padding:12px 14px 24px;z-index:2}
 .pshead{display:flex;align-items:center;gap:10px;margin:0 0 8px}.psend h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;color:var(--ink-2)}
@@ -898,7 +898,7 @@ html.lb-open,html.lb-open body{overflow:hidden}
 .sico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .sico[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--accent)}
 #snote{margin-bottom:10px}
-.slist{display:grid;gap:8px;margin-bottom:10px}
+.slist{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-bottom:10px}
 .srow{background:var(--surface);border:1.5px solid var(--edge);border-radius:14px;overflow:hidden}
 .sempty{padding:12px;border:1.5px solid var(--edge);border-radius:14px;background:var(--surface);color:var(--ink-2);font-size:14px}
 .sh{appearance:none;display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 12px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
@@ -988,7 +988,7 @@ html.lb-open,html.lb-open body{overflow:hidden}
 
 /* placed */
 .eyebrow{font-size:12px;font-weight:600;color:var(--tx);text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
-.stack{display:grid;gap:8px}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .row-btns{display:flex;flex-wrap:wrap;gap:8px}
 /* список дистрибьюторов и раздел владельца */
 .dgrid{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px}
@@ -1156,7 +1156,7 @@ html.sh-open,html.sh-open body{overflow:hidden}
 .fs-body{overflow-y:auto;padding:0 18px 8px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .fs-t{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin:10px 0 6px}
 .fs-c{display:flex;flex-wrap:wrap;gap:8px}
-.fs-rows{display:grid;gap:8px}
+.fs-rows{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .fs-more{justify-self:start;min-height:40px;font-size:14px}
 .fs-c .chip{height:40px;padding:0 14px;font-size:14px}
 .fs-foot{padding:10px 18px calc(14px + env(safe-area-inset-bottom,0px));flex:none}
@@ -1336,7 +1336,7 @@ div.lgd{cursor:default}
 @keyframes coin{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:no-preference){.cobig.coin{animation:coin .3s ease}.coi{transition:opacity .2s}}
 /* категории дистрибьюторов на первом экране */
-.catgrid{display:grid;gap:10px}
+.catgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .cat{appearance:none;display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:12px 14px;border:1.5px solid var(--edge);border-radius:16px;background:var(--surface);text-align:left;cursor:pointer;color:var(--ink)}
 .cat .cic{flex:none;width:46px;height:46px;border-radius:14px;background:var(--accent-soft);color:var(--tx);display:inline-flex;align-items:center;justify-content:center}
 .cat .ct{flex:1;min-width:0}

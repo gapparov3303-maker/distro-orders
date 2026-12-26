@@ -9238,7 +9238,11 @@ await t('вкладки на экране: «Входящие», группы в
   assert.equal((html.match(/id="sbar"/g) || []).length, 1, 'id sbar один: строка фильтров «Остатков» (второй элемент с таким id затирал бы её)');
   assert.ok(!html.includes("getElementById('sbar')") && !html.includes("closest('#sbar')") && !html.includes("closest&&t.closest('#tbar,#sbar')"), 'ни один обработчик не ищет панель по #sbar');
   // вёрстка кнопок: стиль общий с вкладками доставщика, число справа
-  assert.ok(/\n\.hubl\{display:grid;gap:8px/.test(html) && /\n\.hubr\{[^}]*min-height:56px/.test(html), 'разделы списком: строка во всю ширину');
+  assert.ok(/\n\.hubl\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:8px/.test(html) && /\n\.hubr\{[^}]*min-height:56px/.test(html), 'разделы списком: строка во всю ширину');
+  // экран не шире телефона: строка группы с длинной подписью («Hammasi · Qoʻngʻiroq · Agentlardan · Joyida») не раздвигает сетку, подпись переносится, а не обрезается
+  assert.ok(/\n\.hubr>span small\{[^}]*white-space:normal;overflow-wrap:anywhere/.test(html) && !/\n\.hubr>span small\{[^}]*text-overflow:ellipsis/.test(html), 'подпись группы переносится на вторую строку, ничего не прячется');
+  for (const c of ['hubl', 'tmnew', 'crtodo', 'crlist', 'crc', 'dlist', 'xdocs', 'slist', 'stack', 'catgrid', 'fs-rows']) assert.ok(new RegExp('\\n\\.' + c + '\\{display:grid;grid-template-columns:minmax\\(0,1fr\\);').test(html), 'список ' + c + ' не шире экрана: колонка minmax(0,1fr)');
+  for (const c of ['xdoc', 'pprow']) assert.ok(new RegExp('\\n\\.' + c + '\\{display:grid;grid-template-columns:minmax\\(0,1fr\\) auto;').test(html), c + ': текст не раздвигает строку');
   assert.ok(/\n  \.bar\{left:260px\}/.test(html), 'на широком экране нижняя полоса покупателя правее постоянного меню');
   // страж: каждый подраздел из настоящего списка sellerSubs входит ровно в одну группу, и в таблице нет лишних
   const real = html.slice(html.indexOf('const sellerSubs='), html.indexOf('/* Роли человека')), gr = html.slice(html.indexOf('const SELL_GR='), html.indexOf('const SELL_SHORT='));
@@ -12952,7 +12956,7 @@ await t('остатки: каждый товар отдельная карточ
   // стили
   const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
   assert.ok(/\.sk\[hidden\]\{display:none\}/.test(css) && /\.spanel\[hidden\]\{display:none\}/.test(css), 'скрытое скрыто даже при заданном display');
-  assert.ok(/\.slist\{display:grid;gap:8px/.test(css) && /\.srow\{[^}]*border:1\.5px solid var\(--edge\);border-radius:14px/.test(css), 'карточки с промежутком');
+  assert.ok(/\.slist\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:8px/.test(css) && /\.srow\{[^}]*border:1\.5px solid var\(--edge\);border-radius:14px/.test(css), 'карточки с промежутком');
   assert.ok(!/\.srow\+\.srow|\.srow:first-child|\.srow select\{|\.srow b\{/.test(css), 'старые линии между строками и чужие правила убраны');
   assert.ok(/\.sh\[aria-expanded="true"\] \.lchev svg\{transform:rotate\(180deg\)\}/.test(css) && /\.sfbtn\{[^}]*min-height:40px/.test(css) && /\.sico\{[^}]*width:40px;height:40px/.test(css), 'стрелка поворачивается, кнопки компактные');
   // два языка, без запрещённых слов
@@ -16874,7 +16878,7 @@ await t('доставка: вкладки в один ряд — Продажа,
   o.courierOpen('money'); assert.ok(['loadCrDebts', 'loadCrCash', 'loadCrStats'].every(n => o.rec.calls.some(c => c[0] === n)), 'на «Деньгах» грузятся и касса, и должники, и оборот: все три числа сверху');
   assert.equal(crEnv('ru').S.cr.mt, 'turn', 'по умолчанию в «Деньгах» открыт «Оборот»');
   // в коде: на экране компании разделы списком сверху вниз (тот же hubHTML, что у продавца); ряда .crrows больше нет
-  assert.ok(/const hubHTML=rows=>'<div class="hubl" role="list" aria-label="'\+esc\(L\('Разделы','Boʻlimlar'\)\)\+'">'/.test(crHtml) && /\.hubl\{display:grid;gap:8px;/.test(crHtml) && !/crrows/.test(crHtml), 'список разделов доставщика: сетка сверху вниз, ряда .crrows нет');
+  assert.ok(/const hubHTML=rows=>'<div class="hubl" role="list" aria-label="'\+esc\(L\('Разделы','Boʻlimlar'\)\)\+'">'/.test(crHtml) && /\.hubl\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:8px;/.test(crHtml) && !/crrows/.test(crHtml), 'список разделов доставщика: сетка сверху вниз, ряда .crrows нет');
   assert.ok(/t\.hidden=!x/.test(crHtml) && /if\(c\)c\.innerHTML=S\.ons\.open\|\|S\.cr\.tab!=='hub'\?'':/.test(crHtml), 'в форме и в разделе списка нет, а название есть');
 });
 
@@ -16909,7 +16913,7 @@ await t('доставка: разделы списком сверху вниз �
   // в коде и в стилях
   assert.ok(/const CR_IC=\{today:'store',orders:'inbox',calls:'clip',money:'coin',goals:'target'\}/.test(crHtml) && ['store', 'inbox', 'clip', 'coin', 'target'].every(k => new RegExp("\\n\\s*" + k + ":'<|[{,]" + k + ":'<").test(crHtml.slice(crHtml.indexOf('const MIC='), crHtml.indexOf('const MIC=') + 9000))), 'значки есть в наборе MIC');
   const css = crHtml.slice(0, crHtml.indexOf('</style>'));
-  assert.ok(/\.hubr\{[^}]*display:flex;align-items:center;[^}]*width:100%;min-height:56px;/.test(css) && /\.hubr \.chev\{/.test(css), 'строка во всю ширину, стрелка справа');
+  assert.ok(/\.hubr\{[^}]*display:flex;align-items:center;[^}]*width:100%;min-width:0;min-height:56px;/.test(css) && /\.hubr \.chev\{/.test(css), 'строка во всю ширину, стрелка справа');
   assert.ok(/\.crseg i,\.crsw i,\.crn1 i\{/.test(css) && /\.crseg i\.w,\.crsw i\.w,/.test(css) && !/crrows/.test(css), 'кружок числа общий, правил .crrows нет');
   assert.ok(/\.crseg\{display:grid;grid-template-columns:repeat\(var\(--n,4\),minmax\(0,1fr\)\)/.test(css) && !crHtml.includes('repSwitchHTML'), 'стиль .crseg на месте, переключателя «Продажи / Доставка» больше нет: это ряд подразделов «Отчётов»');
 });
@@ -17937,7 +17941,7 @@ await t('кнопки групп продавца: рисует та же пол
   const stockBar = html.slice(html.indexOf("let h='<div id=\"sbar\">'"), html.indexOf("let h='<div id=\"sbar\">'") + 80);
   assert.ok(stockBar.includes('stockBarHTML()'), 'id sbar принадлежит строке фильтров «Остатков»');
   const css = html.slice(0, html.indexOf('</style>'));
-  assert.ok(/\.hubr\{[^}]*width:100%;min-height:56px;/.test(css) && /\.hubr \.mic\{flex:none;width:22px;height:22px;/.test(css) && !/crrows/.test(css), 'строки групп: во всю ширину, значок слева; ряда .crrows нет');
+  assert.ok(/\.hubr\{[^}]*width:100%;min-width:0;min-height:56px;/.test(css) && /\.hubr \.mic\{flex:none;width:22px;height:22px;/.test(css) && !/crrows/.test(css), 'строки групп: во всю ширину, значок слева; ряда .crrows нет');
   const rd = fs.readFileSync(path.join(root, 'README.md'), 'utf8'), [rdUser, rdDev] = rd.split('## Для разработчика');
   assert.ok(rdDev.includes("Список разделов: экран компании это раздел-заглушка `S.sellerTab='hub'`") && rdDev.includes('`barHTML()` рисует группы списком `hubHTML()`') && rdDev.includes('id `sbar` принадлежит строке фильтров «Остатков»'), 'README (разработчик): список разделов и id sbar');
   assert.ok(!rdUser.includes('нижняя панель разделов') && !rdUser.includes('Пока вы печатаете') && !rdUser.includes('кнопки панели'), 'README для пользователя: про нижнюю панель и клавиатуру больше нет');
@@ -17991,7 +17995,7 @@ await t('выбранное везде залито зелёным, фильтр
   // фильтр покупателей
   assert.ok(/const BSTAT=\(\)=>\[\['','Все','Hammasi'\],\['new','Новые','Yangi'\],\['chk','Не проверены','Tekshirilmagan'\],\['nw','Ждут проверки','Tekshiruv kutmoqda'\],\['sleep','Спят 14\+ дней','14\+ kun buyurtmasiz'\],\['talk','Переговоры','Muzokara'\],\['app','В приложении','Ilovada'\],\['refus/.test(html), 'статусы: Все, Новые, Не проверены, Ждут проверки, Спят 14+ дней, Переговоры, В приложении, Отказались');
   assert.ok(!html.includes("'Любые'"), '«Любые» больше нет');
-  assert.ok(html.includes('function bRow(k,v,lab,n,on)') && /\.fs-rows\{display:grid;gap:8px\}/.test(css), 'строки фильтра — bRow в .fs-rows');
+  assert.ok(html.includes('function bRow(k,v,lab,n,on)') && /\.fs-rows\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:8px\}/.test(css), 'строки фильтра — bRow в .fs-rows');
   assert.ok(html.includes("L('Ещё районы','Yana rayonlar')") || /Ещё районы/.test(html), 'кнопка «Ещё районы»');
   assert.ok(/data-act="btmore"/.test(html) && /else if\(a==='btmore'\)\{S\.base\.tmore=!S\.base\.tmore;paintSheet\(\)\}/.test(html), 'пустые районы раскрываются и прячутся');
   assert.ok(/fcounts:d\.fcounts\|\|\{\}/.test(html), 'счётчики статусов берутся из ответа сервера');
