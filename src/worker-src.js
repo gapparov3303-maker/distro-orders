@@ -3873,6 +3873,11 @@ export class Shop {
         if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
         return await this.payChangeApi(u, null, r.body);
       }
+      if (path === '/api/admin/pay-undo' && method === 'POST') {
+        const r = await this.readBody(request, 1000);
+        if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+        return await this.payUndo(u, null, r.body);
+      }
       if (path === '/api/admin/sale-void' && method === 'POST') {
         const r = await this.readBody(request, 1000);
         if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
@@ -5677,14 +5682,42 @@ export class Shop {
      касса доставщика (если заказ выдал доставщик) получает строку pc на разницу наличных, несверенный безнал пересобирается, в «Итогах доставки» меняется способ.
      Отчёт, комиссия, склад и счётчики не меняются: сумма заказа та же. В заказе остаётся история: кто, когда, с какого способа на какой (o.pch).
      Если деньги уже ушли дальше (наличные сданы, долг оплачен, безнал сверен), без ack: true вернётся need_ack с цифрами. */
+  /* Долг заказа уже погашен (целиком или частью) оплатами в «Долгах»: сколько и какие последние оплаты покупателя могли его закрыть.
+     Смена оплаты эти оплаты не отменяет, поэтому продавцу показываем их рядом с формой и даём отменить ту, что записана по ошибке. */
+  async paidOff(o) {
+    if (!o || !o.uid || !(o.pay && o.pay.m === 'credit')) return null;
+    const { lg } = await this.lgLoad(o.uid);
+    const owe = lgOwe(lg, [o.id]);
+    if (!owe.has(o.id)) return null;
+    const rest = Math.max(0, (Number(o.total) || 0) - (Number(o.pay.paid) || 0)), sum = rest - owe.get(o.id);
+    if (!(sum > 0)) return null;
+    const gone = new Set(lg.rows.filter(r => r.k === 'rv').map(r => r.of));
+    const rows = lg.rows.filter(r => r.k === 'pay' && r.ref !== o.id && !gone.has(r.n)).slice(-5).reverse().map(r => ({ n: r.n, a: r.a, m: r.m || 'cash', t: r.t, bn: r.bn || '' }));
+    return { sum, rows };
+  }
+  /* Из формы «Изменить оплату»: отменить оплату в «Долгах», которая погасила долг этого заказа по ошибке. Так же, как «Отменить» в «Долгах»:
+     долг возвращается, наличные уходят из кассы доставщика, покупатель получает сообщение. Доставщик — только если он ещё и продавец. */
+  async payUndo(u, cour, b) {
+    if (cour && !(await this.isAdmin(u.id))) return json({ error: 'seller_only' }, 403);
+    const id = String(b.id || ''), n = Number(b.n);
+    if (!validId(id) || !Number.isSafeInteger(n)) return json({ error: 'bad_request' }, 400);
+    const o = await this.st.get('o:' + id);
+    if (!o || o.status !== 'done') return json({ error: 'not_found' }, 404);
+    const dp = await this.paidOff(o);
+    if (!dp || !dp.rows.some(r => r.n === n)) return json({ error: 'not_found' }, 404);
+    const r = await this.debtAct(o.uid, 'void', { n, reason: 'Оплата записана по ошибке / Toʻlov xato yozilgan (' + id + ')' }, u, null);
+    if (r.status !== 200) return r;
+    const o2 = await this.st.get('o:' + id), ow = await this.oweOf([o2]);
+    return json({ ok: true, order: Object.assign(adminOrder(await this.bs1(o2)), ow.has(id) ? { owe: ow.get(id) } : {}), dp: await this.paidOff(o2) });
+  }
   async payChangeApi(u, cour, b) {
     // доставщик, который ещё и продавец этой компании (продал сам), меняет оплату как продавец
     if (cour && await this.isAdmin(u.id)) cour = null;
     const res = await this.payChange(String(b.id || ''), b.pay, { id: u.id, name: whoName(u) }, { ack: b.ack === true, cour, probe: b.probe === true });
-    if (res.probe) return json({ ok: true, probe: true, seller: !cour });
+    if (res.probe) return json(Object.assign({ ok: true, probe: true, seller: !cour }, !cour ? { dp: await this.paidOff(res.order) } : {}));
     if (res.err) {
       const st = { not_found: 404, bad_request: 400, bad_pay: 400, not_yours: 403, no_credit: 403 }[res.err] || 409;
-      return json({ error: res.err, warn: res.warn, order: res.order ? adminOrder(await this.bs1(res.order)) : undefined }, st);
+      return json(Object.assign({ error: res.err, warn: res.warn, order: res.order ? adminOrder(await this.bs1(res.order)) : undefined }, res.err === 'same' && !cour ? { dp: await this.paidOff(res.order) } : {}), st);
     }
     const c = res.cid ? await this.crGet(res.cid) : null, ow = await this.oweOf([res.order]);
     return json({ ok: true, order: Object.assign(adminOrder(await this.bs1(res.order)), ow.has(res.order.id) ? { owe: ow.get(res.order.id) } : {}), cash: c ? Number(c.cash) || 0 : undefined });
@@ -5710,6 +5743,8 @@ export class Shop {
     const np = cleanPay(p, total, today);
     if (!np || !p || typeof p !== 'object') return { err: 'bad_pay', order: o };
     if (np.m !== 'credit' && np.m === op.m) return { err: 'same', order: o };
+    // долг → долг с тем же сроком и той же частью, оплаченной сразу: менять нечего (оплату в «Долгах» это не отменяет)
+    if (!probe && np.m === 'credit' && op.m === 'credit' && np.due === op.due && (Number(np.paid) || 0) === (Number(op.paid) || 0) && (np.paid ? np.pm : '') === (op.paid ? op.pm : '')) return { err: 'same', order: o };
     if (!probe && np.m === 'credit' && !(uid && total > 0)) return { err: 'no_buyer', order: o };
     const upd = { ['o:' + id]: o }, warn = {};
 
@@ -6268,6 +6303,11 @@ export class Shop {
       const r = await this.readBody(request, 1000);
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
       return await this.payChangeApi(u, cour, r.body);
+    }
+    if (path === '/api/courier/pay-undo' && method === 'POST') {
+      const r = await this.readBody(request, 1000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      return await this.payUndo(u, cour, r.body);
     }
     if (path === '/api/courier/calls' || path === '/api/courier/calls/del') return await this.callsApi(request, path, method, u, cour);
     if (path === '/api/courier/debts' && method === 'GET') return json(await this.debtList());
