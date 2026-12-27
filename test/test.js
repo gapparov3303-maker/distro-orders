@@ -13670,6 +13670,23 @@ await t('тара и инвентарь: товар с меткой, выдач�
   assert.ok(Array.isArray(mt.items) && mt.t === 0, 'у самого агента тары нет: пустой список');
 });
 
+await t('запуск приложения: функции, которые вызываются при создании S, не берут константы, объявленные ниже S (иначе пустой экран)', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const s0 = html.indexOf('\nconst S={'), s1 = html.indexOf('\n};', s0);
+  assert.ok(s0 > 0 && s1 > s0, 'S найден');
+  const init = html.slice(s0, s1), later = new Set();
+  for (const m of html.slice(s1).matchAll(/\n(?:const|let) ([A-Za-z_$][\w$]*)\s*=/g)) later.add(m[1]);
+  const fns = [...new Set([...init.matchAll(/\b(new[A-Z]\w*)\(\)/g)].map(m => m[1]))];
+  assert.ok(fns.includes('newTara') && fns.includes('newMyTara'), 'newTara и newMyTara вызываются при создании S');
+  for (const f of fns) {
+    const i = html.indexOf('function ' + f + '(');
+    if (i < 0) continue;
+    const body = html.slice(i, html.indexOf('\n', i));
+    const bad = [...body.replace(/'[^']*'/g, "''").matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)(?!\s*:)\b/g)].map(m => m[1]).filter(x => later.has(x) && html.indexOf('\nconst ' + x + '=') > s1);
+    assert.deepEqual(bad, [], f + ' берёт константы, объявленные ниже: ' + bad.join(', '));
+  }
+});
+
 /* ---------- агент: заказ за покупателя из базы и отметки «Был здесь» ---------- */
 await t('агент на экране: «Заказ» в карточке покупателя, своя корзина отложена, заказ уходит на /api/agent/order, «Маршрут на день» в меню', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
