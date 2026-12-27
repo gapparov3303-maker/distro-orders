@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -13666,6 +13667,16 @@ await t('тара и инвентарь: товар с меткой, выдач�
   const ag = await jsonOf(await call('GET', '/api/hub/agent/debts?bid=' + encodeURIComponent(rec.id), { init: iR() }));
   const it = ag.items.find(x => x.d === sid);
   assert.deepEqual([it.t, it.i], [12, 0]);
+  // доставщик: вкладка «Тара» (без журнала, только смотреть) и остаток у заказа в работе
+  const ct = await jsonOf(await callS(sid, 'GET', '/api/courier/tara', { init: iR() }));
+  assert.deepEqual([ct.rows[0].t, ct.rows[0].dt, ct.rows[0].log, ct.late], [12, 20, undefined, 1]);
+  assert.equal((await callS(sid, 'POST', '/api/courier/tara/set', { init: iR(), body: { uid, t: 0, i: 0 } })).status, 404, 'править остаток доставщик не может');
+  const o3 = await st.get('o:' + d1.order.id); o3.status = 'ready'; await st.put('o:' + d1.order.id, o3);
+  const act = (await st.get('act')) || []; if (!act.includes(d1.order.id)) await st.put('act', [d1.order.id].concat(act));
+  const co = (await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.find(x => x.id === d1.order.id);
+  assert.deepEqual(co.trh, { t: 12, i: 0 }, 'доставщик видит, сколько тары сейчас у покупателя');
+  const ao = (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.id === d1.order.id);
+  assert.deepEqual(ao.trh, { t: 12, i: 0 }, 'продавец тоже видит у заказа в работе');
   const mt = await jsonOf(await call('GET', '/api/hub/tara', { init: iR() }));
   assert.ok(Array.isArray(mt.items) && mt.t === 0, 'у самого агента тары нет: пустой список');
 });
@@ -13685,6 +13696,21 @@ await t('запуск приложения: функции, которые вы�
     const bad = [...body.replace(/'[^']*'/g, "''").matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)(?!\s*:)\b/g)].map(m => m[1]).filter(x => later.has(x) && html.indexOf('\nconst ' + x + '=') > s1);
     assert.deepEqual(bad, [], f + ' берёт константы, объявленные ниже: ' + bad.join(', '));
   }
+});
+
+await t('запуск приложения целиком: весь скрипт страницы выполняется без ошибки (заглушки вместо браузера), S создаётся', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8').replace('/*SHARED*/', () => fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8'));
+  const js = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
+  const mk = () => { const f = function () { return mk(); }; return new Proxy(f, { get(tg, k) { if (k === Symbol.toPrimitive) return () => ''; if (k === 'then') return undefined; if (k === 'length') return 0; if (k === 'matches') return false; if (['innerHTML', 'textContent', 'value', 'search', 'hash', 'pathname'].includes(k)) return ''; if (k === 'href') return 'https://x/'; return mk(); }, set() { return true; }, apply() { return mk(); }, construct() { return mk(); } }); };
+  const ctx = { console: { log() {}, error() {}, warn() {} }, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, URLSearchParams, URL, TextEncoder, TextDecoder, Intl };
+  ['document', 'navigator', 'localStorage', 'sessionStorage', 'location', 'history', 'matchMedia', 'fetch', 'requestAnimationFrame', 'getComputedStyle', 'IntersectionObserver', 'MutationObserver', 'ResizeObserver', 'Image', 'CSS', 'performance', 'screen', 'visualViewport', 'crypto', 'addEventListener', 'removeEventListener', 'Telegram', 'scrollTo', 'atob', 'btoa', 'Blob', 'FormData', 'alert', 'confirm'].forEach(k => { ctx[k] = mk(); });
+  ctx.window = ctx; ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(js, ctx, { filename: 'app.html' });
+  assert.equal(vm.runInContext('typeof S==="object"&&S.tara.lateDays', ctx), 14, 'S создан, состояние тары на месте');
+  const r = vm.runInContext("S.did='d1';S.courier={id:'k1'};S.view='courier';S.tara=Object.assign(newTara(),{ok:true,did:'d1',rows:[{uid:5,name:'Ш',org:'Нур',phone:'',t:12,i:2,dt:18,di:0}],t:12,i:2,late:1});[taraHTML(true).includes('Изменить'),taraHTML(false).includes('Изменить'),crTabs().find(x=>x[0]==='tara')[2],trOrderHTML({status:'ready',trh:{t:12,i:2}},'courier')]", ctx);
+  assert.deepEqual([r[0], r[1], r[2]], [false, true, 1], 'у доставщика «Тара» только смотреть, у продавца есть «Изменить»; число на вкладке — давно не возвращают');
+  assert.ok(r[3].includes('Сейчас у покупателя: тара 12 шт., инвентарь 2 шт.'), 'в заказе доставщика остаток покупателя');
 });
 
 /* ---------- агент: заказ за покупателя из базы и отметки «Был здесь» ---------- */
@@ -16926,18 +16952,18 @@ await t('Кольцо из дуг («Продажи и заказы»): прос
 await t('доставка: вкладки в один ряд — Продажа, Заказы (если можно записывать или есть записи), Деньги; значки; старые названия вкладок («Итоги», «Касса», «Должники») ведут в «Деньги»', async () => {
   const names = f => f.crTabs().map(x => x[0]);
   const ru = crEnv('ru');
-  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Продажа'], ['orders', 'Мои заказы'], ['calls', 'По звонку'], ['money', 'Деньги'], ['goals', 'Мои цели']], 'агент: пять вкладок, «Итогов» нет; «Мои заказы» и «Мои цели» есть всегда');
-  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Sotuv', 'Buyurtmalarim', 'Qoʻngʻiroq', 'Pul', 'Maqsadlarim']);
+  assert.deepEqual(ru.crTabs().map(x => x.slice(0, 2)), [['today', 'Продажа'], ['orders', 'Мои заказы'], ['calls', 'По звонку'], ['money', 'Деньги'], ['tara', 'Тара'], ['goals', 'Мои цели']], 'агент: пять вкладок, «Итогов» нет; «Мои заказы» и «Мои цели» есть всегда');
+  assert.deepEqual(crEnv('uz').crTabs().map(x => x[1]), ['Sotuv', 'Buyurtmalarim', 'Qoʻngʻiroq', 'Pul', 'Tara', 'Maqsadlarim']);
   const plain = crEnv('ru', { hub: { me: {} } });
-  assert.deepEqual(names(plain), ['today', 'orders', 'money', 'goals'], 'без права записывать вкладки «По звонку» нет, «Мои заказы» есть');
+  assert.deepEqual(names(plain), ['today', 'orders', 'money', 'tara', 'goals'], 'без права записывать вкладки «По звонку» нет, «Мои заказы» есть');
   plain.S.cr.calls = [{ id: 'q1' }, { id: 'q2' }];
-  assert.deepEqual([names(plain), plain.crTabs()[2][2]], [['today', 'orders', 'calls', 'money', 'goals'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
+  assert.deepEqual([names(plain), plain.crTabs()[2][2]], [['today', 'orders', 'calls', 'money', 'tara', 'goals'], 2], 'но если записи уже есть — вкладка есть, со счётчиком');
   // значки: «Продажа» — заказы без доставщика; «Деньги» — вопросы по сдаче, просрочка и просроченные должники (красный значок)
   const e = crEnv('ru');
   e.S.cr.orders = [crOrd('N-1', 'ready'), crOrd('N-2', 'ready', { crn: 'Азиз' }), crOrd('N-3', 'ready'), crOrd('N-4', 'done'), crOrd('N-5', 'ready', { crn: 'Рустам', mine: true }), crOrd('N-6', 'done', { crn: 'Рустам', mine: true })];
   Object.assign(e.S.cr, { ask: 2, late: 3 }); e.S.cr.dbt.late = 4;
   const tb = e.crTabs();
-  assert.deepEqual([tb[0][2], tb[1][2], tb[3][2], tb[3][3], tb.length], [2, 1, 7, 'warn', 5], 'свободных 2; «Мои заказы» — сколько везу (1); к деньгам 2 вопроса + просрочка + 4 должника = 7');
+  assert.deepEqual([tb[0][2], tb[1][2], tb[3][2], tb[3][3], tb.length], [2, 1, 7, 'warn', 6], 'свободных 2; «Мои заказы» — сколько везу (1); к деньгам 2 вопроса + просрочка + 4 должника = 7');
   e.S.cr.late = 0; e.S.cr.ask = 0; e.S.cr.dbt.late = 0;
   assert.equal(e.crTabs()[3][2], 0, 'всё спокойно — значка нет (ноль не рисуется)');
   // старые названия вкладок
@@ -16969,12 +16995,12 @@ await t('доставка: разделы списком сверху вниз �
   const r = mk('ru');
   const rows = [...r.html.matchAll(/<button type="button" class="hubr" data-act="crtab" data-v="(\w+)"><svg class="mic" data-k="(\w+)"><\/svg><span>([^<]+)<\/span>(?: <span class="badge( bad)?">(\d+)<\/span>)?<svg[^>]*class="chev"/g)].map(m => [m[1], m[2], m[3], m[4] ? 'bad' : '', m[5] || '']);
   assert.ok(r.html.startsWith('<div class="hubl" role="list" aria-label="Разделы">'), 'список разделов');
-  assert.deepEqual(rows, [['today', 'store', 'Продажа', '', '2'], ['orders', 'inbox', 'Мои заказы', '', ''], ['calls', 'clip', 'По звонку', '', '3'], ['money', 'coin', 'Деньги', 'bad', '4'], ['goals', 'target', 'Мои цели', '', '']], 'строки сверху вниз: значок, слово, число (красное у «Денег», как раньше), стрелка');
+  assert.deepEqual(rows, [['today', 'store', 'Продажа', '', '2'], ['orders', 'inbox', 'Мои заказы', '', ''], ['calls', 'clip', 'По звонку', '', '3'], ['money', 'coin', 'Деньги', 'bad', '4'], ['tara', 'crate', 'Тара', '', ''], ['goals', 'target', 'Мои цели', '', '']], 'строки сверху вниз: значок, слово, число (красное у «Денег», как раньше), стрелка');
   assert.deepEqual(r.rec, ['nav'], 'после рисования списка перерисована полоска меню');
   assert.equal(r.els['#ctitle'].textContent, 'Ун', 'на экране компании заголовок — название компании');
   const uz = mk('uz'); assert.ok(uz.html.includes('aria-label="Boʻlimlar"') && ['Sotuv', 'Buyurtmalarim', 'Qoʻngʻiroq', 'Pul', 'Maqsadlarim'].every(w => uz.html.includes('<span>' + w + '</span>')), 'узбекские слова');
   const two = mk('ru', { hub: { me: {} }, cr: { tab: 'hub', calls: [], orders: [], ask: 0, late: 0, dbt: { late: 0 } } });
-  assert.equal((two.html.match(/<button /g) || []).length, 4, 'без права записывать — четыре строки: «Продажа», «Мои заказы», «Деньги» и «Мои цели»');
+  assert.equal((two.html.match(/<button /g) || []).length, 5, 'без права записывать — пять строк: «Продажа», «Мои заказы», «Деньги», «Тара» и «Мои цели»');
   assert.ok(!/class="badge/.test(two.html), 'нет чисел — нет кружков');
   const sec = mk('ru', { cr: { tab: 'calls', calls: [], orders: [], ask: 0, late: 0, dbt: { late: 0 } } });
   assert.equal(sec.html, '', 'в разделе списка нет'); assert.equal(sec.els['#ctitle'].textContent, 'По звонку', 'заголовок — название раздела');
@@ -16984,7 +17010,7 @@ await t('доставка: разделы списком сверху вниз �
   assert.ok(rdUser.includes('Доставка открывается на списке разделов: по строке на раздел во всю ширину, сверху вниз;') && rdUser.includes('Когда открыта форма продажи или записи, списка нет.'), 'README (пользователь): как выглядят разделы доставщика');
   assert.ok(rdDev.includes("экран компании `S.cr.tab='hub'`") && rdDev.includes('`paintCrTabs()` рисует в `#ctabs` список `hubHTML()`') && !rdDev.includes('repSwitchHTML'), 'README (разработчик): hub, paintCrTabs, переключателя отчётов');
   // в коде и в стилях
-  assert.ok(/const CR_IC=\{today:'store',orders:'inbox',calls:'clip',money:'coin',goals:'target'\}/.test(crHtml) && ['store', 'inbox', 'clip', 'coin', 'target'].every(k => new RegExp("\\n\\s*" + k + ":'<|[{,]" + k + ":'<").test(crHtml.slice(crHtml.indexOf('const MIC='), crHtml.indexOf('const MIC=') + 9000))), 'значки есть в наборе MIC');
+  assert.ok(/const CR_IC=\{today:'store',orders:'inbox',calls:'clip',money:'coin',tara:'crate',goals:'target'\}/.test(crHtml) && ['store', 'inbox', 'clip', 'coin', 'crate', 'target'].every(k => new RegExp("\\n\\s*" + k + ":'<|[{,]" + k + ":'<").test(crHtml.slice(crHtml.indexOf('const MIC='), crHtml.indexOf('const MIC=') + 9000))), 'значки есть в наборе MIC');
   const css = crHtml.slice(0, crHtml.indexOf('</style>'));
   assert.ok(/\.hubr\{[^}]*display:flex;align-items:center;[^}]*width:100%;min-width:0;min-height:56px;/.test(css) && /\.hubr \.chev\{/.test(css), 'строка во всю ширину, стрелка справа');
   assert.ok(/\.crseg i,\.crsw i,\.crn1 i\{/.test(css) && /\.crseg i\.w,\.crsw i\.w,/.test(css) && !/crrows/.test(css), 'кружок числа общий, правил .crrows нет');
