@@ -340,6 +340,7 @@ function sanitizeProd(d, old, mod) {
       on: o.on !== false,
       ...(o.hid === true ? { hid: true } : {}),   // продавец скрыл товар: покупатели его не видят, продавцу он виден с пометкой «Скрыт»
       tag: o.tag === 'sale' || o.tag === 'new' ? o.tag : '',
+      ...(o.ret === 't' || o.ret === 'i' ? { ret: o.ret } : {}),   // возвратная тара или инвентарь: идёт с товаром, магазин возвращает
       old: o.tag === 'sale' ? Math.round(clampN(o.old, 0, 1e8, 0)) : 0,
       pv: prev && typeof prev.pv === 'string' ? prev.pv : '',
       pv2: prev && typeof prev.pv2 === 'string' ? prev.pv2 : '',
@@ -502,6 +503,7 @@ function validateOrder(b, cfg, prod, stk, field, rp) {
       }
     }
     const line = { id: it.id, name: it.name, uz: it.uz || '', amount: it.amount, unit: it.unit, price, qty };
+    if (it.ret === 't' || it.ret === 'i') line.ret = it.ret;   // с товаром идёт тара или инвентарь
     if (price < base) line.bp = base;
     if (hasDims(it)) { line.dl = cleanDim(it.dl); line.dw = cleanDim(it.dw); line.dh = cleanDim(it.dh); }
     if (packSize(it, 'box')) line.box = packSize(it, 'box');
@@ -2082,6 +2084,48 @@ function handText(r) {
 const handDesc = r => (r.k === 'ox' ? L('отмена сдачи ', 'topshirishni bekor qilish ') : L('сдача ', 'topshirish ')) + money(r.a);
 const dmy = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) : '';
 /* Как заплатил магазин при выдаче заказа. Не указано — наличные: так было, пока оплата при получении была единственной. null — данные неверны. */
+/* ---------- возвратная тара и инвентарь ----------
+   Залога нет: считаем только штуки у каждого магазина. Два вида: 't' тара, 'i' инвентарь.
+   Товар с меткой ret ('t' или 'i') уходит магазину вместе с тарой или инвентарём.
+   При выдаче доставщик (или продавец) пишет, сколько оставил и сколько пустых забрал: pay.tr = { t: [оставил, забрал], i: [оставил, забрал] }.
+   Остаток магазина лежит в tb:<uid>: { t, i, ft, fi (с какого времени тара лежит у магазина без возврата), at, log }; список таких магазинов в tbx.
+   Остаток не уходит ниже нуля: в заказе (o.trd) хранится то, на сколько он изменился на самом деле, чтобы отмена продажи вернула ровно это. */
+const TR_KINDS = ['t', 'i'];
+const TR_MAX = 100000, TR_LOG = 60, TR_LATE = 14, TR_IDX = 5000;
+const trN = x => { x = Number(x); return Number.isInteger(x) && x >= 0 && x <= TR_MAX ? x : 0; };
+function cleanTr(v) {
+  if (!v || typeof v !== 'object') return null;
+  const out = {};
+  let any = false;
+  for (const k of TR_KINDS) {
+    const a = Array.isArray(v[k]) ? v[k] : [];
+    const l = trN(a[0]), b = trN(a[1]);
+    out[k] = [l, b];
+    if (l || b) any = true;
+  }
+  return any ? out : null;
+}
+const trEmpty = () => ({ t: 0, i: 0, ft: '', fi: '', at: '', log: [] });
+function trNorm(x) {
+  const b = trEmpty();
+  if (x && typeof x === 'object') {
+    b.t = trN(x.t); b.i = trN(x.i);
+    b.ft = typeof x.ft === 'string' ? x.ft : ''; b.fi = typeof x.fi === 'string' ? x.fi : '';
+    b.at = typeof x.at === 'string' ? x.at : '';
+    b.log = Array.isArray(x.log) ? x.log.slice(0, TR_LOG) : [];
+  }
+  return b;
+}
+/* сколько дней тара этого вида лежит у магазина без возврата (0, если её нет) */
+const trDays = (b, k, now) => { const f = b['f' + k], t = Date.parse(f || ''); return b[k] > 0 && Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86400000)) : 0; };
+/* меняет остаток на d штук; back — сколько пустых вернули (возврат сбрасывает «давно не возвращает»). Возвращает, на сколько остаток изменился на самом деле. */
+function trMove(b, k, d, back, nowIso) {
+  const v0 = b[k], v1 = Math.max(0, Math.min(TR_MAX, v0 + d));
+  b[k] = v1;
+  if (v1 === 0) b['f' + k] = '';
+  else if (v0 === 0 || back > 0 || !b['f' + k]) b['f' + k] = nowIso;
+  return v1 - v0;
+}
 function cleanPay(p, total, today) {
   if (p === undefined || p === null) return { m: 'cash' };
   if (typeof p !== 'object') return null;
@@ -3515,6 +3559,19 @@ export class Shop {
         ledger = 'moved';
       }
     }
+    // тара и инвентарь заготовки переходят к настоящему аккаунту (складываются с его остатком)
+    const tf = await this.st.get('tb:' + from);
+    if (tf) {
+      const a = trNorm(tf), b = trNorm(await this.st.get('tb:' + to));
+      for (const k of TR_KINDS) { if (a[k] > 0 && (!b['f' + k] || (a['f' + k] && a['f' + k] < b['f' + k]))) b['f' + k] = a['f' + k]; b[k] = Math.min(TR_MAX, b[k] + a[k]); }
+      if (String(a.at) > String(b.at)) b.at = a.at;
+      b.log = a.log.concat(b.log).sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, TR_LOG);
+      upd['tb:' + to] = b;
+      del.push('tb:' + from);
+      const tbx = ((await this.st.get('tbx')) || []).filter(x => x !== from);
+      if (!tbx.includes(to)) tbx.push(to);
+      upd.tbx = tbx;
+    }
     const keys = Object.keys(upd);
     for (let i = 0; i < keys.length; i += 100) {
       const part = {};
@@ -3689,8 +3746,8 @@ export class Shop {
     if (path === '/__/agent-debt') {
       const uid = Number(b.uid), k = String(b.k || '');
       if (!Number.isSafeInteger(uid) || uid <= 0 || !AGK_RE.test(k)) return json({ error: 'bad_request' }, 400);
-      const lh = await this.st.get('lh:' + uid), c = await this.st.get('agc:' + k);
-      return json({ bal: lh ? Number(lh.bal) || 0 : 0, cash: c ? Number(c.cash) || 0 : 0 });
+      const lh = await this.st.get('lh:' + uid), c = await this.st.get('agc:' + k), tb = await this.trGet(uid);
+      return json({ bal: lh ? Number(lh.bal) || 0 : 0, cash: c ? Number(c.cash) || 0 : 0, t: tb.t, i: tb.i });
     }
     // вход своего агента по ссылке-приглашению: «/start g_<дистрибьютор>_<ключ>» разбирает площадка
     if (path === '/__/sagent-join') {
@@ -3732,6 +3789,12 @@ export class Shop {
       return json({ ok: true, courier: { id: c.id, name: c.name } });
     }
     if (path === '/__/off') { if (b.off) await this.st.put('off', 1); else await this.st.delete('off'); return json({ ok: true }); }
+    if (path === '/__/my-tara') {
+      const uid = Number(b.uid);
+      if (!Number.isSafeInteger(uid)) return json({ error: 'bad_request' }, 400);
+      const tb = await this.trGet(uid);
+      return json({ t: tb.t, i: tb.i, at: tb.at, has: !!tb.at });
+    }
     if (path === '/__/my-debt') {
       const uid = Number(b.uid);
       if (!Number.isSafeInteger(uid)) return json({ error: 'bad_request' }, 400);
@@ -4042,6 +4105,14 @@ export class Shop {
         return json({ stats: await this.dlvStats('', Number(q.get('days')), Number(q.get('lim'))) });
       }
       if (path === '/api/admin/debts' && method === 'GET') return json(await this.debtList());
+      if (path === '/api/admin/tara' && method === 'GET') return json(await this.trList());
+      if (path === '/api/admin/tara/set' && method === 'POST') {
+        const r = await this.readBody(request, 500);
+        if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
+        const res = await this.trSet(r.body, { id: uid, name: whoName(u) });
+        if (res.err) return json({ error: res.err }, res.err === 'not_found' ? 404 : 400);
+        return json(await this.trList());
+      }
       if (path === '/api/admin/agent-cash' && method === 'GET') return json(await this.agCashList());
       // новые точки, которые добавили свои агенты: продавец проверяет и принимает
       if (path === '/api/admin/agent-points' && method === 'GET') return json(await this.agPoints());
@@ -5279,6 +5350,13 @@ export class Shop {
       if (to === 'done') {
         o.pay = payRec;
         o.dk = cour ? 'c' : 's';   // кто выдал: доставщик (деньги у него) или продавец — нужно смене оплаты
+        // тара и инвентарь: сколько оставили магазину и сколько пустых забрали
+        const trv = cleanTr(pay && pay.tr);
+        if (trv && o.uid) {
+          o.tr = trv;
+          const tp = await this.trApply(o.uid, o, by, 1);
+          Object.assign(upd, tp.put);
+        }
         await this.dlAdd(upd, o);   // журнал «Итогов» доставки: в том же put, что и сам заказ
         const total = Number(o.total) || 0;
         if (!prepaid && payRec.m === 'credit' && o.uid && total > 0) {
@@ -5993,6 +6071,8 @@ export class Shop {
       const cl = await this.getClient(uid);
       if (cl) { cl.ds = Math.max(0, cl.ds - 1); cl.sum = Math.max(0, cl.sum - total); cl.n = Math.max(0, cl.n - 1); upd['c:' + uid] = cl; }
     }
+    // --- тара и инвентарь: остаток магазина возвращается к тому, что был до этой выдачи
+    if (done && uid && o.trd) Object.assign(upd, (await this.trApply(uid, o, by, -1)).put);
 
     // --- склад: проданное возвращается; при стирании записи журнала этого заказа убираются
     {
@@ -6650,6 +6730,61 @@ export class Shop {
   }
 
   /* --- журнал расчётов с магазинами (долги) --- */
+  /* ---------- тара и инвентарь у магазинов ---------- */
+  async trGet(uid) { return trNorm(await this.st.get('tb:' + uid)); }
+  /* sign 1: выдача заказа o (o.tr: оставил и забрал); -1: отмена этой выдачи (возвращает ровно o.trd). Отдаёт ключи для put; o.trd записывается в сам заказ. */
+  async trApply(uid, o, by, sign) {
+    const b = await this.trGet(uid), nowIso = new Date().toISOString(), put = {}, d = {};
+    let moved = false;
+    for (const k of TR_KINDS) {
+      if (sign > 0) {
+        const a = (o.tr && o.tr[k]) || [0, 0];
+        d[k] = trMove(b, k, a[0] - a[1], a[1], nowIso);
+      } else d[k] = trMove(b, k, -(Number(o.trd && o.trd[k]) || 0), 0, nowIso);
+      if (d[k]) moved = true;
+    }
+    if (sign > 0) o.trd = d; else delete o.trd;
+    b.at = nowIso;
+    b.log.unshift({ at: nowIso, k: sign > 0 ? 'g' : 'v', o: o.id, t: sign > 0 ? (o.tr && o.tr.t) || [0, 0] : d.t, i: sign > 0 ? (o.tr && o.tr.i) || [0, 0] : d.i, bn: (by && by.name) || '' });
+    b.log = b.log.slice(0, TR_LOG);
+    put['tb:' + uid] = b;
+    if (moved || sign > 0) {
+      const idx = (await this.st.get('tbx')) || [];
+      if (!idx.includes(uid) && idx.length < TR_IDX) put.tbx = idx.concat([uid]);
+    }
+    return { put };
+  }
+  /* «Тара» у продавца: все магазины, у которых что-то лежит или лежало, с остатком и сколько дней не возвращают */
+  async trList() {
+    const idx = (await this.st.get('tbx')) || [], now = Date.now();
+    const recs = await this.getMany(idx.map(u => 'tb:' + u)), cls = await this.getMany(idx.map(u => 'c:' + u));
+    const rows = [];
+    idx.forEach(uid => {
+      const b = trNorm(recs.get('tb:' + uid)), c = cls.get('c:' + uid) || {};
+      rows.push({ uid, name: c.name || '', org: c.org || '', phone: c.phone || '', addr: (c.addrs || [])[0] || '', t: b.t, i: b.i, dt: trDays(b, 't', now), di: trDays(b, 'i', now), at: b.at, log: b.log.slice(0, 10) });
+    });
+    rows.sort((a, b) => Math.max(b.dt, b.di) - Math.max(a.dt, a.di) || (b.t + b.i) - (a.t + a.i));
+    return { rows, t: rows.reduce((s, r) => s + r.t, 0), i: rows.reduce((s, r) => s + r.i, 0), late: rows.filter(r => Math.max(r.dt, r.di) >= TR_LATE).length, lateDays: TR_LATE };
+  }
+  /* продавец поправляет остаток магазина (например, тара была у магазина ещё до учёта в приложении) */
+  async trSet(b, by) {
+    const uid = Number(b && b.uid);
+    if (!Number.isSafeInteger(uid) || uid <= 0) return { err: 'bad_request' };
+    const t = Number(b.t), i = Number(b.i);
+    if (![t, i].every(x => Number.isInteger(x) && x >= 0 && x <= TR_MAX)) return { err: 'bad_request' };
+    const idx = (await this.st.get('tbx')) || [];
+    if (!idx.includes(uid) && !(await this.getClient(uid))) return { err: 'not_found' };
+    const r = await this.trGet(uid), nowIso = new Date().toISOString(), put = {};
+    const d = { t: t - r.t, i: i - r.i };
+    for (const k of TR_KINDS) trMove(r, k, d[k], 0, nowIso);
+    r.at = nowIso;
+    r.log.unshift({ at: nowIso, k: 'fix', t: d.t, i: d.i, bn: (by && by.name) || '' });
+    r.log = r.log.slice(0, TR_LOG);
+    put['tb:' + uid] = r;
+    if (!idx.includes(uid)) { if (idx.length >= TR_IDX) return { err: 'full' }; put.tbx = idx.concat([uid]); }
+    await this.st.put(put);
+    return { ok: true };
+  }
   async lgLoad(uid) {
     const lg = await this.st.get('lg:' + uid), lh = await this.st.get('lh:' + uid);
     return { lg: lg && Array.isArray(lg.rows) ? lg : { rows: [], base: null, seq: 0 }, lh: lh && typeof lh === 'object' ? lh : null };
@@ -8312,7 +8447,7 @@ export class Hub {
       if (!recs.has(d)) continue;
       try {
         const r = await shopCall(this.env, d, '/__/agent-debt', { uid, k });
-        if (r && r.ok && r.data) items.push({ d, name: recs.get(d).name || '', bal: Number(r.data.bal) || 0, cash: Number(r.data.cash) || 0 });
+        if (r && r.ok && r.data) items.push({ d, name: recs.get(d).name || '', bal: Number(r.data.bal) || 0, cash: Number(r.data.cash) || 0, t: Number(r.data.t) || 0, i: Number(r.data.i) || 0 });
         else items.push({ d, name: recs.get(d).name || '', err: 1 });
       } catch (e) { items.push({ d, name: recs.get(d).name || '', err: 1 }); }
     }
@@ -9261,6 +9396,20 @@ export class Hub {
     }
 
     // долг магазина по всем дистрибьюторам, у которых он заказывал; full=1 добавляет заказы, оплаты и контакты
+    // «Тара и инвентарь» магазина: сколько штук лежит у него от каждой компании, где он покупал
+    if (path === '/api/hub/tara' && method === 'GET') {
+      const all = await this.allRecs();
+      const list = (await this.userShops(uid)).filter(did => all.some(x => x.id === did));
+      const got = await Promise.all(list.map(async did => {
+        try {
+          const r = await shopCall(this.env, did, '/__/my-tara', { uid });
+          const rec = all.find(x => x.id === did);
+          return r.ok && r.data && r.data.has ? { did, shopName: rec ? rec.name : did, t: Number(r.data.t) || 0, i: Number(r.data.i) || 0 } : null;
+        } catch (e) { return null; }
+      }));
+      const items = got.filter(Boolean).sort((a, b) => (b.t + b.i) - (a.t + a.i));
+      return json({ items, t: items.reduce((s, x) => s + x.t, 0), i: items.reduce((s, x) => s + x.i, 0) });
+    }
     if (path === '/api/hub/debts' && method === 'GET') {
       const full = new URL(request.url).searchParams.get('full') === '1';
       const all = await this.allRecs();
