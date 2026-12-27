@@ -3688,7 +3688,8 @@ function trOrderHTML(o){
 const trPcs=n=>n+' '+L('шт.','dona');
 
 /* продавец: вкладка «Тара» */
-function newTara(){return {ok:false,did:'',rows:[],t:0,i:0,late:0,lateDays:TR_LATE_D,open:null,form:{t:'',i:''},busy:false,flt:'all'}}
+/* newTara и newMyTara вызываются при создании S, раньше, чем объявлены константы ниже: внутри только числа и строки */
+function newTara(){return {ok:false,did:'',rows:[],t:0,i:0,late:0,lateDays:14,open:null,form:{t:'',i:''},busy:false,flt:'all'}}
 async function loadTara(){
   if(!S.admin||!S.did)return;
   const did=S.did,r=await api('GET','/api/admin/tara');
