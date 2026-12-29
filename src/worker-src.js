@@ -6406,6 +6406,14 @@ export class Shop {
         return await this.debtAct(duid, dm[2], r.body, u, cour);
       }
     }
+    // доставщик дописывает или исправляет тару в своём выданном заказе: сколько оставил и сколько забрал пустых
+    if (path === '/api/courier/tara-fix' && method === 'POST') {
+      const r = await this.readBody(request, 1000);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      const res = await this.trFixOrder(String(r.body.id || ''), r.body.tr, cour, { id: uid, name: whoName(u) });
+      if (res.err) return json({ error: res.err }, res.err === 'not_found' ? 404 : res.err === 'not_yours' ? 403 : res.err === 'bad_request' ? 400 : 409);
+      return json({ order: this.cview(await this.bs1(res.order), cour), trh: res.trh });
+    }
     const om = path.match(/^\/api\/courier\/(take|release|done)$/);
     if (om && method === 'POST') {
       const r = await this.readBody(request, 2000);
@@ -6765,6 +6773,29 @@ export class Shop {
     const m = uids.length ? await this.getMany(uids.map(u => 'tb:' + u)) : new Map(), out = {};
     uids.forEach(u => { const b = trNorm(m.get('tb:' + u)); out[u] = { t: b.t, i: b.i }; });
     return out;
+  }
+  /* Тара в уже выданном заказе: прежняя запись заказа (o.trd) снимается с остатка покупателя, новая (оставил, забрал) ставится.
+     Остаток, список «Тара» у продавца и доставщика и строка в заказе меняются вместе. Всё по нулям — запись тары из заказа убирается. */
+  async trFixOrder(id, trIn, cour, by) {
+    const o = /^[A-Za-z0-9-]{1,24}$/.test(id) ? await this.st.get('o:' + id) : null;
+    if (!o) return { err: 'not_found' };
+    if (!cour || o.cr !== cour.id) return { err: 'not_yours' };
+    if (o.status !== 'done' || o.vd) return { err: 'bad_state' };
+    if (!o.uid) return { err: 'no_buyer' };
+    if (!trIn || typeof trIn !== 'object') return { err: 'bad_request' };
+    const tr = cleanTr(trIn), nowIso = new Date().toISOString(), b = await this.trGet(o.uid), d = {}, old = o.tr || null;
+    for (const k of TR_KINDS) trMove(b, k, -(Number(o.trd && o.trd[k]) || 0), 0, nowIso);   // снимаем прежнюю запись заказа
+    for (const k of TR_KINDS) { const a = (tr && tr[k]) || [0, 0]; d[k] = trMove(b, k, a[0] - a[1], a[1], nowIso); }
+    if (tr) { o.tr = tr; o.trd = d; } else { delete o.tr; delete o.trd; }
+    o.tre = { at: nowIso, bn: by.name || '' };   // кто и когда исправил тару
+    b.at = nowIso;
+    b.log.unshift({ at: nowIso, k: 'e', o: o.id, t: tr ? tr.t : [0, 0], i: tr ? tr.i : [0, 0], was: old ? { t: old.t, i: old.i } : null, bn: by.name || '' });
+    b.log = b.log.slice(0, TR_LOG);
+    const put = { ['o:' + o.id]: o, ['tb:' + o.uid]: b };
+    const idx = (await this.st.get('tbx')) || [];
+    if (!idx.includes(o.uid) && idx.length < TR_IDX) put.tbx = idx.concat([o.uid]);
+    await this.st.put(put);
+    return { order: o, trh: { t: b.t, i: b.i } };
   }
   /* «Тара» у продавца: все магазины, у которых что-то лежит или лежало, с остатком и сколько дней не возвращают */
   async trList() {

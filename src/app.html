@@ -3686,9 +3686,37 @@ function trOrderHTML(o,m){
   if(o.trh&&(m==='seller'||m==='courier')&&o.status!=='done'&&o.status!=='cancelled')return '<div class="pmute trl">📦 '+esc(trNowTxt(o.trh))+'</div>';
   if(!o.tr||o.vd)return '';
   const parts=['t','i'].filter(k=>o.tr[k]&&(o.tr[k][0]||o.tr[k][1])).map(k=>esc(trName(k))+': '+L('оставили ','qoldirildi ')+o.tr[k][0]+', '+L('забрали ','olindi ')+o.tr[k][1]);
-  return parts.length?'<div class="pmute trl">📦 '+parts.join(' · ')+'</div>':'';
+  return parts.length?'<div class="pmute trl">📦 '+parts.join(' · ')+(o.tre?' · '+L('исправлено','tuzatildi'):'')+'</div>':'';
 }
 const trPcs=n=>n+' '+L('шт.','dona');
+/* «Тара» в выданном заказе доставщика: дописать или исправить, сколько оставил и забрал. Остаток покупателя пересчитывает сервер. */
+const trFixBtn=o=>o.vd?'':'<button type="button" class="btn ghost sm" data-act="trfix" data-id="'+esc(o.id)+'">📦 '+L('Тара','Tara')+'</button>';
+function trFixOpen(id){
+  const o=crOrd(id);if(!o)return;
+  const st=o.tr?{t:[o.tr.t[0],o.tr.t[1]],i:[o.tr.i[0],o.tr.i[1]]}:trFromItems(o.items);
+  S.cr.trf={id,st,busy:false};paintCourier();if(S.cr.tab==='orders')paintCrMy();
+}
+function trFixHTML(o){
+  const f=S.cr.trf,dis=f.busy?' disabled':'';
+  return '<div class="payb">'+trBlockHTML(f.st,'trf',dis,o.trh)
+    +hintD('Впишите, сколько на самом деле оставили и забрали в этом заказе. Остаток покупателя пересчитается.','Bu buyurtmada aslida nechta qoldirilgani va olinganini yozing. Xaridor qoldigʻi qayta hisoblanadi.')
+    +'<div class="pyrow"><button type="button" class="btn sm" data-act="trfixgo" data-id="'+esc(o.id)+'"'+dis+'>'+(f.busy?L('Сохраняем…','Saqlanmoqda…'):L('Сохранить','Saqlash'))+'</button><button type="button" class="btn ghost sm" data-act="trfixx">'+L('Отмена','Bekor qilish')+'</button></div></div>';
+}
+async function trFixGo(id){
+  const f=S.cr.trf;if(!f||f.id!==id||f.busy)return;
+  f.busy=true;paintCourier();if(S.cr.tab==='orders')paintCrMy();
+  const r=await api('POST','/api/courier/tara-fix',{id,tr:{t:[f.st.t[0],f.st.t[1]],i:[f.st.i[0],f.st.i[1]]}});
+  if(S.cr.trf!==f)return;
+  f.busy=false;
+  if(r.ok&&r.data&&r.data.order){
+    S.cr.trf=null;
+    const n=r.data.order,put=l=>l.map(x=>x.id===n.id?Object.assign({},x,n):x);
+    S.cr.orders=put(S.cr.orders);if(S.cr.my&&S.cr.my.data)S.cr.my.data.orders=put(S.cr.my.data.orders||[]);
+    toast(L('Тара записана. ','Tara yozildi. ')+(r.data.trh?trNowTxt(r.data.trh):''));
+    loadCrTara();
+  }else toast(r.data&&r.data.error==='bad_state'?L('Заказ отменён или ещё не выдан','Buyurtma bekor qilingan yoki hali topshirilmagan'):r.data&&r.data.error==='not_yours'?L('Этот заказ не ваш','Bu buyurtma sizniki emas'):L('Не получилось. Проверьте соединение и попробуйте ещё раз.','Boʻlmadi. Ulanishni tekshirib, qayta urining.'));
+  paintCourier();if(S.cr.tab==='orders')paintCrMy();
+}
 
 /* продавец: вкладка «Тара» */
 /* newTara и newMyTara вызываются при создании S, раньше, чем объявлены константы ниже: внутри только числа и строки */
@@ -3739,7 +3767,7 @@ function taraHTML(ro){
         +'<label for="trf-i">'+esc(trName('i'))+'</label><input type="number" id="trf-i" data-trf="i" inputmode="numeric" min="0" max="100000" step="1" value="'+esc(T.form.i)+'"'+dis+'></div>'
         +hintD('Сколько штук сейчас у покупателя на самом деле. Например, тара была у него ещё до учёта в приложении.','Hozir xaridorda aslida necha dona bor. Masalan, tara ilovada hisob boshlanishidan oldin ham bor edi.')
         +'<div class="pyrow"><button type="button" class="btn sm" data-act="trsave" data-uid="'+r.uid+'"'+dis+'>'+(T.busy?L('Сохраняем…','Saqlanmoqda…'):L('Сохранить','Saqlash'))+'</button><button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'">'+L('Отмена','Bekor qilish')+'</button></div>';
-      if(r.log&&r.log.length)x+='<div class="trlog">'+r.log.map(e=>'<div class="dmeta">'+esc(jrDate(e.at))+' · '+(e.k==='g'?esc(e.o||'')+' · '+['t','i'].filter(k=>e[k]&&(e[k][0]||e[k][1])).map(k=>esc(trName(k))+' +'+e[k][0]+' / −'+e[k][1]).join(', '):e.k==='v'?L('Продажа отменена','Sotuv bekor qilindi')+' '+esc(e.o||''):L('Поправили остаток','Qoldiq tuzatildi'))+(e.bn?' · '+esc(e.bn):'')+'</div>').join('')+'</div>';
+      if(r.log&&r.log.length)x+='<div class="trlog">'+r.log.map(e=>'<div class="dmeta">'+esc(jrDate(e.at))+' · '+(e.k==='e'?L('Исправили тару в заказе ','Buyurtmada tara tuzatildi ')+esc(e.o||'')+' · ':'')+(e.k==='g'||e.k==='e'?(e.k==='g'?esc(e.o||'')+' · ':'')+['t','i'].filter(k=>e[k]&&(e[k][0]||e[k][1])).map(k=>esc(trName(k))+' +'+e[k][0]+' / −'+e[k][1]).join(', '):e.k==='v'?L('Продажа отменена','Sotuv bekor qilindi')+' '+esc(e.o||''):L('Поправили остаток','Qoldiq tuzatildi'))+(e.bn?' · '+esc(e.bn):'')+'</div>').join('')+'</div>';
     }
     return x+'</div>';
   }).join('');
@@ -4213,7 +4241,7 @@ function courierOpen(tab){
   if(tab==='cash'||tab==='debts'||tab==='turn'){S.cr.mt=tab;tab='money'}   // кнопки внутри «Денег» и прежние названия вкладок (старые ссылки, шаги «Назад»)
   else if(tab==='stats'){S.cr.mt='turn';tab='money'}   // бывшая вкладка «Итоги» теперь кнопка «Оборот» внутри «Денег»
   if(!['hub','today','orders','calls','money','tara','goals'].includes(tab))tab='hub';
-  S.cr.tab=tab;S.cr.pay=null;S.cr.dbt.open=null;S.cr.dbt.det=null;
+  S.cr.tab=tab;S.cr.pay=null;S.cr.trf=null;S.cr.dbt.open=null;S.cr.dbt.det=null;
   if(S.view!=='courier')go('courier');
   else{paintCrTabs();paintCourier();window.scrollTo(0,0)}
   if(tab==='money'){loadCrDebts();loadCrCash();loadCrStats();loadCrCalls()}   // «Сейчас»: наличные на руках и долги; «За период»: оборот и записанные заказы для кольца
@@ -4293,7 +4321,7 @@ function crTodayHTML(){
   return h;
 }
 function courierActs(o){
-  if(o.mine&&o.status==='done')return pcOn(o)?payBlockHTML(o):crInvBtns(o)+pcBtn(o)+(o.fs?svBtn(o,'courier'):'');
+  if(o.mine&&o.status==='done')return pcOn(o)?payBlockHTML(o):S.cr.trf&&S.cr.trf.id===o.id?trFixHTML(o):crInvBtns(o)+pcBtn(o)+trFixBtn(o)+(o.fs?svBtn(o,'courier'):'');
   if(o.fs&&o.mine&&o.status==='cancelled')return svBtn(o,'courier');
   if(o.status!=='ready')return '';
   if(o.mine){
@@ -11741,6 +11769,9 @@ document.addEventListener('click',e=>{
   else if(a==='adopen')adOpen(t.dataset.id)
   else if(a==='adpx'){S.adp=null;adSheet()}
   else if(a==='adtara')adOpen(t.dataset.id,'tara')
+  else if(a==='trfix')trFixOpen(t.dataset.id)
+  else if(a==='trfixgo')trFixGo(t.dataset.id)
+  else if(a==='trfixx'){S.cr.trf=null;paintCourier();if(S.cr.tab==='orders')paintCrMy()}
   else if(a==='tropen')taraOpen(Number(t.dataset.uid))
   else if(a==='trsave')taraSave(Number(t.dataset.uid))
   else if(a==='trflt'){S.tara.flt=t.dataset.v;S.tara.open=null;if(S.view==='courier')paintCourier();else paintSeller()}
@@ -12358,7 +12389,7 @@ document.addEventListener('input',e=>{
   else if(t.dataset.cm!==undefined)S.cm[t.dataset.cm]=t.value;
   else if(t.dataset.cmo!==undefined){const f=S.cm.ow[t.dataset.did]||(S.cm.ow[t.dataset.did]={a:'',note:'',open:true});f[t.dataset.cmo]=t.value}
   else if(t.dataset.ad!==undefined&&S.adp)S.adp.amt[t.dataset.ad]=t.value;
-  else if(t.dataset.tr!==undefined){const st=t.dataset.tr==='onstr'?S.ons.tr:(curPay()||{}).tr;if(st&&st[t.dataset.k])st[t.dataset.k][Number(t.dataset.j)?1:0]=trVal(t.value)}
+  else if(t.dataset.tr!==undefined){const st=t.dataset.tr==='onstr'?S.ons.tr:t.dataset.tr==='trf'?(S.cr.trf||{}).st:(curPay()||{}).tr;if(st&&st[t.dataset.k])st[t.dataset.k][Number(t.dataset.j)?1:0]=trVal(t.value)}
   else if(t.dataset.trf!==undefined)S.tara.form[t.dataset.trf]=t.value;
   else if(t.dataset.sgtake!==undefined)S.sg.take[t.dataset.sgtake]=t.value;
   else if(t.dataset.bq!==undefined){S.base.q=t.value;clearTimeout(S.base.qt);S.base.qt=setTimeout(()=>loadBase(true),350)}
