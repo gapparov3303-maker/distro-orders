@@ -6396,6 +6396,14 @@ export class Shop {
     if (path === '/api/courier/debts' && method === 'GET') return json(await this.debtList());
     // «Тара» доставщика: у кого сколько тары и инвентаря и сколько дней не возвращают (только смотреть, править остаток может продавец)
     if (path === '/api/courier/tara' && method === 'GET') { const r = await this.trList(); r.rows.forEach(x => { delete x.log; }); return json(r); }
+    // доставщик собирает пустую тару по списку «Тара»: «Забрал» уменьшает остаток покупателя (не больше, чем числится)
+    if (path === '/api/courier/tara-take' && method === 'POST') {
+      const r = await this.readBody(request, 500);
+      if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
+      const res = await this.trTake(r.body, { id: uid, name: whoName(u) });
+      if (res.err) return json({ error: res.err, t: res.t, i: res.i }, res.err === 'not_found' ? 404 : res.err === 'too_many' ? 409 : 400);
+      const l = await this.trList(); l.rows.forEach(x => { delete x.log; }); return json(l);
+    }
     const dm = path.match(/^\/api\/courier\/debts\/(\d{1,15})(?:\/(pay|remind))?$/);
     if (dm) {
       const duid = Number(dm[1]);
@@ -6808,6 +6816,21 @@ export class Shop {
     });
     rows.sort((a, b) => Math.max(b.dt, b.di) - Math.max(a.dt, a.di) || (b.t + b.i) - (a.t + a.i));
     return { rows, t: rows.reduce((s, r) => s + r.t, 0), i: rows.reduce((s, r) => s + r.i, 0), late: rows.filter(r => Math.max(r.dt, r.di) >= TR_LATE).length, lateDays: TR_LATE };
+  }
+  /* доставщик забрал у покупателя пустую тару и инвентарь без заказа: остаток уменьшается, «давно не возвращает» сбрасывается */
+  async trTake(b, by) {
+    const uid = Number(b && b.uid), t = Number(b && b.t), i = Number(b && b.i);
+    if (!Number.isSafeInteger(uid) || uid <= 0 || ![t, i].every(x => Number.isInteger(x) && x >= 0 && x <= TR_MAX) || t + i === 0) return { err: 'bad_request' };
+    if (!((await this.st.get('tbx')) || []).includes(uid)) return { err: 'not_found' };
+    const r = await this.trGet(uid);
+    if (t > r.t || i > r.i) return { err: 'too_many', t: r.t, i: r.i };
+    const nowIso = new Date().toISOString();
+    trMove(r, 't', -t, t, nowIso); trMove(r, 'i', -i, i, nowIso);
+    r.at = nowIso;
+    r.log.unshift({ at: nowIso, k: 'take', t: [0, t], i: [0, i], bn: (by && by.name) || '' });
+    r.log = r.log.slice(0, TR_LOG);
+    await this.st.put('tb:' + uid, r);
+    return { ok: true };
   }
   /* продавец поправляет остаток магазина (например, тара была у магазина ещё до учёта в приложении) */
   async trSet(b, by) {
