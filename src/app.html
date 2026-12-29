@@ -3726,7 +3726,7 @@ async function trFixGo(id){
 
 /* продавец: вкладка «Тара» */
 /* newTara и newMyTara вызываются при создании S, раньше, чем объявлены константы ниже: внутри только числа и строки */
-function newTara(){return {ok:false,did:'',rows:[],t:0,i:0,late:0,lateDays:14,open:null,form:{t:'',i:''},busy:false,flt:'all'}}
+function newTara(){return {ok:false,did:'',rows:[],t:0,i:0,late:0,lateDays:14,open:null,take:null,form:{t:'',i:''},busy:false,flt:'all'}}
 async function loadTara(){
   if(!S.admin||!S.did)return;
   const did=S.did,r=await api('GET','/api/admin/tara');
@@ -3765,19 +3765,45 @@ function taraHTML(ro){
     const d=Math.max(r.dt,r.di),late=d>=ld,open=T.open===r.uid,dis=T.busy?' disabled':'';
     const nmr=r.org||r.name||L('Покупатель','Xaridor');
     let x='<div class="card tcard'+(late?' late':'')+'"><div class="hrow"><div><b>'+esc(nmr)+'</b>'+(r.org&&r.name?'<div class="dmeta">'+esc(r.name)+'</div>':'')+(r.phone?'<div class="dmeta">'+esc(r.phone)+'</div>':'')+'</div>'
-      +(ro?'':'<button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'" aria-expanded="'+open+'">'+L('Изменить','Oʻzgartirish')+'</button>')+'</div>'
+      +(ro?'<button type="button" class="btn sm" data-act="trtake" data-uid="'+r.uid+'" aria-expanded="'+(T.take===r.uid)+'"'+(r.t+r.i>0?'':' disabled')+'>'+L('Забрал','Oldim')+'</button>':'<button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'" aria-expanded="'+open+'">'+L('Изменить','Oʻzgartirish')+'</button>')+'</div>'
       +'<div class="trn"><span>'+esc(trName('t'))+': <b>'+trPcs(r.t)+'</b></span><span>'+esc(trName('i'))+': <b>'+trPcs(r.i)+'</b></span></div>'
       +(r.t+r.i>0?'<div class="dmeta'+(late?' bad':'')+'">'+(d>0?L('Не возвращает '+d+' дн.',d+' kun qaytarmaydi'):L('Возвращал сегодня или тара новая','Bugun qaytargan yoki tara yangi'))+'</div>':'<div class="dmeta">'+L('Всё вернул','Hammasini qaytardi')+'</div>');
+    if(ro&&T.take===r.uid){
+      x+='<div class="pyrow"><label for="trk-t">'+esc(trName('t'))+'</label><input type="number" id="trk-t" data-trk="t" inputmode="numeric" min="0" max="'+r.t+'" step="1" value="'+esc(T.form.t)+'"'+dis+'>'
+        +'<label for="trk-i">'+esc(trName('i'))+'</label><input type="number" id="trk-i" data-trk="i" inputmode="numeric" min="0" max="'+r.i+'" step="1" value="'+esc(T.form.i)+'"'+dis+'></div>'
+        +hintD('Сколько пустых забрали у покупателя. Больше, чем у него числится, записать нельзя.','Xaridordan nechta boʻsh olindi. Unda hisoblangandan koʻp yozib boʻlmaydi.')
+        +'<div class="pyrow"><button type="button" class="btn sm" data-act="trtakego" data-uid="'+r.uid+'"'+dis+'>'+(T.busy?L('Записываем…','Yozilmoqda…'):L('Записать','Yozish'))+'</button><button type="button" class="btn ghost sm" data-act="trtake" data-uid="'+r.uid+'">'+L('Отмена','Bekor qilish')+'</button></div>';
+    }
     if(open&&!ro){
       x+='<div class="pyrow"><label for="trf-t">'+esc(trName('t'))+'</label><input type="number" id="trf-t" data-trf="t" inputmode="numeric" min="0" max="100000" step="1" value="'+esc(T.form.t)+'"'+dis+'>'
         +'<label for="trf-i">'+esc(trName('i'))+'</label><input type="number" id="trf-i" data-trf="i" inputmode="numeric" min="0" max="100000" step="1" value="'+esc(T.form.i)+'"'+dis+'></div>'
         +hintD('Сколько штук сейчас у покупателя на самом деле. Например, тара была у него ещё до учёта в приложении.','Hozir xaridorda aslida necha dona bor. Masalan, tara ilovada hisob boshlanishidan oldin ham bor edi.')
         +'<div class="pyrow"><button type="button" class="btn sm" data-act="trsave" data-uid="'+r.uid+'"'+dis+'>'+(T.busy?L('Сохраняем…','Saqlanmoqda…'):L('Сохранить','Saqlash'))+'</button><button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'">'+L('Отмена','Bekor qilish')+'</button></div>';
-      if(r.log&&r.log.length)x+='<div class="trlog">'+r.log.map(e=>'<div class="dmeta">'+esc(jrDate(e.at))+' · '+(e.k==='e'?L('Исправили тару в заказе ','Buyurtmada tara tuzatildi ')+esc(e.o||'')+' · ':'')+(e.k==='g'||e.k==='e'?(e.k==='g'?esc(e.o||'')+' · ':'')+['t','i'].filter(k=>e[k]&&(e[k][0]||e[k][1])).map(k=>esc(trName(k))+' +'+e[k][0]+' / −'+e[k][1]).join(', '):e.k==='v'?L('Продажа отменена','Sotuv bekor qilindi')+' '+esc(e.o||''):L('Поправили остаток','Qoldiq tuzatildi'))+(e.bn?' · '+esc(e.bn):'')+'</div>').join('')+'</div>';
+      if(r.log&&r.log.length)x+='<div class="trlog">'+r.log.map(e=>'<div class="dmeta">'+esc(jrDate(e.at))+' · '+(e.k==='take'?L('Забрал доставщик: ','Yetkazuvchi oldi: ')+['t','i'].filter(k=>e[k]&&e[k][1]).map(k=>esc(trName(k))+' '+e[k][1]).join(', '):'')+(e.k==='e'?L('Исправили тару в заказе ','Buyurtmada tara tuzatildi ')+esc(e.o||'')+' · ':'')+(e.k==='g'||e.k==='e'?(e.k==='g'?esc(e.o||'')+' · ':'')+['t','i'].filter(k=>e[k]&&(e[k][0]||e[k][1])).map(k=>esc(trName(k))+' +'+e[k][0]+' / −'+e[k][1]).join(', '):e.k==='v'?L('Продажа отменена','Sotuv bekor qilindi')+' '+esc(e.o||''):e.k==='take'?'':L('Поправили остаток','Qoldiq tuzatildi'))+(e.bn?' · '+esc(e.bn):'')+'</div>').join('')+'</div>';
     }
     return x+'</div>';
   }).join('');
   return h;
+}
+function taraTake(uid){
+  const T=S.tara,r=T.rows.find(x=>x.uid===uid);
+  if(!r)return;
+  if(T.take===uid)T.take=null;else{T.take=uid;T.form={t:String(r.t),i:String(r.i)}}
+  paintCourier();
+}
+async function taraTakeGo(uid){
+  const T=S.tara,r=T.rows.find(x=>x.uid===uid);if(!r||T.busy)return;
+  const t=Number(String(T.form.t).trim()||0),i=Number(String(T.form.i).trim()||0);
+  if(![t,i].every(x=>Number.isInteger(x)&&x>=0)||t+i===0){toast(L('Впишите, сколько штук забрали','Nechta dona olinganini yozing'));return}
+  if(t>r.t||i>r.i){toast(L('Больше, чем числится у покупателя: тара '+r.t+', инвентарь '+r.i,'Xaridorda hisoblangandan koʻp: tara '+r.t+', inventar '+r.i));return}
+  T.busy=true;paintCourier();
+  const res=await api('POST','/api/courier/tara-take',{uid,t,i});
+  T.busy=false;
+  if(res.ok&&res.data&&Array.isArray(res.data.rows)){Object.assign(T,{rows:res.data.rows,t:res.data.t,i:res.data.i,late:res.data.late,take:null});toast(L('Записано: забрали ','Yozildi: olindi ')+[t?trName('t').toLowerCase()+' '+t:'',i?trName('i').toLowerCase()+' '+i:''].filter(Boolean).join(', '));renderNav();paintCrTabs()}
+  else if(res.data&&res.data.error==='too_many')toast(L('Больше, чем числится у покупателя. Обновили список.','Xaridorda hisoblangandan koʻp. Roʻyxat yangilandi.'));
+  else toast(L('Не получилось. Проверьте соединение и попробуйте ещё раз.','Boʻlmadi. Ulanishni tekshirib, qayta urining.'));
+  if(res.data&&res.data.error==='too_many')loadCrTara();
+  paintCourier();
 }
 function taraOpen(uid){
   const T=S.tara,r=T.rows.find(x=>x.uid===uid);
@@ -4253,7 +4279,7 @@ function courierOpen(tab){
   if(tab==='money'){loadCrDebts();loadCrCash();loadCrStats();loadCrCalls()}   // «Сейчас»: наличные на руках и долги; «За период»: оборот и записанные заказы для кольца
   if(tab==='calls'){loadCfg();loadCrCalls()}
   if(tab==='goals')loadCrGoals();
-  if(tab==='tara')loadCrTara();
+  if(tab==='tara'){S.tara.take=null;loadCrTara()}
   if(tab==='orders')loadCrMy();   // и на «Везу»: числа «Доставлено» и «Отменено» за период
 }
 /* переключатель «Оборот / Касса / Должники» на вкладке «Деньги» */
@@ -11778,6 +11804,8 @@ document.addEventListener('click',e=>{
   else if(a==='trfix')trFixOpen(t.dataset.id)
   else if(a==='trfixgo')trFixGo(t.dataset.id)
   else if(a==='trfixx'){S.cr.trf=null;paintCourier();if(S.cr.tab==='orders')paintCrMy()}
+  else if(a==='trtake')taraTake(Number(t.dataset.uid))
+  else if(a==='trtakego')taraTakeGo(Number(t.dataset.uid))
   else if(a==='tropen')taraOpen(Number(t.dataset.uid))
   else if(a==='trsave')taraSave(Number(t.dataset.uid))
   else if(a==='trflt'){S.tara.flt=t.dataset.v;S.tara.open=null;if(S.view==='courier')paintCourier();else paintSeller()}
@@ -12397,6 +12425,7 @@ document.addEventListener('input',e=>{
   else if(t.dataset.ad!==undefined&&S.adp)S.adp.amt[t.dataset.ad]=t.value;
   else if(t.dataset.tr!==undefined){const st=t.dataset.tr==='onstr'?S.ons.tr:t.dataset.tr==='trf'?(S.cr.trf||{}).st:(curPay()||{}).tr;if(st&&st[t.dataset.k])st[t.dataset.k][Number(t.dataset.j)?1:0]=trVal(t.value)}
   else if(t.dataset.trf!==undefined)S.tara.form[t.dataset.trf]=t.value;
+  else if(t.dataset.trk!==undefined)S.tara.form[t.dataset.trk]=t.value;
   else if(t.dataset.sgtake!==undefined)S.sg.take[t.dataset.sgtake]=t.value;
   else if(t.dataset.bq!==undefined){S.base.q=t.value;clearTimeout(S.base.qt);S.base.qt=setTimeout(()=>loadBase(true),350)}
   else if(t.dataset.bf!==undefined)S.base.fm[t.dataset.bf]=t.value;

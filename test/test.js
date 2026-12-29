@@ -13695,6 +13695,23 @@ await t('тара и инвентарь: товар с меткой, выдач�
   const ct = await jsonOf(await callS(sid, 'GET', '/api/courier/tara', { init: iR() }));
   assert.deepEqual([ct.rows[0].t, ct.rows[0].dt, ct.rows[0].log, ct.late], [12, 20, undefined, 1]);
   assert.equal((await callS(sid, 'POST', '/api/courier/tara/set', { init: iR(), body: { uid, t: 0, i: 0 } })).status, 404, 'править остаток доставщик не может');
+  // доставщик собирает тару по списку: «Забрал» без заказа (у покупателя 12 тары, 0 инвентаря)
+  const tk = (body, init) => callS(sid, 'POST', '/api/courier/tara-take', { init: init || iR(), body });
+  assert.equal((await tk({ uid, t: 13, i: 0 })).status, 409, 'больше, чем числится, нельзя');
+  assert.equal((await tk({ uid, t: 0, i: 1 })).status, 409, 'инвентаря нет — забрать нельзя');
+  assert.equal((await tk({ uid, t: 0, i: 0 })).status, 400, 'ноль не записывается');
+  assert.equal((await tk({ uid: 777, t: 1, i: 0 })).status, 404, 'покупателя нет в списке');
+  assert.equal((await tk({ uid, t: 1, i: 0 }, iD())).status, 403, 'продавец без роли доставщика сюда не ходит');
+  let tl = await jsonOf(await tk({ uid, t: 4, i: 0 }));
+  const tr4 = tl.rows.find(x => x.uid === uid);
+  assert.deepEqual([tr4.t, tr4.dt, tr4.log], [8, 0, undefined], 'остаток 12 − 4 = 8, «не возвращает» сброшено, журнала доставщику не видно');
+  const tbk = await st.get('tb:' + uid);
+  assert.deepEqual([tbk.t, tbk.log[0].k, tbk.log[0].t], [8, 'take', [0, 4]]);
+  assert.equal((await jsonOf(await callS(sid, 'GET', '/api/admin/tara', { init: iD() }))).rows.find(x => x.uid === uid).t, 8, 'продавец видит новый остаток');
+  await tk({ uid, t: 4, i: 0 });
+  await st.put('tb:' + uid, Object.assign(await st.get('tb:' + uid), { ft: new Date(Date.now() - 20 * 86400000).toISOString() }));   // дальше в проверке — «давно не возвращает»
+  await callS(sid, 'POST', '/api/admin/tara/set', { init: iD(), body: { uid, t: 12, i: 0 } });
+  await st.put('tb:' + uid, Object.assign(await st.get('tb:' + uid), { ft: new Date(Date.now() - 20 * 86400000).toISOString() }));
   const o3 = await st.get('o:' + d1.order.id); o3.status = 'ready'; await st.put('o:' + d1.order.id, o3);
   const act = (await st.get('act')) || []; if (!act.includes(d1.order.id)) await st.put('act', [d1.order.id].concat(act));
   const co = (await jsonOf(await callS(sid, 'GET', '/api/courier/orders', { init: iR() }))).orders.find(x => x.id === d1.order.id);
