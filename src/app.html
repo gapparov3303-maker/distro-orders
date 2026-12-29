@@ -231,6 +231,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .trr>b{align-self:center;font-size:14px}
 .trc{display:grid;gap:2px;font-size:12px;color:var(--mute)}
 .trc input{width:100%;min-width:0}
+.trnote{font-size:12px}
 .trn{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px}
 .tcard{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}   /* карточка «Тара»: всё друг под другом, на узком экране ничего не налезает */
 .tcard .hrow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
@@ -3680,18 +3681,22 @@ function trBlockHTML(st,pre,dis,now){
   const cell=(k,j,lab)=>'<label class="trc"><span>'+lab+'</span><input type="number" id="'+pre+'-'+k+'-'+j+'" data-tr="'+pre+'" data-k="'+k+'" data-j="'+j+'" inputmode="numeric" min="0" max="100000" step="1" value="'+(st[k][j]||'')+'" placeholder="0"'+(dis||'')+'></label>';
   return '<div class="trb"><div class="pt">'+L('Тара и инвентарь','Tara va inventar')+'</div>'+(now?'<div class="pmute">'+esc(trNowTxt(now))+'</div>':'')
     +['t','i'].map(k=>'<div class="trr"><b>'+esc(trName(k))+'</b>'+cell(k,0,L('Оставил','Qoldirdi'))+cell(k,1,L('Забрал пустых','Boʻsh oldi'))+'</div>').join('')
+    +'<label class="trc trnote"><span>'+L('Заметка: какая тара','Izoh: qanday tara')+'</span><input type="text" id="'+pre+'-n" data-trn="'+pre+'" maxlength="200" autocomplete="off" value="'+esc(st.n||'')+'" placeholder="'+esc(L('Например: синие ящики, 2 поддона','Masalan: koʻk yashiklar, 2 ta poddon'))+'"'+(dis||'')+'></label>'
     +hintD('Сколько штук оставили покупателю и сколько пустых забрали. Залога нет, мы только считаем. Пусто: 0.','Xaridorga nechta qoldirildi va nechta boʻsh olindi. Garov yoʻq, faqat sanaymiz. Boʻsh: 0.')+'</div>';
 }
 const trVal=v=>{const n=Math.floor(Number(String(v===undefined?'':v).trim()||0));return Number.isFinite(n)&&n>=0&&n<=100000?n:0};
 /* что уходит на сервер: {t:[оставил,забрал], i:[…]}; всё по нулям — ничего */
-const trPayload=st=>st&&(st.t[0]||st.t[1]||st.i[0]||st.i[1])?{t:[st.t[0],st.t[1]],i:[st.i[0],st.i[1]]}:undefined;
+/* n — заметка доставщика, какая это тара (просто текст для себя, на подсчёт не влияет) */
+const trNt=st=>String((st&&st.n)||'').replace(/\s+/g,' ').trim().slice(0,200);
+const trPayload=st=>st&&(st.t[0]||st.t[1]||st.i[0]||st.i[1]||trNt(st))?Object.assign({t:[st.t[0],st.t[1]],i:[st.i[0],st.i[1]]},trNt(st)?{n:trNt(st)}:{}):undefined;
 /* строка в заказе после выдачи: «Тара: оставили 5, забрали 3» */
 /* сколько тары и инвентаря сейчас у покупателя: продавец и доставщик видят у заказа в работе (и при нуле) */
 const trNowTxt=h=>L('Сейчас у покупателя: ','Hozir xaridorda: ')+trName('t').toLowerCase()+' '+trPcs(h.t||0)+', '+trName('i').toLowerCase()+' '+trPcs(h.i||0);
 function trOrderHTML(o,m){
-  if(o.trh&&(m==='seller'||m==='courier')&&o.status!=='done'&&o.status!=='cancelled')return '<div class="pmute trln">📦 '+esc(trNowTxt(o.trh))+'</div>';
+  if(o.trh&&(m==='seller'||m==='courier')&&o.status!=='done'&&o.status!=='cancelled')return '<div class="pmute trln">📦 '+esc(trNowTxt(o.trh))+(o.trh.n?' · '+esc(o.trh.n):'')+'</div>';
   if(!o.tr||o.vd)return '';
   const parts=['t','i'].filter(k=>o.tr[k]&&(o.tr[k][0]||o.tr[k][1])).map(k=>esc(trName(k))+': '+L('оставили ','qoldirildi ')+o.tr[k][0]+', '+L('забрали ','olindi ')+o.tr[k][1]);
+  if(o.tr.n&&m!=='mine')parts.push(esc(o.tr.n));   // заметка — для продавца и доставщика, покупателю не показываем
   return parts.length?'<div class="pmute trln">📦 '+parts.join(' · ')+(o.tre?' · '+L('исправлено','tuzatildi'):'')+'</div>':'';
 }
 const trPcs=n=>n+' '+L('шт.','dona');
@@ -3699,7 +3704,7 @@ const trPcs=n=>n+' '+L('шт.','dona');
 const trFixBtn=o=>o.vd?'':'<button type="button" class="btn ghost sm" data-act="trfix" data-id="'+esc(o.id)+'">📦 '+L('Тара','Tara')+'</button>';
 function trFixOpen(id){
   const o=crOrd(id);if(!o)return;
-  const st=o.tr?{t:[o.tr.t[0],o.tr.t[1]],i:[o.tr.i[0],o.tr.i[1]]}:trFromItems(o.items);
+  const st=o.tr?{t:[o.tr.t[0],o.tr.t[1]],i:[o.tr.i[0],o.tr.i[1]],n:o.tr.n||''}:trFromItems(o.items);
   S.cr.trf={id,st,busy:false};paintCourier();if(S.cr.tab==='orders')paintCrMy();
 }
 function trFixHTML(o){
@@ -3711,7 +3716,7 @@ function trFixHTML(o){
 async function trFixGo(id){
   const f=S.cr.trf;if(!f||f.id!==id||f.busy)return;
   f.busy=true;paintCourier();if(S.cr.tab==='orders')paintCrMy();
-  const r=await api('POST','/api/courier/tara-fix',{id,tr:{t:[f.st.t[0],f.st.t[1]],i:[f.st.i[0],f.st.i[1]]}});
+  const r=await api('POST','/api/courier/tara-fix',{id,tr:Object.assign({t:[f.st.t[0],f.st.t[1]],i:[f.st.i[0],f.st.i[1]]},trNt(f.st)?{n:trNt(f.st)}:{})});
   if(S.cr.trf!==f)return;
   f.busy=false;
   if(r.ok&&r.data&&r.data.order){
@@ -3767,6 +3772,7 @@ function taraHTML(ro){
     let x='<div class="card tcard'+(late?' late':'')+'"><div class="hrow"><div><b>'+esc(nmr)+'</b>'+(r.org&&r.name?'<div class="dmeta">'+esc(r.name)+'</div>':'')+(r.phone?'<div class="dmeta">'+esc(r.phone)+'</div>':'')+'</div>'
       +(ro?'<button type="button" class="btn sm" data-act="trtake" data-uid="'+r.uid+'" aria-expanded="'+(T.take===r.uid)+'"'+(r.t+r.i>0?'':' disabled')+'>'+L('Забрал','Oldim')+'</button>':'<button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'" aria-expanded="'+open+'">'+L('Изменить','Oʻzgartirish')+'</button>')+'</div>'
       +'<div class="trn"><span>'+esc(trName('t'))+': <b>'+trPcs(r.t)+'</b></span><span>'+esc(trName('i'))+': <b>'+trPcs(r.i)+'</b></span></div>'
+      +(r.n?'<div class="dmeta">📝 '+esc(r.n)+'</div>':'')
       +(r.t+r.i>0?'<div class="dmeta'+(late?' bad':'')+'">'+(d>0?L('Не возвращает '+d+' дн.',d+' kun qaytarmaydi'):L('Возвращал сегодня или тара новая','Bugun qaytargan yoki tara yangi'))+'</div>':'<div class="dmeta">'+L('Всё вернул','Hammasini qaytardi')+'</div>');
     if(ro&&T.take===r.uid){
       x+='<div class="pyrow"><label for="trk-t">'+esc(trName('t'))+'</label><input type="number" id="trk-t" data-trk="t" inputmode="numeric" min="0" max="'+r.t+'" step="1" value="'+esc(T.form.t)+'"'+dis+'>'
@@ -3779,7 +3785,7 @@ function taraHTML(ro){
         +'<label for="trf-i">'+esc(trName('i'))+'</label><input type="number" id="trf-i" data-trf="i" inputmode="numeric" min="0" max="100000" step="1" value="'+esc(T.form.i)+'"'+dis+'></div>'
         +hintD('Сколько штук сейчас у покупателя на самом деле. Например, тара была у него ещё до учёта в приложении.','Hozir xaridorda aslida necha dona bor. Masalan, tara ilovada hisob boshlanishidan oldin ham bor edi.')
         +'<div class="pyrow"><button type="button" class="btn sm" data-act="trsave" data-uid="'+r.uid+'"'+dis+'>'+(T.busy?L('Сохраняем…','Saqlanmoqda…'):L('Сохранить','Saqlash'))+'</button><button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'">'+L('Отмена','Bekor qilish')+'</button></div>';
-      if(r.log&&r.log.length)x+='<div class="trlog">'+r.log.map(e=>'<div class="dmeta">'+esc(jrDate(e.at))+' · '+(e.k==='take'?L('Забрал доставщик: ','Yetkazuvchi oldi: ')+['t','i'].filter(k=>e[k]&&e[k][1]).map(k=>esc(trName(k))+' '+e[k][1]).join(', '):'')+(e.k==='e'?L('Исправили тару в заказе ','Buyurtmada tara tuzatildi ')+esc(e.o||'')+' · ':'')+(e.k==='g'||e.k==='e'?(e.k==='g'?esc(e.o||'')+' · ':'')+['t','i'].filter(k=>e[k]&&(e[k][0]||e[k][1])).map(k=>esc(trName(k))+' +'+e[k][0]+' / −'+e[k][1]).join(', '):e.k==='v'?L('Продажа отменена','Sotuv bekor qilindi')+' '+esc(e.o||''):e.k==='take'?'':L('Поправили остаток','Qoldiq tuzatildi'))+(e.bn?' · '+esc(e.bn):'')+'</div>').join('')+'</div>';
+      if(r.log&&r.log.length)x+='<div class="trlog">'+r.log.map(e=>'<div class="dmeta">'+esc(jrDate(e.at))+' · '+(e.k==='take'?L('Забрал доставщик: ','Yetkazuvchi oldi: ')+['t','i'].filter(k=>e[k]&&e[k][1]).map(k=>esc(trName(k))+' '+e[k][1]).join(', '):'')+(e.k==='e'?L('Исправили тару в заказе ','Buyurtmada tara tuzatildi ')+esc(e.o||'')+' · ':'')+(e.k==='g'||e.k==='e'?(e.k==='g'?esc(e.o||'')+' · ':'')+['t','i'].filter(k=>e[k]&&(e[k][0]||e[k][1])).map(k=>esc(trName(k))+' +'+e[k][0]+' / −'+e[k][1]).join(', '):e.k==='v'?L('Продажа отменена','Sotuv bekor qilindi')+' '+esc(e.o||''):e.k==='take'?'':L('Поправили остаток','Qoldiq tuzatildi'))+(e.n?' · '+esc(e.n):'')+(e.bn?' · '+esc(e.bn):'')+'</div>').join('')+'</div>';
     }
     return x+'</div>';
   }).join('');
@@ -12424,6 +12430,7 @@ document.addEventListener('input',e=>{
   else if(t.dataset.cmo!==undefined){const f=S.cm.ow[t.dataset.did]||(S.cm.ow[t.dataset.did]={a:'',note:'',open:true});f[t.dataset.cmo]=t.value}
   else if(t.dataset.ad!==undefined&&S.adp)S.adp.amt[t.dataset.ad]=t.value;
   else if(t.dataset.tr!==undefined){const st=t.dataset.tr==='onstr'?S.ons.tr:t.dataset.tr==='trf'?(S.cr.trf||{}).st:(curPay()||{}).tr;if(st&&st[t.dataset.k])st[t.dataset.k][Number(t.dataset.j)?1:0]=trVal(t.value)}
+  else if(t.dataset.trn!==undefined){const st=t.dataset.trn==='onstr'?S.ons.tr:t.dataset.trn==='trf'?(S.cr.trf||{}).st:(curPay()||{}).tr;if(st)st.n=t.value.slice(0,200)}
   else if(t.dataset.trf!==undefined)S.tara.form[t.dataset.trf]=t.value;
   else if(t.dataset.trk!==undefined)S.tara.form[t.dataset.trk]=t.value;
   else if(t.dataset.sgtake!==undefined)S.sg.take[t.dataset.sgtake]=t.value;
