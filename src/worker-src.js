@@ -3909,6 +3909,8 @@ export class Shop {
             const h = heads.get('lh:' + o.uid);
             if (h && h.bal > 0) { const d = lgDue(h.open, today); orders[i].debt = { bal: h.bal, over: d.over, days: d.days, due: d.due }; }
           });
+          const trh = await this.trhOf(live.map(([o]) => o));
+          live.forEach(([o, i]) => { if (trh[o.uid]) orders[i].trh = trh[o.uid]; });   // тара и инвентарь покупателя сейчас
         }
         // для фильтров «Заказов»: район или город покупателя из общей базы (tn) и «в долг, долг ещё не закрыт» (dop)
         const tnm = await this.buyerTerrNames(raw.map(o => o.uid));
@@ -5498,9 +5500,10 @@ export class Shop {
     const today = dayOf(new Date().toISOString());
     const done = (await this.getOrders(hist)).filter(o => (o.status === 'done' || o.status === 'cancelled' && o.fs && o.vd) && o.mode === 'delivery' && o.cr === cour.id && dayOf(o.statusAt) === today);
     const list = await this.withBs(del.filter(o => o.status === 'ready').concat(done));
-    const heads = await this.getMany([...new Set(list.map(o => o.uid).filter(Boolean))].map(u => 'lh:' + u)), ow = await this.oweOf(done);
+    const heads = await this.getMany([...new Set(list.map(o => o.uid).filter(Boolean))].map(u => 'lh:' + u)), ow = await this.oweOf(done), trh = await this.trhOf(list);
     const orders = list.map(o => {
       const x = this.cview(o, cour);
+      if (o.uid && trh[o.uid]) x.trh = trh[o.uid];   // сколько тары и инвентаря сейчас у покупателя: доставщик видит до выдачи
       if (ow.has(o.id)) x.owe = ow.get(o.id);
       const h = o.status === 'ready' && o.uid ? heads.get('lh:' + o.uid) : null;
       if (h && h.bal > 0) { const d = lgDue(h.open, today); x.debt = { bal: h.bal, over: d.over, days: d.days, due: d.due, uid: o.uid }; }
@@ -5534,8 +5537,8 @@ export class Shop {
       // без поиска грузим только нужную страницу; с поиском — все записи периода (не больше CMY_SCAN)
       list = (await this.getOrders((s ? src : src.slice(0, lim + 1)).map(r => r.id))).filter(hit);
     }
-    const page = await this.withBs(list.slice(0, lim)), ow = await this.oweOf(page);
-    return { st, days, n, sum, found: list.length, more: list.length > lim, orders: page.map(o => Object.assign(this.cview(o, cour), ow.has(o.id) ? { owe: ow.get(o.id) } : {})) };
+    const page = await this.withBs(list.slice(0, lim)), ow = await this.oweOf(page), trh = await this.trhOf(page);
+    return { st, days, n, sum, found: list.length, more: list.length > lim, orders: page.map(o => Object.assign(this.cview(o, cour), ow.has(o.id) ? { owe: ow.get(o.id) } : {}, o.uid && trh[o.uid] ? { trh: trh[o.uid] } : {})) };
   }
   /* Накладная фото по своему выданному заказу (доставка или продажа на месте).
      toBuyer — бот присылает фото покупателю (он должен быть в боте; не чаще раза в минуту на заказ).
@@ -6391,6 +6394,8 @@ export class Shop {
     }
     if (path === '/api/courier/calls' || path === '/api/courier/calls/del') return await this.callsApi(request, path, method, u, cour);
     if (path === '/api/courier/debts' && method === 'GET') return json(await this.debtList());
+    // «Тара» доставщика: у кого сколько тары и инвентаря и сколько дней не возвращают (только смотреть, править остаток может продавец)
+    if (path === '/api/courier/tara' && method === 'GET') { const r = await this.trList(); r.rows.forEach(x => { delete x.log; }); return json(r); }
     const dm = path.match(/^\/api\/courier\/debts\/(\d{1,15})(?:\/(pay|remind))?$/);
     if (dm) {
       const duid = Number(dm[1]);
@@ -6753,6 +6758,13 @@ export class Shop {
       if (!idx.includes(uid) && idx.length < TR_IDX) put.tbx = idx.concat([uid]);
     }
     return { put };
+  }
+  /* сколько тары и инвентаря сейчас у покупателей этих заказов: { uid: {t, i} } (у кого записей нет — 0) */
+  async trhOf(orders) {
+    const uids = [...new Set(orders.map(o => o && o.uid).filter(Boolean))];
+    const m = uids.length ? await this.getMany(uids.map(u => 'tb:' + u)) : new Map(), out = {};
+    uids.forEach(u => { const b = trNorm(m.get('tb:' + u)); out[u] = { t: b.t, i: b.i }; });
+    return out;
   }
   /* «Тара» у продавца: все магазины, у которых что-то лежит или лежало, с остатком и сколько дней не возвращают */
   async trList() {
