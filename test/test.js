@@ -13722,6 +13722,16 @@ await t('запуск приложения: функции, которые вы�
   }
 });
 
+await t('вкладка «Тара»: карточка покупателя в один столбец (класс tcard, не занятый другими экранами), на узком экране текст не налезает', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+  assert.ok(html.includes('<div class="card tcard') && !html.includes('card trow'), 'карточка со своим классом');
+  assert.ok(/\n\.tcard\{display:grid;grid-template-columns:minmax\(0,1fr\)/.test(css), 'строки карточки друг под другом');
+  assert.ok(/\n\.trn\{display:flex;flex-wrap:wrap/.test(css), 'числа тары переносятся, если не помещаются');
+  for (const c of ['tcard', 'trn', 'trb', 'trr', 'trc', 'trln', 'trlog']) assert.equal((css.match(new RegExp('\\n\\.' + c + '\\{', 'g')) || []).length, 1, 'класс .' + c + ' объявлен один раз');
+  assert.ok(html.includes('class="pmute trln"') && !html.includes('class="pmute trl"'), 'строка тары в заказе со своим классом');
+});
+
 await t('запуск приложения целиком: весь скрипт страницы выполняется без ошибки (заглушки вместо браузера), S создаётся', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8').replace('/*SHARED*/', () => fs.readFileSync(path.join(root, 'src/shared.js'), 'utf8'));
   const js = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
