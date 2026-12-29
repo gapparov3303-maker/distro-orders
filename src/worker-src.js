@@ -2093,6 +2093,9 @@ const dmy = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d.slice(8, 10) + '.' + d.
 const TR_KINDS = ['t', 'i'];
 const TR_MAX = 100000, TR_LOG = 60, TR_LATE = 14, TR_IDX = 5000;
 const trN = x => { x = Number(x); return Number.isInteger(x) && x >= 0 && x <= TR_MAX ? x : 0; };
+/* заметка доставщика к таре: вид тары своими словами (у каждого покупателя своя). Только текст для себя, на подсчёт не влияет. */
+const TR_NOTE = 200;
+const trNote = x => typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TR_NOTE) : '';
 function cleanTr(v) {
   if (!v || typeof v !== 'object') return null;
   const out = {};
@@ -2103,15 +2106,18 @@ function cleanTr(v) {
     out[k] = [l, b];
     if (l || b) any = true;
   }
+  const n = trNote(v.n);
+  if (n) { out.n = n; any = true; }
   return any ? out : null;
 }
-const trEmpty = () => ({ t: 0, i: 0, ft: '', fi: '', at: '', log: [] });
+const trEmpty = () => ({ t: 0, i: 0, ft: '', fi: '', at: '', n: '', log: [] });
 function trNorm(x) {
   const b = trEmpty();
   if (x && typeof x === 'object') {
     b.t = trN(x.t); b.i = trN(x.i);
     b.ft = typeof x.ft === 'string' ? x.ft : ''; b.fi = typeof x.fi === 'string' ? x.fi : '';
     b.at = typeof x.at === 'string' ? x.at : '';
+    b.n = trNote(x.n);   // последняя заметка о виде тары у этого покупателя
     b.log = Array.isArray(x.log) ? x.log.slice(0, TR_LOG) : [];
   }
   return b;
@@ -3564,6 +3570,7 @@ export class Shop {
     if (tf) {
       const a = trNorm(tf), b = trNorm(await this.st.get('tb:' + to));
       for (const k of TR_KINDS) { if (a[k] > 0 && (!b['f' + k] || (a['f' + k] && a['f' + k] < b['f' + k]))) b['f' + k] = a['f' + k]; b[k] = Math.min(TR_MAX, b[k] + a[k]); }
+      if (a.n && (!b.n || String(a.at) > String(b.at))) b.n = a.n;
       if (String(a.at) > String(b.at)) b.at = a.at;
       b.log = a.log.concat(b.log).sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, TR_LOG);
       upd['tb:' + to] = b;
@@ -6766,7 +6773,9 @@ export class Shop {
     }
     if (sign > 0) o.trd = d; else delete o.trd;
     b.at = nowIso;
-    b.log.unshift({ at: nowIso, k: sign > 0 ? 'g' : 'v', o: o.id, t: sign > 0 ? (o.tr && o.tr.t) || [0, 0] : d.t, i: sign > 0 ? (o.tr && o.tr.i) || [0, 0] : d.i, bn: (by && by.name) || '' });
+    const n = sign > 0 && o.tr && o.tr.n ? o.tr.n : '';
+    if (n) b.n = n;
+    b.log.unshift(Object.assign({ at: nowIso, k: sign > 0 ? 'g' : 'v', o: o.id, t: sign > 0 ? (o.tr && o.tr.t) || [0, 0] : d.t, i: sign > 0 ? (o.tr && o.tr.i) || [0, 0] : d.i, bn: (by && by.name) || '' }, n ? { n } : {}));
     b.log = b.log.slice(0, TR_LOG);
     put['tb:' + uid] = b;
     if (moved || sign > 0) {
@@ -6779,7 +6788,7 @@ export class Shop {
   async trhOf(orders) {
     const uids = [...new Set(orders.map(o => o && o.uid).filter(Boolean))];
     const m = uids.length ? await this.getMany(uids.map(u => 'tb:' + u)) : new Map(), out = {};
-    uids.forEach(u => { const b = trNorm(m.get('tb:' + u)); out[u] = { t: b.t, i: b.i }; });
+    uids.forEach(u => { const b = trNorm(m.get('tb:' + u)); out[u] = Object.assign({ t: b.t, i: b.i }, b.n ? { n: b.n } : {}); });
     return out;
   }
   /* Тара в уже выданном заказе: прежняя запись заказа (o.trd) снимается с остатка покупателя, новая (оставил, забрал) ставится.
@@ -6797,13 +6806,14 @@ export class Shop {
     if (tr) { o.tr = tr; o.trd = d; } else { delete o.tr; delete o.trd; }
     o.tre = { at: nowIso, bn: by.name || '' };   // кто и когда исправил тару
     b.at = nowIso;
-    b.log.unshift({ at: nowIso, k: 'e', o: o.id, t: tr ? tr.t : [0, 0], i: tr ? tr.i : [0, 0], was: old ? { t: old.t, i: old.i } : null, bn: by.name || '' });
+    if (tr && tr.n) b.n = tr.n;
+    b.log.unshift(Object.assign({ at: nowIso, k: 'e', o: o.id, t: tr ? tr.t : [0, 0], i: tr ? tr.i : [0, 0], was: old ? { t: old.t, i: old.i } : null, bn: by.name || '' }, tr && tr.n ? { n: tr.n } : {}));
     b.log = b.log.slice(0, TR_LOG);
     const put = { ['o:' + o.id]: o, ['tb:' + o.uid]: b };
     const idx = (await this.st.get('tbx')) || [];
     if (!idx.includes(o.uid) && idx.length < TR_IDX) put.tbx = idx.concat([o.uid]);
     await this.st.put(put);
-    return { order: o, trh: { t: b.t, i: b.i } };
+    return { order: o, trh: Object.assign({ t: b.t, i: b.i }, b.n ? { n: b.n } : {}) };
   }
   /* «Тара» у продавца: все магазины, у которых что-то лежит или лежало, с остатком и сколько дней не возвращают */
   async trList() {
@@ -6812,7 +6822,7 @@ export class Shop {
     const rows = [];
     idx.forEach(uid => {
       const b = trNorm(recs.get('tb:' + uid)), c = cls.get('c:' + uid) || {};
-      rows.push({ uid, name: c.name || '', org: c.org || '', phone: c.phone || '', addr: (c.addrs || [])[0] || '', t: b.t, i: b.i, dt: trDays(b, 't', now), di: trDays(b, 'i', now), at: b.at, log: b.log.slice(0, 10) });
+      rows.push({ uid, name: c.name || '', org: c.org || '', phone: c.phone || '', addr: (c.addrs || [])[0] || '', t: b.t, i: b.i, n: b.n, dt: trDays(b, 't', now), di: trDays(b, 'i', now), at: b.at, log: b.log.slice(0, 10) });
     });
     rows.sort((a, b) => Math.max(b.dt, b.di) - Math.max(a.dt, a.di) || (b.t + b.i) - (a.t + a.i));
     return { rows, t: rows.reduce((s, r) => s + r.t, 0), i: rows.reduce((s, r) => s + r.i, 0), late: rows.filter(r => Math.max(r.dt, r.di) >= TR_LATE).length, lateDays: TR_LATE };

@@ -13722,6 +13722,51 @@ await t('тара и инвентарь: товар с меткой, выдач�
   assert.ok(Array.isArray(mt.items) && mt.t === 0, 'у самого агента тары нет: пустой список');
 });
 
+await t('тара: заметка доставщика (какая тара) сохраняется с заказом и у покупателя, видна в «Таре» и в заказе, на подсчёт не влияет', async () => {
+  const { sid, rec } = await fieldWorld();
+  const st = shopSt(sid), prod = await st.get('prod');
+  prod.items.find(x => x.id === 'p1').ret = 't';
+  await st.put('prod', prod);
+  const uid = fsUid(rec.id);
+  let r = await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash', tr: { t: [3, 0], i: [0, 0], n: '  синие\u0007 ящики\n  по 20 л ' } }, expectTotal: 1394000, lang: 'ru' });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d1 = await jsonOf(r);
+  assert.deepEqual(d1.order.tr, { t: [3, 0], i: [0, 0], n: 'синие ящики по 20 л' }, 'заметка очищена от лишних пробелов и служебных знаков');
+  let tb = await st.get('tb:' + uid);
+  assert.deepEqual([tb.t, tb.n, tb.log[0].n], [3, 'синие ящики по 20 л', 'синие ящики по 20 л'], 'заметка у покупателя и в журнале, остаток как обычно');
+  const adm = await jsonOf(await callS(sid, 'GET', '/api/admin/tara', { init: iD() }));
+  assert.equal(adm.rows.find(x => x.uid === uid).n, 'синие ящики по 20 л', 'продавец видит заметку в «Таре»');
+  const cr = await jsonOf(await callS(sid, 'GET', '/api/courier/tara', { init: iR() }));
+  assert.equal(cr.rows.find(x => x.uid === uid).n, 'синие ящики по 20 л', 'доставщик видит заметку в «Таре»');
+  // только заметка, без чисел: остаток не меняется
+  const fx = body => callS(sid, 'POST', '/api/courier/tara-fix', { init: iR(), body });
+  r = await fx({ id: d1.order.id, tr: { t: [3, 0], i: [0, 0], n: 'x'.repeat(300) } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  let fr = await jsonOf(r);
+  assert.deepEqual([fr.order.tr.n.length, fr.trh.t, fr.trh.n.length], [200, 3, 200], 'длинная заметка обрезана до 200 знаков, остаток тот же');
+  r = await fx({ id: d1.order.id, tr: { t: [0, 0], i: [0, 0], n: 'зелёные' } });
+  fr = await jsonOf(r);
+  assert.deepEqual([fr.order.tr, fr.trh.t, fr.trh.n], [{ t: [0, 0], i: [0, 0], n: 'зелёные' }, 0, 'зелёные'], 'заметка без чисел остаётся в заказе, остаток считается по числам');
+  r = await fx({ id: d1.order.id, tr: { t: [3, 0], i: [0, 0] } });
+  fr = await jsonOf(r);
+  assert.deepEqual([fr.order.tr, fr.trh.t, fr.trh.n], [{ t: [3, 0], i: [0, 0] }, 3, 'зелёные'], 'без новой заметки у покупателя остаётся прежняя');
+  assert.equal((await fx({ id: d1.order.id, tr: { t: [0, 0], i: [0, 0], n: 5 } })).status, 200, 'не текст — заметка просто не пишется');
+  // заказ в работе: доставщик видит последнюю заметку покупателя рядом с остатком
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const fn = n => { const i = html.indexOf(n); return html.slice(i, html.indexOf('\n', i)); };
+  const ctx = { L: (a, b) => a, esc: x => String(x).replace(/</g, '&lt;').replace(/"/g, '&quot;'), TRN: { t: ['Тара', 'Tara'], i: ['Инвентарь', 'Inventar'] }, hintD: () => '' };
+  vm.createContext(ctx);
+  vm.runInContext([fn('const trName='), fn('const trPcs='), fn('const trNowTxt='), fn('const trNt='), fn('const trPayload=')].join('\n') + '\n' + ['trOrderHTML', 'trBlockHTML'].map(n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i) + 2); }).join('\n'), ctx);
+  const u = vm.runInContext(`[trPayload({t:[0,0],i:[0,0],n:'  ящики '}),trPayload({t:[2,0],i:[0,0],n:''}),trPayload({t:[0,0],i:[0,0],n:' '}),
+    trOrderHTML({status:'ready',trh:{t:3,i:0,n:'синие'}},'courier'),trOrderHTML({status:'done',tr:{t:[3,0],i:[0,0],n:'синие'}},'seller'),trOrderHTML({status:'done',tr:{t:[3,0],i:[0,0],n:'синие'}},'mine'),
+    trBlockHTML({t:[1,0],i:[0,0],n:'a"b'},'tr','')]`, ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify([u[0], u[1], u[2] || null])), [{ t: [0, 0], i: [0, 0], n: 'ящики' }, { t: [2, 0], i: [0, 0] }, null], 'заметка уходит на сервер, пустая — нет');
+  assert.ok(u[3].includes('синие') && u[4].includes('синие') && !u[5].includes('синие'), 'заметку видят доставщик и продавец, покупатель — нет');
+  assert.ok(u[6].includes('data-trn="tr"') && u[6].includes('Заметка: какая тара') && u[6].includes('value="a&quot;b"') && u[6].includes('maxlength="200"'), 'под числами поле заметки');
+  assert.ok(/t\.dataset\.trn!==undefined\)\{const st=t\.dataset\.trn==='onstr'\?S\.ons\.tr:t\.dataset\.trn==='trf'\?\(S\.cr\.trf\|\|\{\}\)\.st:\(curPay\(\)\|\|\{\}\)\.tr;if\(st\)st\.n=/.test(html), 'ввод заметки пишется в выдачу, в «Тару» выданного заказа и в продажу на месте');
+  assert.ok(html.includes("n:o.tr.n||''") && html.includes('trNt(f.st)?{n:trNt(f.st)}'), '«Тара» в выданном заказе открывается с прежней заметкой и отправляет новую');
+});
+
 await t('запуск приложения: функции, которые вызываются при создании S, не берут константы, объявленные ниже S (иначе пустой экран)', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const s0 = html.indexOf('\nconst S={'), s1 = html.indexOf('\n};', s0);
@@ -13745,7 +13790,7 @@ await t('вкладка «Тара»: карточка покупателя в �
   assert.ok(html.includes('<div class="card tcard') && !html.includes('card trow'), 'карточка со своим классом');
   assert.ok(/\n\.tcard\{display:grid;grid-template-columns:minmax\(0,1fr\)/.test(css), 'строки карточки друг под другом');
   assert.ok(/\n\.trn\{display:flex;flex-wrap:wrap/.test(css), 'числа тары переносятся, если не помещаются');
-  for (const c of ['tcard', 'trn', 'trb', 'trr', 'trc', 'trln', 'trlog']) assert.equal((css.match(new RegExp('\\n\\.' + c + '\\{', 'g')) || []).length, 1, 'класс .' + c + ' объявлен один раз');
+  for (const c of ['tcard', 'trn', 'trb', 'trr', 'trc', 'trln', 'trlog', 'trnote']) assert.equal((css.match(new RegExp('\\n\\.' + c + '\\{', 'g')) || []).length, 1, 'класс .' + c + ' объявлен один раз');
   assert.ok(html.includes('class="pmute trln"') && !html.includes('class="pmute trl"'), 'строка тары в заказе со своим классом');
 });
 
