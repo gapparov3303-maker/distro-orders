@@ -232,7 +232,13 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .trc{display:grid;gap:2px;font-size:12px;color:var(--mute)}
 .trc input{width:100%;min-width:0}
 .trn{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px}
-.trow.late{border-color:var(--warn)}
+.tcard{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}   /* карточка «Тара»: всё друг под другом, на узком экране ничего не налезает */
+.tcard .hrow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.tcard .hrow>div{min-width:0;overflow-wrap:anywhere}
+.tcard .hrow>.btn{flex:none}
+.tcard .dmeta{overflow-wrap:anywhere}
+.tcard.late{border-color:var(--warn)}
+.trln{overflow-wrap:anywhere}
 .dmeta.bad{color:var(--bad)}
 .trlog{margin-top:8px;display:grid;gap:2px}
 .payb .pt{font-weight:700;font-size:14px}
@@ -3683,10 +3689,10 @@ const trPayload=st=>st&&(st.t[0]||st.t[1]||st.i[0]||st.i[1])?{t:[st.t[0],st.t[1]
 /* сколько тары и инвентаря сейчас у покупателя: продавец и доставщик видят у заказа в работе (и при нуле) */
 const trNowTxt=h=>L('Сейчас у покупателя: ','Hozir xaridorda: ')+trName('t').toLowerCase()+' '+trPcs(h.t||0)+', '+trName('i').toLowerCase()+' '+trPcs(h.i||0);
 function trOrderHTML(o,m){
-  if(o.trh&&(m==='seller'||m==='courier')&&o.status!=='done'&&o.status!=='cancelled')return '<div class="pmute trl">📦 '+esc(trNowTxt(o.trh))+'</div>';
+  if(o.trh&&(m==='seller'||m==='courier')&&o.status!=='done'&&o.status!=='cancelled')return '<div class="pmute trln">📦 '+esc(trNowTxt(o.trh))+'</div>';
   if(!o.tr||o.vd)return '';
   const parts=['t','i'].filter(k=>o.tr[k]&&(o.tr[k][0]||o.tr[k][1])).map(k=>esc(trName(k))+': '+L('оставили ','qoldirildi ')+o.tr[k][0]+', '+L('забрали ','olindi ')+o.tr[k][1]);
-  return parts.length?'<div class="pmute trl">📦 '+parts.join(' · ')+(o.tre?' · '+L('исправлено','tuzatildi'):'')+'</div>':'';
+  return parts.length?'<div class="pmute trln">📦 '+parts.join(' · ')+(o.tre?' · '+L('исправлено','tuzatildi'):'')+'</div>':'';
 }
 const trPcs=n=>n+' '+L('шт.','dona');
 /* «Тара» в выданном заказе доставщика: дописать или исправить, сколько оставил и забрал. Остаток покупателя пересчитывает сервер. */
@@ -3758,7 +3764,7 @@ function taraHTML(ro){
   h+=rows.map(r=>{
     const d=Math.max(r.dt,r.di),late=d>=ld,open=T.open===r.uid,dis=T.busy?' disabled':'';
     const nmr=r.org||r.name||L('Покупатель','Xaridor');
-    let x='<div class="card trow'+(late?' late':'')+'"><div class="hrow"><div><b>'+esc(nmr)+'</b>'+(r.org&&r.name?'<div class="dmeta">'+esc(r.name)+'</div>':'')+(r.phone?'<div class="dmeta">'+esc(r.phone)+'</div>':'')+'</div>'
+    let x='<div class="card tcard'+(late?' late':'')+'"><div class="hrow"><div><b>'+esc(nmr)+'</b>'+(r.org&&r.name?'<div class="dmeta">'+esc(r.name)+'</div>':'')+(r.phone?'<div class="dmeta">'+esc(r.phone)+'</div>':'')+'</div>'
       +(ro?'':'<button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'" aria-expanded="'+open+'">'+L('Изменить','Oʻzgartirish')+'</button>')+'</div>'
       +'<div class="trn"><span>'+esc(trName('t'))+': <b>'+trPcs(r.t)+'</b></span><span>'+esc(trName('i'))+': <b>'+trPcs(r.i)+'</b></span></div>'
       +(r.t+r.i>0?'<div class="dmeta'+(late?' bad':'')+'">'+(d>0?L('Не возвращает '+d+' дн.',d+' kun qaytarmaydi'):L('Возвращал сегодня или тара новая','Bugun qaytargan yoki tara yangi'))+'</div>':'<div class="dmeta">'+L('Всё вернул','Hammasini qaytardi')+'</div>');
