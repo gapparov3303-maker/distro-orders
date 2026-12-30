@@ -90,6 +90,8 @@ function checkJpeg(u, lim) {
   return !(w < minW || h < minH || w > maxSide || h > maxSide);
 }
 const PROD_PHOTO_LIM = { minW: 64, minH: 64, maxSide: 2000 };
+/* фото при доставке (снимает доставщик перед «Доставлен покупателю»): JPEG до 400 КБ, лежит под ключом dp:<заказ>, у заказа метка dph {v, at, c, cn} */
+const DPH_MAX = 400000, DPH_LIM = { minW: 200, minH: 200, maxSide: 2000 };
 const INV_PHOTO_MAX = 1500000, INV_PHOTO_LIM = { minW: 300, minH: 300, maxSide: 8000 };   // фото накладной (рисует телефон доставщика): до 1,5 МБ, длинная сторона до 8000 px
 /* Фото компании (логотип в списке продавцов): одно, JPEG до 200 КБ, лежит в хранилище компании под ключом logo;
    версия (cfg.shop.logo) меняется с каждой загрузкой, поэтому адрес /img/<компания>/_logo?v=… кэшируется навсегда. */
@@ -183,6 +185,7 @@ function sanitizeCfg(d) {
   s.freeDeliveryFrom = Math.round(clampN(s.freeDeliveryFrom, 0, 1e9, 0));
   s.discounts = cleanDiscounts(s.discounts);
   s.ref = cleanRef(s.ref);   // «Магазин приглашает магазин»
+  s.dph = cleanDph(s.dph);   // «Фото при доставке»: выключено, по желанию доставщика, обязательно
   s.regions = cleanRegions(s.regions);
   s.rates = cleanRates(s.rates, s.regions);   // свои цена доставки, порог и минимум по регионам
   s.far = cleanFar(s.far);   // «Дальняя доставка: после оплаты» (Производители)
@@ -556,6 +559,8 @@ const pubCfg = (cfg, admin) => {
 };
 const publicOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.agk; delete x.tg; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.vd; delete x.cr; delete x.crAt; delete x.whu; delete x.shu; delete x.sntu; delete x.rfc; return x; };
 const adminOrder = o => { const x = Object.assign({}, o); delete x.uid; delete x.agk; delete x.msgs; delete x.rs; delete x.cm; delete x.cmx; delete x.whu; delete x.shu; delete x.sntu; delete x.rfc; return x; };
+/* Убирает у заказа «Фото при доставке»; возвращает ключ снимка, который нужно стереть (или null). */
+const dphDrop = o => { if (!o || !o.dph) return null; delete o.dph; return 'dp:' + o.id; };
 /* Заказ для кладовщика: состав и данные покупателя, чтобы сверить привезённое; без внутренних полей. */
 const whOrder = o => ({ id: o.id, createdAt: o.createdAt, status: o.status, mode: o.mode, name: o.name, org: o.org || '', phone: o.phone, items: o.items || [], total: o.total, comment: o.comment || '', wh: o.wh || null, ship: !!o.ship, sent: !!o.sent, sat: o.sent ? o.sent.at : '' });
 /* Отправка разрешена и записана в долг: заказ уже нельзя отменить (долг в журнале расчётов закрывается оплатой, а не отменой заказа). */
@@ -722,7 +727,8 @@ function adminCard(o, shop, origin, confirm, cl, did, debt, hasCr) {
     const st = stOf(o.status, o.mode, o);
     const tail = '\n\n' + (cLines ? cLines + '\n' : '') + (dLine ? dLine + '\n' : '') + 'Telegram: ' + who + (o.tg && o.tg.name ? ' (' + o.tg.name + ')' : '')
       + (o.agn ? '\n' + L('🧑‍💼 Заказ принял агент: ', '🧑‍💼 Buyurtmani agent oldi: ') + o.agn : '')
-      + '\n' + L('Статус: ', 'Holat: ') + L(st.name, st.uz) + (o.crn ? '\n' + L('🚚 Доставщик: ', '🚚 Yetkazuvchi: ') + o.crn : o.mode === 'delivery' && o.status === 'ready' && hasCr ? '\n' + L('🚚 Ждёт доставщика', '🚚 Yetkazuvchi kutilmoqda') : '') + (o.pay ? '\n' + payLine(o.pay) : '');
+      + '\n' + L('Статус: ', 'Holat: ') + L(st.name, st.uz) + (o.crn ? '\n' + L('🚚 Доставщик: ', '🚚 Yetkazuvchi: ') + o.crn : o.mode === 'delivery' && o.status === 'ready' && hasCr ? '\n' + L('🚚 Ждёт доставщика', '🚚 Yetkazuvchi kutilmoqda') : '') + (o.pay ? '\n' + payLine(o.pay) : '')
+      + (o.dph && o.status === 'done' ? '\n' + L('📷 Фото при доставке: в приложении, в заказе', '📷 Yetkazilgandagi rasm: ilovada, buyurtma ichida') : '');
     const fnote = o.far && o.status !== 'cancelled' && o.status !== 'done' ? farAdminNote(o) : '';
     const ask = confirm === 'pay' ? '\n\n' + L('Как покупатель оплатил заказ? К оплате: ', 'Xaridor buyurtma uchun qanday toʻladi? Toʻlanadi: ') + money(o.total)
       : confirm === 'days' ? '\n\n' + L('На сколько дней записать долг?', 'Qarzni necha kunga yozamiz?') : '';
@@ -1026,17 +1032,17 @@ function ordersSheets(orders, lang) {
   const rows = [[L('№ заказа', 'Buyurtma №'), L('Создан', 'Yaratilgan'), L('Статус', 'Holat'), L('Получение', 'Olish usuli'), L('Когда', 'Qachon'), L('Покупатель', 'Xaridor'), L('Телефон', 'Telefon'),
     L('Организация', 'Tashkilot'), 'Telegram', L('Адрес доставки', 'Yetkazib berish manzili'), L('Комментарий', 'Izoh'), L('Товары, сум', 'Mahsulotlar, soʻm'), L('Скидка, сум', 'Chegirma, soʻm'),
     L('Доставка, сум', 'Yetkazib berish, soʻm'), L('Итого, сум', 'Jami, soʻm'), L('Позиций', 'Pozitsiyalar'), L('Оплата', 'Toʻlov'), L('Доставщик', 'Yetkazuvchi'),
-    L('Оплачено, сум', 'Toʻlangan, soʻm'), L('Остаток долга, сум', 'Qarz qoldigʻi, soʻm')]];
+    L('Оплачено, сум', 'Toʻlangan, soʻm'), L('Остаток долга, сум', 'Qarz qoldigʻi, soʻm'), L('Фото при доставке', 'Yetkazilgandagi rasm')]];
   const items = [[L('№ заказа', 'Buyurtma №'), L('Статус', 'Holat'), L('Когда', 'Qachon'), L('Покупатель', 'Xaridor'), L('Товар', 'Mahsulot'), L('Вес / объём', 'Ogʻirlik / hajm'),
     L('Количество', 'Soni'), L('В упаковках', 'Qadoqlarda'), L('Цена, сум', 'Narx, soʻm'), L('Сумма, сум', 'Summa, soʻm')]];
   list.forEach(o => {
     const fee = Number(o.fee) || 0, total = Number(o.total) || 0, disc = Number(o.disc) || 0, so = stOf(o.status, o.mode, o), st = L(so.name, so.uz), when = String(o.pickupAt || '').replace('T', ' ');
     rows.push([o.id, shopTime(o.createdAt), st, noWhen(o) ? recvName(o) : o.mode === 'delivery' ? L('Доставка', 'Yetkazib berish') : L('Самовывоз', 'Olib ketish'), when, o.name || '', o.phone || '', o.org || '',
-      o.tg && o.tg.username ? '@' + o.tg.username : '', o.mode === 'delivery' ? (o.address || '') : '', o.comment || '', total - fee + disc, disc, fee, total, (o.items || []).length, payPlain(o.pay), o.crn || ''].concat(owePair(o)));
+      o.tg && o.tg.username ? '@' + o.tg.username : '', o.mode === 'delivery' ? (o.address || '') : '', o.comment || '', total - fee + disc, disc, fee, total, (o.items || []).length, payPlain(o.pay), o.crn || ''].concat(owePair(o), [o.dph ? L('есть, ', 'bor, ') + shopTime(o.dph.at) : '']));
     (o.items || []).forEach(it => items.push([o.id, st, when, o.name || '', nm(it) || '', weightLabel(it), Number(it.qty) || 0, packText(it, it.qty), Number(it.price) || 0, lineSum(it.price, it.qty)]));
   });
   return [
-    { name: L('Заказы', 'Buyurtmalar'), w: [11, 17, 16, 12, 17, 22, 17, 22, 16, 34, 30, 14, 12, 14, 14, 9, 30, 18, 14, 16], money: [11, 12, 13, 14, 18, 19], rows },
+    { name: L('Заказы', 'Buyurtmalar'), w: [11, 17, 16, 12, 17, 22, 17, 22, 16, 34, 30, 14, 12, 14, 14, 9, 30, 18, 14, 16, 20], money: [11, 12, 13, 14, 18, 19], rows },
     { name: L('Товары в заказах', 'Buyurtmadagi mahsulotlar'), w: [11, 16, 17, 22, 32, 13, 12, 20, 14, 14], money: [8, 9], rows: items }
   ];
 }
@@ -3175,14 +3181,16 @@ export class Shop {
   }
 
   /* Отправляет фото (sendPhoto multipart). Ответ Telegram как есть. */
-  async tgPhoto(chatId, bytes, caption) {
+  async tgPhoto(chatId, bytes, caption, extra, fname) {
     if (!this.env.BOT_TOKEN) return { ok: false, description: 'BOT_TOKEN не задан' };
     if (isVu(Number(chatId))) return { ok: false, description: 'virtual account' };
     try {
       const fd = new FormData();
       fd.append('chat_id', String(chatId));
       if (caption) fd.append('caption', caption.slice(0, 1000));
-      fd.append('photo', new Blob([bytes], { type: 'image/jpeg' }), 'nakladnaya.jpg');
+      // extra: другие поля sendPhoto (например, reply_markup), объекты уходят строкой JSON
+      if (extra) for (const k of Object.keys(extra)) fd.append(k, typeof extra[k] === 'string' ? extra[k] : JSON.stringify(extra[k]));
+      fd.append('photo', new Blob([bytes], { type: 'image/jpeg' }), fname || 'nakladnaya.jpg');
       const r = await fetch(TG_API + this.env.BOT_TOKEN + '/sendPhoto', { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
       return await r.json();
     } catch (e) {
@@ -3955,6 +3963,8 @@ export class Shop {
         if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
         return await this.voidSaleApi(u, null, r.body);
       }
+      // «Фото при доставке»: снимок доставщика по заказу
+      if (path === '/api/admin/dphoto' && method === 'GET') return await this.dphGet(new URL(request.url).searchParams.get('id') || '', null);
       if (path === '/api/admin/status' && method === 'POST') {
         const r = await this.readBody(request, 2000);
         if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
@@ -5308,6 +5318,8 @@ export class Shop {
     if (to === 'done' && !cour && !viaBuyer && buyerCloses(o)) return { err: 'buyer_closes', order: o };
     // доставщик закрывает только свой заказ на доставку
     if (cour && (o.mode !== 'delivery' || o.cr !== cour.id || to !== 'done')) return { err: 'not_yours', order: o };
+    // «Фото при доставке: обязательно»: без своего снимка доставщик заказ не закрывает (продажу на месте это не касается)
+    if (cour && !o.fs && !(o.dph && o.dph.c === cour.id) && cleanDph((await this.getCfg()).shop.dph) === 'req') return { err: 'need_photo', order: o };
     // продавец не закрывает доставку, если есть доставщики: «Доставлен клиенту» нажимает доставщик
     if (!cour && to === 'done' && o.mode === 'delivery' && !noWhen(o) && !o.far && (await this.crActive()).length) return { err: 'use_courier', order: o };
     // дальняя доставка: груз везёт сам продавец или его водитель, отправлять без оплаты нельзя
@@ -5516,7 +5528,7 @@ export class Shop {
       if (h && h.bal > 0) { const d = lgDue(h.open, today); x.debt = { bal: h.bal, over: d.over, days: d.days, due: d.due, uid: o.uid }; }
       return x;
     });
-    return { orders, soon: del.filter(o => o.status === 'accepted').length, cash: Number(cour.cash) || 0, lim: Number(cour.lim) || 0, nvn: (cour.nv || []).length, dl: crDl(cour), late: crLate(cour, Date.now()), hf: crHf(cour, Date.now()), ask: crAsk(cour), dm: crDm(cour) };
+    return { orders, soon: del.filter(o => o.status === 'accepted').length, cash: Number(cour.cash) || 0, lim: Number(cour.lim) || 0, nvn: (cour.nv || []).length, dl: crDl(cour), late: crLate(cour, Date.now()), hf: crHf(cour, Date.now()), ask: crAsk(cour), dm: crDm(cour), dpm: cleanDph((await this.getCfg()).shop.dph) };
   }
   /* bot — покупатель есть в боте: ему можно прислать накладную файлом */
   cview(o, cour) { const x = adminOrder(o); x.mine = o.cr === cour.id; if (o.uid && !isVu(o.uid)) x.bot = 1; return x; }
@@ -5601,8 +5613,31 @@ export class Shop {
     if (!o) return { err: 'not_found' };
     if (o.cr !== cour.id || o.status !== 'ready') return { err: 'not_yours', order: o };
     delete o.cr; delete o.crn; delete o.crAt; delete o.crp;
+    const dk = dphDrop(o);   // снимок этого доставщика заказу больше не нужен: следующий снимет свой
     await this.st.put('o:' + id, o);
+    if (dk) await this.st.delete(dk);
     return { order: o, changed: true };
+  }
+  /* «Фото при доставке»: доставщик снимает накладную с подписью или товар у магазина до «Доставлен покупателю».
+     Новый снимок заменяет прежний. Только свой заказ на доставку, пока он не выдан, и только если продавец не выключил фото. */
+  async courierDph(cour, id, bytes) {
+    const o = /^[A-Za-z0-9-]{1,12}$/.test(id) ? await this.st.get('o:' + id) : null;
+    if (!o) return { err: 'not_found', code: 404 };
+    if (o.cr !== cour.id || o.mode !== 'delivery') return { err: 'not_yours', code: 403 };
+    if (o.status !== 'ready') return { err: 'not_ready', code: 409 };
+    if (cleanDph((await this.getCfg()).shop.dph) === 'off') return { err: 'dph_off', code: 409 };
+    o.dph = { v: Date.now().toString(36), at: new Date().toISOString(), c: cour.id, cn: cour.name || '' };
+    await this.st.put({ ['o:' + id]: o, ['dp:' + id]: bytes });
+    return { order: o };
+  }
+  /* Сам снимок: JPEG. Продавцу — любой заказ, доставщику — только свой. */
+  async dphGet(id, cour) {
+    const o = /^[A-Za-z0-9-]{1,12}$/.test(id) ? await this.st.get('o:' + id) : null;
+    if (!o || !o.dph) return new Response('not found', { status: 404 });
+    if (cour && o.cr !== cour.id) return new Response('forbidden', { status: 403 });
+    const bytes = await this.st.get('dp:' + id);
+    if (!bytes) return new Response('not found', { status: 404 });
+    return new Response(bytes, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store' } });
   }
   /* Продавец назначает доставщика (или возвращает заказ всем, если cid пустой). Лимиты кассы здесь не проверяются: решение за продавцом. */
   async setCourier(id, cid) {
@@ -5620,7 +5655,9 @@ export class Shop {
       o.cr = c.id; o.crn = c.name; o.crAt = new Date().toISOString();
       if (c.phone) o.crp = c.phone; else delete o.crp;
     } else { delete o.cr; delete o.crn; delete o.crAt; delete o.crp; }
+    const dk = dphDrop(o);   // заказ у другого доставщика: прежний снимок не его
     await this.st.put('o:' + id, o);
+    if (dk) await this.st.delete(dk);
     return { order: o, changed: true, prev };
   }
   /* Заказ закреплён продавцом за доставщиком: карточка уходит только ему, у остальных сообщения обновляются, прежний доставщик узнаёт, что заказ снят.
@@ -6149,6 +6186,7 @@ export class Shop {
         items: (o.items || []).slice(0, 100).map(it => ({ id: it.id, name: it.name, uz: it.uz, amount: it.amount, unit: it.unit, price: it.price, bp: it.bp, qty: it.qty })) };
       await this.trashAdd(upd, { k: plain ? 'order' : 'sale', by, ti: o.id + (o.name ? ' · ' + o.name : ''), a: total, n: (o.items || []).length, d: snap });
       del.push('o:' + o.id);
+      if (o.dph) del.push('dp:' + o.id);   // снимок при доставке уходит вместе с заказом
       if (uid) upd['m:' + uid] = ((await this.st.get('m:' + uid)) || []).filter(x => x !== o.id);
       upd.hist = ((await this.st.get('hist')) || []).filter(x => x !== o.id);
       upd.act = ((await this.st.get('act')) || []).filter(x => x !== o.id);
@@ -6359,6 +6397,17 @@ export class Shop {
       const res = await this.courierInvPhoto(cour, q.get('id') || '', q.get('to') === 'b', q.get('ln') || '', bytes);
       return res.err ? json({ error: res.err }, res.code) : json(res);
     }
+    // «Фото при доставке»: снимок до выдачи (тело — JPEG, сжатый телефоном) и просмотр своего снимка
+    if (path === '/api/courier/dphoto' && method === 'POST') {
+      const q = new URL(request.url).searchParams;
+      if (Number(request.headers.get('content-length') || 0) > DPH_MAX) return json({ error: 'too_big' }, 413);
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (bytes.length > DPH_MAX) return json({ error: 'too_big' }, 413);
+      if (!checkJpeg(bytes, DPH_LIM)) return json({ error: 'bad_photo' }, 400);
+      const res = await this.courierDph(cour, q.get('id') || '', bytes);
+      return res.err ? json({ error: res.err }, res.code) : json({ order: this.cview(await this.bs1(res.order), cour) });
+    }
+    if (path === '/api/courier/dphoto' && method === 'GET') return await this.dphGet(new URL(request.url).searchParams.get('id') || '', cour);
     if (path === '/api/courier/cash' && method === 'GET') return json(await this.courierCash(cour));
     // «Мои цели»: цели месяца, которые поставил продавец, и бонус
     if (path === '/api/courier/goals' && method === 'GET') return json(await this.crStats(cour, new URL(request.url).searchParams.get('mon')));
@@ -7454,7 +7503,12 @@ export class Shop {
       const toCr = o.status === 'ready' && o.mode === 'delivery' && !o.far;
       const kind = o.far ? (o.status === 'accepted' ? 'faraccepted' : o.status === 'ready' ? 'farsent' : o.status) : (toCr && o.cr ? 'taken' : o.status);
       const text = customerText(o, kind, cfg.shop);
-      if (text) await this.tg('sendMessage', { chat_id: o.uid, text, reply_markup: openBtn(this.origin, o.lang === 'uz' ? 'Buyurtmalarim' : 'Мои заказы', this.origin + '/?v=mine') });
+      const rm = openBtn(this.origin, o.lang === 'uz' ? 'Buyurtmalarim' : 'Мои заказы', this.origin + '/?v=mine');
+      // «Фото при доставке»: сообщение «Заказ доставлен» приходит подписью под снимком доставщика
+      const ph = text && o.status === 'done' && o.dph ? await this.st.get('dp:' + o.id) : null;
+      const cap = ph ? text + '\n📷 ' + (o.lang === 'uz' ? 'Yetkazilgandagi rasm' : 'Фото при доставке') : '';
+      const sent = ph && cap.length <= 1000 ? await this.tgPhoto(o.uid, ph, cap, { reply_markup: rm }, 'dostavka.jpg') : null;
+      if (text && !(sent && sent.ok)) await this.tg('sendMessage', { chat_id: o.uid, text, reply_markup: rm });
       if (toCr) { if (o.cr) await this.afterAssign(o, null, true); else await this.notifyCouriers(o, cfg); }
     } else if (by === 'customer') {
       for (const aid of (await this.st.get('admins')) || []) {

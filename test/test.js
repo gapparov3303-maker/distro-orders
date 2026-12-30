@@ -12823,7 +12823,7 @@ await t('настройки компании: четыре сворачивае�
   const SHOP_CATS = ['maker', 'bazaar'];
   const draw = (open, uz) => {
     const S = { sblk: open, cfg: { shop: { name: 'Н', legal: '', info: '', infoUz: '', phone: '', telegram: '', category: '', address: '', addressUz: '', leadHours: 2, deliveryLeadHours: 24, minOrder: 0, deliveryFee: 0, freeDeliveryFrom: 0, openFrom: 9, openTo: 20, delivery: true } }, leaving: false };
-    const env = { S, L: (ru, u) => (uz ? u : ru), esc: escH, hintD: () => '', logoEditHTML: () => '[ЛОГО]', sellLinkHTML: () => '<div class="card">[ССЫЛКА]</div>', discEditHTML: () => '[СКИДКИ]', farEditHTML: () => '[ДАЛЬНЯЯ]', regionsOn: () => true, regionsEditHTML: () => '[РЕГИОНЫ]', xbtn: () => '[ЭКСПОРТ]', leaveRoleHTML: () => '<div class="card">[ВЫХОД]</div>', SHOP_CATS, shopCatName: k => k, cleanCat: x => x || '', bzOptsHTML: () => '', bzHintHTML: () => '' };
+    const env = { S, L: (ru, u) => (uz ? u : ru), esc: escH, hintD: () => '', logoEditHTML: () => '[ЛОГО]', sellLinkHTML: () => '<div class="card">[ССЫЛКА]</div>', discEditHTML: () => '[СКИДКИ]', dphEditHTML: () => '[ФОТО]', farEditHTML: () => '[ДАЛЬНЯЯ]', regionsOn: () => true, regionsEditHTML: () => '[РЕГИОНЫ]', xbtn: () => '[ЭКСПОРТ]', leaveRoleHTML: () => '<div class="card">[ВЫХОД]</div>', SHOP_CATS, shopCatName: k => k, cleanCat: x => x || '', bzOptsHTML: () => '', bzHintHTML: () => '' };
     return new Function(...Object.keys(env), src + '\nreturn settingsHTML;')(...Object.values(env))();
   };
   const blocks = h => [...h.matchAll(/<div class="card sblk">([\s\S]*?)<div class="sbb" id="sb-(\w+)"( hidden)?>([\s\S]*?)<\/div><\/div>(?=<div class="card sblk">|$)/g)].map(m => ({ head: m[1], k: m[2], hidden: !!m[3], body: m[4] }));
@@ -13226,11 +13226,11 @@ await t('заказы продавца: карточка свёрнута до �
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const i0 = html.indexOf('function orderCard('), i1 = html.indexOf('function renderMine(');
   assert.ok(i0 > 0 && i1 > i0, 'orderCard найдена');
-  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn', 'ordInfo', 'ordDates', 'pcLogHTML', 'trOrderHTML'];
+  const names = ['okey', 'S', 'esc', 'L', 'orderThumbs', 'pill', 'whenText', 'noWhen', 'regionName', 'itemRow', 'discRow', 'money', 'farFeeRow', 'farCardHTML', 'telHref', 'ICO', 'kgTxt', 'fmtWhen', 'payText', 'orderBaseHTML', 'NEXT_LIVE', 'sellerActs', 'courierActs', 'payBlockHTML', 'farSent', 'svBtn', 'ordInfo', 'ordDates', 'pcLogHTML', 'trOrderHTML', 'dphNoteHTML'];
   const make = (S, acts) => new Function(...names, html.slice(i0, i1) + '\nreturn {orderCard,ordSyncOpen};')(
     (id, d) => d + '|' + id, S, x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), (ru, uz) => ru,
     () => '<div class="thx">T</div>', o => '<span class="st">' + o.status + '</span>', () => 'вс, 13:00', () => false, () => '', it => it.name, () => '', x => x + ' сум', () => '', () => '', x => x, { chev: '<i c>', copy: '<i copy>', pin: '<i pin>' },
-    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '', o => o.inf || '', o => o.dt || '', () => '', () => '');
+    x => x + ' кг', () => '', () => 'наличные', () => '', ['new', 'accepted', 'ready'], () => acts, () => '<a class="btn ghost sm">call</a>', () => '<div class="payb">P</div>', () => false, () => '', o => o.inf || '', o => o.dt || '', () => '', () => '', () => '');
   const S0 = o => Object.assign({ did: 'd1', ox: {}, oo: {}, crs: [], pay: null }, o);
   const ord = o => Object.assign({ id: 'N-1', status: 'new', name: 'Шахло', org: 'Малика', phone: '+998900000000', mode: 'pickup', total: 100, items: [{ name: 'Рис' }] }, o);
   const prim = '<button type="button" class="btn sm" data-act="status">Принять</button>', ghost = '<button type="button" class="btn ghost sm" data-act="scancel">Отменить</button><button type="button" class="btn ghost sm" data-act="pick1">Лист</button>';
@@ -18864,6 +18864,88 @@ await t('накладная фото: доставщику приходит ко
   assert.equal(lastTg('sendPhoto').payload.chat_id, String(A.u.id), 'покупателю');
   assert.equal(tgAll('savePreparedInlineMessage').length, 0, 'покупателю сообщение не готовится');
   assert.equal((await ph(o.id, '&to=b')).status, 429, 'второй раз сразу нельзя');
+});
+
+await t('фото при доставке: продавец решает (выключено, по желанию, обязательно); доставщик снимает свой заказ до выдачи; покупатель получает фото с сообщением о доставке; продавец видит фото в заказе', async () => {
+  await stockWorld();
+  await hire(DRV, 'Рустам'); await hire(DRV2, 'Азиз');
+  const cfgOf = async () => (await jsonOf(await call('GET', '/api/config'))).cfg;
+  const setDph = async v => { const c = await cfgOf(); c.shop.dph = v; assert.equal((await call('PUT', '/api/admin/config', { init: iS(), body: { cfg: c } })).status, 200); };
+  const up = (id, init, bytes) => call('POST', '/api/courier/dphoto?id=' + encodeURIComponent(id), { init: init || iR(), body: bytes || jpegBytes(1000, 1400), headers: { 'content-type': 'image/jpeg' } });
+  const dpm = async init => (await jsonOf(await call('GET', '/api/courier/orders', { init: init || iR() }))).dpm;
+  // по умолчанию выключено; мусор в настройке чистится
+  assert.equal((await cfgOf()).shop.dph, 'off');
+  assert.equal(await dpm(), 'off');
+  await setDph('zzz');
+  assert.equal((await cfgOf()).shop.dph, 'off', 'неизвестное значение — выключено');
+  const A = newUser();
+  let o = await readyDelivery(A, CART);
+  assert.equal((await drvTake(o.id)).status, 200);
+  assert.equal((await up(o.id)).status, 409, 'выключено: снимать нечего');
+  // по желанию доставщика: без фото выдача как раньше, покупателю обычное сообщение
+  await setDph('opt');
+  assert.equal(await dpm(), 'opt');
+  tgLog = [];
+  assert.equal((await drvDone(o.id, { m: 'cash' })).status, 200, 'по желанию: можно без фото');
+  assert.equal(tgAll('sendPhoto', p => p.chat_id === String(A.u.id)).length, 0);
+  assert.ok(lastTg('sendMessage', p => p.chat_id === A.u.id && /доставлен/.test(p.text)), 'обычное сообщение о доставке');
+  assert.equal((await up(o.id)).status, 409, 'выданный заказ не переснять');
+  // обязательно: «Доставлен покупателю» без своего снимка не проходит
+  await setDph('req');
+  const B = newUser();
+  o = await readyDelivery(B, CART);
+  assert.equal((await up(o.id)).status, 403, 'заказ ещё ничей');
+  assert.equal((await drvTake(o.id)).status, 200);
+  assert.equal((await up(o.id, iR2())).status, 403, 'чужой заказ');
+  assert.equal((await up(o.id, iR(), new Uint8Array(5000))).status, 400, 'не JPEG');
+  assert.equal((await up(o.id, iR(), jpegBytes(100, 100))).status, 400, 'слишком маленькая картинка');
+  assert.equal((await up('Z-NOPE1')).status, 404);
+  assert.equal((await call('POST', '/api/courier/dphoto?id=' + o.id, { init: B.init(), body: jpegBytes(1000, 1400), headers: { 'content-type': 'image/jpeg' } })).status, 403, 'не доставщик');
+  let r = await drvDone(o.id, { m: 'cash' });
+  assert.equal(r.status, 409);
+  assert.equal((await jsonOf(r)).error, 'need_photo');
+  r = await up(o.id);
+  assert.equal(r.status, 200);
+  const d = (await jsonOf(r)).order;
+  assert.ok(d.dph && d.dph.v && d.dph.at && d.dph.cn === 'Рустам' && d.mine, 'метка снимка в заказе: время и доставщик');
+  // своя копия у доставщика, чужому и покупателю не видна
+  r = await call('GET', '/api/courier/dphoto?id=' + o.id, { init: iR() });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await call('GET', '/api/courier/dphoto?id=' + o.id, { init: iR2() })).status, 403);
+  assert.equal((await call('GET', '/api/admin/dphoto?id=' + o.id, { init: B.init() })).status, 403, 'покупатель снимок через приложение не берёт');
+  // выдача: покупатель получает фото с сообщением о доставке и кнопкой «Мои заказы»
+  tgLog = [];
+  assert.equal((await drvDone(o.id, { m: 'cash' })).status, 200);
+  const ph = lastTg('sendPhoto', p => p.chat_id === String(B.u.id));
+  assert.ok(ph && ph.file && ph.file.bytes.length > 1000, 'покупателю пришло фото');
+  assert.ok(/доставлен/.test(ph.payload.caption) && ph.payload.caption.includes('📷 Фото при доставке'), ph.payload.caption);
+  assert.ok(JSON.parse(ph.payload.reply_markup).inline_keyboard[0][0].web_app, 'с кнопкой приложения');
+  assert.equal(tgAll('sendMessage', p => p.chat_id === B.u.id && /доставлен/.test(p.text)).length, 0, 'сообщение не дублируется текстом');
+  // продавец видит снимок в заказе и может его открыть
+  const so = (await jsonOf(await call('GET', '/api/admin/orders', { init: iS() }))).orders.find(x => x.id === o.id);
+  assert.ok(so.dph && so.dph.cn === 'Рустам', 'метка в заказе продавца');
+  r = await call('GET', '/api/admin/dphoto?id=' + o.id, { init: iS() });
+  assert.equal(r.status, 200);
+  assert.ok(new Uint8Array(await r.arrayBuffer()).length > 1000);
+  // не дошло фото — покупатель получает обычное сообщение
+  const C = newUser();
+  o = await readyDelivery(C, CART);
+  assert.equal((await drvTake(o.id)).status, 200);
+  assert.equal((await up(o.id)).status, 200);
+  tgDocFail = true; tgLog = [];
+  assert.equal((await drvDone(o.id, { m: 'cash' })).status, 200);
+  tgDocFail = false;
+  assert.ok(lastTg('sendMessage', p => p.chat_id === C.u.id && /доставлен/.test(p.text)), 'запасное текстовое сообщение');
+  // доставщик вернул заказ: его снимок стирается, следующему нужен свой
+  const E = newUser();
+  o = await readyDelivery(E, CART);
+  assert.equal((await drvTake(o.id)).status, 200);
+  assert.equal((await up(o.id)).status, 200);
+  assert.equal((await call('POST', '/api/courier/release', { init: iR(), body: { id: o.id } })).status, 200);
+  assert.equal((await call('GET', '/api/admin/dphoto?id=' + o.id, { init: iS() })).status, 404, 'снимок убран');
+  assert.equal((await drvTake(o.id, iR2())).status, 200);
+  assert.equal((await jsonOf(await drvDone(o.id, { m: 'cash' }, iR2()))).error, 'need_photo', 'другому доставщику нужен свой снимок');
 });
 
 await t('«Мои заказы» на экране: вкладки с числами (0 тоже), период только у доставленных и отменённых, поиск, пустые состояния, «Показать ещё»; накладная в карточке и подсказка после выдачи', async () => {

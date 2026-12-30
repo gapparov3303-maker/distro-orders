@@ -1151,6 +1151,15 @@ button.sgn{cursor:pointer}
 .sgn.nw{background:var(--warn-soft);color:var(--warn)}
 .sgn.sleep{background:var(--mute-soft);color:var(--ink-2)}
 .ptimg{display:block;width:100%;max-height:70vh;object-fit:contain;border-radius:12px}
+/* «Фото при доставке»: снимок доставщика в заказе, кнопка «Сфотографировать» перед «Доставлен покупателю» */
+.dphb{display:flex;align-items:center;gap:10px;flex-basis:100%;padding:10px;border-radius:12px;background:var(--accent-soft)}
+.dphb .dpht,.dphn .dpht{flex:none;width:64px;height:64px;border-radius:10px;overflow:hidden;border:0;padding:0;cursor:pointer;background:linear-gradient(160deg,var(--stage-a),var(--stage-b))}
+.dphb .dpht img,.dphn .dpht img{display:block;width:100%;height:100%;object-fit:cover}
+.dphb .dptx{display:grid;gap:6px;justify-items:start;font-size:14px}
+.dphb .dptx small{color:var(--mu);font-size:13px;line-height:1.35}
+.dphb label.busy{opacity:.55;pointer-events:none}
+.dphn{display:flex;align-items:center;gap:10px;margin-top:8px}
+.dphn span{font-size:14px}.dphn small{display:block;color:var(--mu);font-size:13px}
 .bact{display:flex;flex-wrap:wrap;gap:5px;align-items:stretch;margin-top:2px}
 .bic{display:flex;gap:4px;flex:none;margin-left:auto}
 .bphone{flex:1 1 150px;min-width:0;height:40px;border:1.5px solid var(--edge);border-radius:12px;background:var(--surface);display:flex;align-items:center;gap:6px;padding:0 10px;font-weight:600;font-size:14px;white-space:nowrap;color:var(--ink);text-decoration:none}
@@ -1464,7 +1473,8 @@ const S={
   rt:{terr:'',near:null,geo:false,items:[],vis:{},terrs:[],mine:[],counts:{},total:0,more:false,loaded:false,err:false,busy:'',seq:0},
   ap:{mon:'',d:null,err:false,seq:0},
   base:{role:'',loaded:false,err:false,items:[],total:0,all:0,counts:{},tcounts:{},fcounts:{},ty:'',unchk:0,tmore:false,terrs:[],mine:[],agents:[],more:false,terr:'',f:'',ag:'',sort:'',sheet:false,legend:false,q:'',busy:false,seq:0,qt:null,edit:null,fm:{},ferr:'',near:null,link:'',locBusy:false,mark:'',mc:false,cd:'',cx:null,cdd:null,cf:null,cbusy:false,cseq:0,mg:null},
-  ptc:{},ptp:null
+  ptc:{},ptp:null,
+  dpc:{},dpq:{}
 };
 const view=$('#view');
 /* Плавное появление при смене экрана или вкладки: 0,3 с, прозрачность и подъём на 12 px. Включается только когда изменился «ключ экрана»; обновление данных, сохранение и смена языка ключ не меняют, поэтому ничего не мигает. Двигаются только блоки .wrap: закреплённые панели (корзина) остаются на месте. */
@@ -3070,6 +3080,7 @@ function orderCard(o,m){
     +(o.vd?'<div class="note">❌ '+L('Продажа отменена','Sotuv bekor qilindi')+' · '+esc(o.vd.bn||'')+' · '+esc(fmtWhen(o.vd.at))+(o.vd.why?' · '+esc(o.vd.why):'')+'</div>':'')
     +(o.md>0?'<div class="note">🏷 '+L('Скидка доставщика: −','Yetkazuvchi chegirmasi: −')+money(o.md)+(o.crn?' · '+esc(o.crn):'')+'</div>':'')
     +(m==='seller'&&o.status==='done'&&o.crn&&!o.fs?'<div class="note">🚚 '+L('Доставил: ','Yetkazdi: ')+esc(o.crn)+'</div>':'')
+    +(m==='seller'||m==='courier'?dphNoteHTML(o,m):'')
     +(o.wh?'<div class="note">📦 '+L('На складе Sarbon · ','Sarbon omborida · ')+kgTxt(o.wh.kg)+' · '+L('перевозка в Навои ','Navoiyga tashish ')+money(o.wh.fee)+L(' (платится водителю)',' (haydovchiga toʻlanadi)')+'</div>':'')
     +(o.ship?'<div class="note">✅ '+(m==='mine'?L('Продавец разрешил отправку в Навои','Sotuvchi Navoiyga joʻnatishga ruxsat berdi'):L('Отправка в Навои разрешена','Navoiyga joʻnatishga ruxsat berilgan'))+(o.ship.m==='later'?' · '+L('оплата при получении','olganda toʻlanadi'):'')+'</div>':'')
     +(o.sent?'<div class="note">🚚 '+L('Отправлен в Навои · ','Navoiyga joʻnatildi · ')+esc(fmtWhen(o.sent.at))+'</div>':'')
@@ -3468,7 +3479,7 @@ function ordDates(o){
 function ordInfo(o){
   const t=Number(o.total)||0,cr=o.pay&&o.pay.m==='credit';
   const p=cr&&o.owe===0?L('долг закрыт','qarz yopilgan'):cr&&o.owe>0&&o.owe<t?L('долг ','qarz ')+money(o.owe):o.pay&&PAYN[o.pay.m]?L(PAYN[o.pay.m][0],PAYN[o.pay.m][1]).toLowerCase():'';
-  return [o.fs?L('На месте','Joyida'):o.far?L('Дальняя доставка','Uzoq yetkazish'):o.mode==='delivery'?L('Доставка','Yetkazib berish'):noWhen(o)?'':L('Самовывоз','Olib ketish'),ordTerr(o),p].filter(Boolean).join(' · ');
+  return [o.fs?L('На месте','Joyida'):o.far?L('Дальняя доставка','Uzoq yetkazish'):o.mode==='delivery'?L('Доставка','Yetkazib berish'):noWhen(o)?'':L('Самовывоз','Olib ketish'),ordTerr(o),p,o.dph?'📷 '+L('фото','rasm'):''].filter(Boolean).join(' · ');
 }
 /* ---------- оплата при выдаче и долги ---------- */
 const PAYN={cash:['Наличные','Naqd'],card:['Карта','Karta'],bank:['Перечисление','Oʻtkazma'],credit:['В долг','Qarzga'],later:['При получении','Olganda']};
@@ -4364,7 +4375,8 @@ function courierActs(o){
   if(o.status!=='ready')return '';
   if(o.mine){
     if(S.cr.pay&&S.cr.pay.id===o.id)return payBlockHTML(o);
-    return '<button type="button" class="btn sm" data-act="crpayopen" data-id="'+esc(o.id)+'">'+L('Доставлен покупателю','Xaridorga yetkazildi')+'</button>'
+    const lock=crDpm()==='req'&&!crDphHas(o);   // «фото обязательно»: кнопка видна, но нажимается после снимка
+    return crDphHTML(o)+'<button type="button" class="btn sm" data-act="crpayopen" data-id="'+esc(o.id)+'"'+(lock?' disabled title="'+esc(L('Сначала сфотографируйте','Avval rasmga oling'))+'"':'')+'>'+L('Доставлен покупателю','Xaridorga yetkazildi')+'</button>'
       +'<button type="button" class="btn ghost sm" data-act="crrelease" data-id="'+esc(o.id)+'">'+L('Вернуть заказ','Buyurtmani qaytarish')+'</button>';
   }
   if(o.crn)return '';
@@ -4546,6 +4558,7 @@ async function loadCourier(){
   const c=S.cr,same=c.ok&&JSON.stringify([r.data.orders,r.data.soon,r.data.cash,r.data.lim,r.data.nvn,r.data.late,r.data.dl,r.data.ask])===JSON.stringify([c.orders,c.soon,c.cash,c.lim,c.nvn,c.late,c.dl,c.ask]);
   Object.assign(c,{ok:true,orders:r.data.orders,soon:r.data.soon,cash:r.data.cash,lim:r.data.lim||0,nvn:r.data.nvn||0,late:r.data.late||0,dl:r.data.dl||0,ask:r.data.ask||0});
   S.courier.dm=r.data.dm||0;   // продавец мог включить или изменить предел скидки
+  const dpm=cleanDph(r.data.dpm);if(dpm!==c.dpm){c.dpm=dpm;if(S.view==='courier'&&c.tab==='today'&&!S.ons.open&&!c.pay){paintCourier()}}   // «Фото при доставке»: продавец мог поменять
   loadCrDebts();loadCrCalls();if(S.view==='courier'&&c.tab==='money')loadCrCash();loadCrTara();   // долги нужны и в меню (число у «Деньги»), не только на экране доставщика
   if(same||S.view!=='courier'){if(!same)renderNav();return}
   renderNav();
@@ -4724,6 +4737,7 @@ async function crDone(id,pay){
   if(!r.ok||!r.data||!r.data.order){
     const er=r.data&&r.data.error;
     toast(er==='no_credit'?L('Выдавать в долг вам не разрешено. Позвоните продавцу.','Qarzga berishga ruxsat yoʻq. Sotuvchiga qoʻngʻiroq qiling.')
+      :er==='need_photo'?L('Сначала сфотографируйте накладную или товар у покупателя','Avval nakladnoy yoki xaridordagi tovarni rasmga oling')
       :er==='not_yours'?L('Этот заказ не ваш','Bu buyurtma sizniki emas'):L('Не удалось записать выдачу. Проверьте соединение.','Topshirishni yozib boʻlmadi. Ulanishni tekshiring.'));
     paintCourier();loadCourier();return;
   }
@@ -7889,6 +7903,16 @@ function discEditHTML(){
   return '<div class="full"><span class="lab">'+L('Скидка на заказ от суммы','Buyurtma summasiga qarab chegirma')+'</span><div class="tiers" id="sdisc">'+rows+'</div><div class="err" id="sdw" role="status"></div>'
     +'<div class="note">'+L('Считается от суммы товаров (уже с ценами по ступеням) и показывается покупателю отдельной строкой. На минимальную сумму заказа и порог бесплатной доставки скидка не влияет: они считаются по сумме до скидки. Процент от 1 до 50, он должен расти вместе с суммой.','Mahsulotlar summasidan (pogʻona narxlarida) hisoblanadi va xaridorga alohida qatorda koʻrsatiladi. Minimal buyurtma summasiga va bepul yetkazish chegarasiga chegirma taʼsir qilmaydi: ular chegirmagacha boʻlgan summa boʻyicha hisoblanadi. Foiz 1 dan 50 gacha, summa oshgani sari oshishi kerak.')+'</div></div>'+refEditHTML();
 }
+/* «Фото при доставке»: три варианта, решает продавец (S.cfg.shop.dph, см. cleanDph) */
+function dphEditHTML(){
+  const v=cleanDph(S.cfg.shop.dph);
+  const opt=(k,t,d)=>'<label class="chk"><input type="radio" name="s-dph" data-s="dph" value="'+k+'"'+(v===k?' checked':'')+'> <span><b>'+t+'</b><br><small class="hint">'+d+'</small></span></label>';
+  return '<div class="full"><span class="lab">'+L('Фото при доставке','Yetkazishda rasm')+'</span>'
+    +opt('off',L('Выключено','Oʻchirilgan'),L('Доставщик не фотографирует.','Yetkazuvchi rasmga olmaydi.'))
+    +opt('opt',L('По желанию доставщика','Yetkazuvchi xohishiga koʻra'),L('Перед «Доставлен покупателю» доставщик может снять накладную с подписью или товар у покупателя.','«Xaridorga yetkazildi»dan oldin yetkazuvchi imzoli nakladnoy yoki xaridordagi tovarni rasmga olishi mumkin.'))
+    +opt('req',L('Обязательно','Majburiy'),L('Без фото «Доставлен покупателю» не нажимается. Продажу на месте это не касается.','Rasmsiz «Xaridorga yetkazildi» bosilmaydi. Joyida sotuvga bu taalluqli emas.'))
+    +'<div class="note">'+L('Покупатель получит фото в Telegram вместе с сообщением о доставке. Вы увидите фото, время и доставщика в заказе. Если покупатель скажет «не привезли», откройте заказ и покажите фото.','Xaridor rasmni Telegramda yetkazish haqidagi xabar bilan oladi. Siz rasm, vaqt va yetkazuvchini buyurtmada koʻrasiz. Xaridor «olib kelishmadi» desa, buyurtmani ochib rasmni koʻrsating.')+'</div></div>';
+}
 /* «Магазин приглашает магазин»: включить и задать скидки (S.cfg.shop.ref, см. cleanRef) */
 function refEditHTML(){
   const r=cleanRef(S.cfg.shop.ref);
@@ -8056,6 +8080,7 @@ function settingsHTML(){
     +num('minorder',L('Минимальная сумма заказа, сум (0 — без минимума)','Buyurtmaning minimal summasi, soʻm (0 — cheklovsiz)'),'minOrder',0,1000000000,['Заказ на меньшую сумму оформить нельзя. Пример: 500000.','Bundan kam summadagi buyurtmani rasmiylashtirib boʻlmaydi. Masalan: 500000.'])
     +'<div class="full"><div class="note">'+L('Минимальная сумма считается по товарам и действует и на самовывоз, и на доставку.','Minimal summa mahsulotlar boʻyicha hisoblanadi va olib ketishga ham, yetkazib berishga ham taalluqli.')+'</div></div>'
     +discEditHTML()
+    +dphEditHTML()
     +'</div>';
   const ship='<div class="settings">'
     +'<div><label class="lab" for="s-addr">'+L('Адрес самовывоза (по-русски)','Olib ketish manzili (ruscha)')+'</label><input type="text" id="s-addr" data-s="address" value="'+esc(s.address)+'">'+hintD('Куда покупателю приехать за заказом. Это видят покупатели в русском режиме. Пример: Навои, ул. Галаба 12.','Xaridor buyurtmani olgani qayerga kelishi. Buni ruscha rejimdagi xaridorlar koʻradi. Masalan: Navoiy, Gʻalaba koʻchasi 12.')+'</div>'
@@ -8778,7 +8803,7 @@ const ABOUT_ROLES=[
  {h:['Отчёты, база и настройки','Hisobotlar, baza va sozlamalar'],li:[
   ['«Отчёты»: выручка по дням, неделям и месяцам, ходовые товары, лучшие покупатели, подсказка «что пора закупать» и выгрузка в Excel.','«Hisobotlar»: kunlar, haftalar va oylar boʻyicha tushum, ommabop tovarlar, eng yaxshi xaridorlar, «nimani sotib olish kerak» maslahati va Excelga yuklash.'],
   ['«Покупатели»: общая база покупателей площадки с адресами, телефонами и точкой на карте. «Мои покупатели» оставляет тех, кто заказывал у вас. Заметка, группа и блокировка у каждого продавца свои, другие их не видят.','«Xaridorlar»: platformaning umumiy xaridorlar bazasi — manzil, telefon va xaritadagi nuqta bilan. «Mening xaridorlarim» sizdan buyurtma bergan xaridorlarni qoldiradi. Izoh, guruh va bloklash har bir sotuvchida alohida, boshqalar koʻrmaydi.'],
-  ['«Настройки» разделены на четыре блока: «О компании» (фото, название, адрес, телефон, Telegram, категория, ссылка на ваш каталог для покупателей), «Условия заказа» (часы работы, минимальная сумма, скидки), «Самовывоз и доставка» (адрес самовывоза, сроки, стоимость доставки и бесплатная доставка от суммы, районы доставки) и «Служебное» (резервная копия, выход из роли). Нажмите на название блока, чтобы раскрыть его.','«Sozlamalar» toʻrt blokka boʻlingan: «Kompaniya haqida» (rasm, nomi, manzil, telefon, Telegram, kategoriya, xaridorlar uchun katalogingiz havolasi), «Buyurtma shartlari» (ish vaqti, minimal summa, chegirmalar), «Olib ketish va yetkazib berish» (olib ketish manzili, muddatlar, yetkazib berish narxi va summadan bepul yetkazish, yetkazib berish tumanlari) va «Xizmat» (zaxira nusxa, roldan chiqish). Blok nomini bosing: u ochiladi.'],
+  ['«Настройки» разделены на четыре блока: «О компании» (фото, название, адрес, телефон, Telegram, категория, ссылка на ваш каталог для покупателей), «Условия заказа» (часы работы, минимальная сумма, скидки, фото при доставке), «Самовывоз и доставка» (адрес самовывоза, сроки, стоимость доставки и бесплатная доставка от суммы, районы доставки) и «Служебное» (резервная копия, выход из роли). Нажмите на название блока, чтобы раскрыть его.','«Sozlamalar» toʻrt blokka boʻlingan: «Kompaniya haqida» (rasm, nomi, manzil, telefon, Telegram, kategoriya, xaridorlar uchun katalogingiz havolasi), «Buyurtma shartlari» (ish vaqti, minimal summa, chegirmalar, yetkazishda rasm), «Olib ketish va yetkazib berish» (olib ketish manzili, muddatlar, yetkazib berish narxi va summadan bepul yetkazish, yetkazib berish tumanlari) va «Xizmat» (zaxira nusxa, roldan chiqish). Blok nomini bosing: u ochiladi.'],
   ['«Юридическое название» в настройках: полное название компании, как в документах. Покупатели видят его мелким шрифтом под названием в каталоге. Можно не заполнять; владелец площадки тоже может его изменить.','«Yuridik nomi» sozlamalarda: kompaniyaning hujjatlardagi toʻliq nomi. Xaridorlar uni katalogda nom ostida mayda shriftda koʻradi. Toʻldirmasangiz ham boʻladi; platforma egasi ham uni oʻzgartira oladi.'],
   ['«Фото компании» в настройках: нажмите на квадрат и выберите фото или логотип. Покупатели видят его справа в карточке в списке продавцов и рядом с названием в каталоге; пока фото нет, там первая буква названия. Две строки «Адрес или коротко о компании» (по-русски и по-узбекски) стоят под названием в списке и в каталоге: покупатель видит ту, что на его языке. Фото и строку вы ставите сами, их можно не заполнять.','«Kompaniya rasmi» sozlamalarda: kvadratni bosing va rasm yoki logotip tanlang. Xaridorlar uni sotuvchilar roʻyxatidagi kartochkaning oʻng tomonida va katalogda nom yonida koʻradi; rasm boʻlmaguncha nomning birinchi harfi turadi. Ikkita «Manzil yoki kompaniya haqida qisqacha» qatori (ruscha va oʻzbekcha) roʻyxatda va katalogda nom ostida turadi: xaridor oʻz tilidagisini koʻradi. Rasm va qatorni oʻzingiz qoʻyasiz, toʻldirmasangiz ham boʻladi.'],
   ['«Категория» в настройках: выберите, где вас увидят покупатели: Производители, Импортеры, Оптовики, Дистрибьюторы или Базары. Выбор сохраняется сразу. Пока не выбрана, вас показывают в «Дистрибьюторах». Если выбрали «Базары», ниже появится поле «Базар»: выберите свой из списка. Нет своего базара? Выберите другую категорию. Владелец площадки тоже может её поменять.','Sozlamalardagi «Kategoriya»: xaridorlar sizni qayerda koʻrishini tanlang: Ishlab chiqaruvchilar, Importyorlar, Ulgurji sotuvchilar, Distribyutorlar yoki Bozorlar. Tanlov darhol saqlanadi. Tanlanmaguncha sizni «Distribyutorlar» ichida koʻrsatadi. «Bozorlar»ni tanlasangiz, pastda «Bozor» maydoni chiqadi: roʻyxatdan oʻzingiznikini tanlang. Bozoringiz yoʻqmi? Boshqa kategoriyani tanlang. Platforma egasi ham uni oʻzgartirishi mumkin.'],
@@ -10397,9 +10422,10 @@ async function ptUrl(id,pv){
 }
 function ptSheetPaint(){
   const p=S.ptp,el=document.getElementById('ptsheet');if(!p||!el)return;
-  const body=p.url?'<img class="ptimg" src="'+esc(p.url)+'" alt="'+esc(L('Фото точки','Nuqta rasmi'))+'">':'<div class="unit">'+(p.err?L('Фото не загрузилось. Проверьте соединение.','Rasm yuklanmadi. Ulanishni tekshiring.'):L('Загружаем фото…','Rasm yuklanmoqda…'))+'</div>';
-  el.innerHTML='<div class="fs-bg" data-act="ptx"></div><div class="fs" role="dialog" aria-modal="true" aria-label="'+esc(L('Фото точки','Nuqta rasmi'))+'"><div class="fs-grab"></div>'
-    +'<div class="fs-head"><h2>'+esc(p.t||L('Фото точки','Nuqta rasmi'))+'</h2><button type="button" class="lnk" data-act="ptx">'+L('Закрыть','Yopish')+'</button></div><div class="fs-body">'+body+'</div></div>';
+  const al=p.al||L('Фото точки','Nuqta rasmi');
+  const body=p.url?'<img class="ptimg" src="'+esc(p.url)+'" alt="'+esc(al)+'">':'<div class="unit">'+(p.err?L('Фото не загрузилось. Проверьте соединение.','Rasm yuklanmadi. Ulanishni tekshiring.'):L('Загружаем фото…','Rasm yuklanmoqda…'))+'</div>';
+  el.innerHTML='<div class="fs-bg" data-act="ptx"></div><div class="fs" role="dialog" aria-modal="true" aria-label="'+esc(al)+'"><div class="fs-grab"></div>'
+    +'<div class="fs-head"><h2>'+esc(p.t||al)+'</h2><button type="button" class="lnk" data-act="ptx">'+L('Закрыть','Yopish')+'</button></div><div class="fs-body">'+body+'</div></div>';
 }
 async function openPtPhoto(id,pv,t){
   closePtPhoto();
@@ -10408,6 +10434,98 @@ async function openPtPhoto(id,pv,t){
   document.documentElement.classList.add('sh-open');
   ptSheetPaint();
   const u=await ptUrl(id,pv);
+  if(S.ptp!==p)return;
+  if(u)p.url=u;else p.err=true;
+  ptSheetPaint();
+}
+/* ---------- «Фото при доставке» ----------
+   Продавец выбирает в «Настройки → Условия заказа»: выключено, по желанию доставщика или обязательно (S.cfg.shop.dph, у доставщика S.cr.dpm).
+   Доставщик снимает накладную с подписью или товар у покупателя до «Доставлен покупателю»; покупатель получает снимок в Telegram вместе с сообщением о доставке,
+   продавец видит его в заказе. Снимок закрыт: грузится с подписью Telegram, в кэше страницы лежит как blob. */
+const crDpm=()=>cleanDph(S.cr.dpm);
+const crDphHas=o=>!!(o&&o.dph&&S.courier&&o.dph.c===S.courier.id);
+function dphUrl(id,v,cr){
+  const k=id+':'+v;
+  if(S.dpc[k])return Promise.resolve(S.dpc[k]);
+  if(S.dpq[k])return S.dpq[k];
+  const h={'x-shop':S.did};if(S.initData)h['x-init-data']=S.initData;
+  S.dpq[k]=fetch((cr?'/api/courier/dphoto':'/api/admin/dphoto')+'?id='+encodeURIComponent(id)+'&v='+encodeURIComponent(v),{headers:h,cache:'no-store'})
+    .then(r=>r.ok?r.blob():null).then(b=>{delete S.dpq[k];if(!b)return '';const u=URL.createObjectURL(b);S.dpc[k]=u;return u})
+    .catch(()=>{delete S.dpq[k];return ''});
+  return S.dpq[k];
+}
+/* миниатюра: если снимка ещё нет в кэше, он подгрузится и встанет в уже нарисованную карточку без перерисовки списка */
+function dphThumb(o,cr){
+  const k=o.id+':'+o.dph.v,u=S.dpc[k]||'';
+  if(!u)dphUrl(o.id,o.dph.v,cr).then(x=>{if(x)document.querySelectorAll('img[data-dpk="'+k+'"]').forEach(i=>{i.src=x})});
+  return '<button type="button" class="dpht" data-act="dphview" data-id="'+esc(o.id)+'" data-v="'+esc(o.dph.v)+'"'+(cr?' data-c="1"':'')+' aria-label="'+esc(L('Открыть фото при доставке','Yetkazilgandagi rasmni ochish'))+'"><img data-dpk="'+esc(k)+'"'+(u?' src="'+esc(u)+'"':'')+' alt="" decoding="async"></button>';
+}
+const dphWho=o=>[fmtWhen(o.dph.at),o.dph.cn].filter(Boolean).join(' · ');
+/* в карточке заказа у продавца и у доставщика (у выданного) */
+function dphNoteHTML(o,m){
+  if(!o.dph||(m==='courier'&&o.status!=='done'))return '';
+  return '<div class="dphn">'+dphThumb(o,m==='courier')+'<span>📷 '+L('Фото при доставке','Yetkazilgandagi rasm')+'<small>'+esc(dphWho(o))+'</small></span></div>';
+}
+/* у доставщика над «Доставлен покупателю»: снять, посмотреть, переснять */
+function crDphHTML(o){
+  const m=crDpm();
+  if(m==='off')return '';
+  const has=crDphHas(o),busy=S.cr.dpb===o.id,id=esc(o.id),fid='dph-'+id;
+  const inp='<input type="file" class="sr" id="'+fid+'" accept="image/*" capture="environment" data-dph="'+id+'"'+(busy?' disabled':'')+'>';
+  const lab=(cls,t)=>'<label for="'+fid+'" class="btn '+cls+' sm'+(busy?' busy':'')+'">'+t+'</label>';
+  if(has)return '<div class="dphb">'+dphThumb(o,true)+'<div class="dptx"><b>📷 '+L('Фото сделано','Rasm olindi')+' · '+esc(hmTxt(o.dph.at))+'</b>'+lab('ghost',busy?L('Сохраняем…','Saqlanmoqda…'):L('Переснять','Qayta olish'))+'</div>'+inp+'</div>';
+  return '<div class="dphb"><div class="dptx">'+lab('',busy?L('Сохраняем…','Saqlanmoqda…'):'📷 '+L('Сфотографировать','Rasmga olish'))
+    +'<small>'+(m==='req'?L('Снимите накладную с подписью или товар у покупателя. Продавец просит фото: после него нажмите «Доставлен покупателю».','Imzoli nakladnoy yoki xaridordagi tovarni rasmga oling. Sotuvchi rasm soʻraydi: keyin «Xaridorga yetkazildi»ni bosing.')
+      :L('Можно снять накладную с подписью или товар у покупателя. Покупатель получит фото вместе с сообщением о доставке.','Imzoli nakladnoy yoki xaridordagi tovarni rasmga olish mumkin. Xaridor rasmni yetkazish haqidagi xabar bilan oladi.'))+'</small></div>'+inp+'</div>';
+}
+/* снимок для доставки: длинная сторона до 1280 px, JPEG до ~380 КБ (надписи на накладной читаются) */
+async function shrinkDph(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=no;im.src=url});
+    const w=img.naturalWidth,h=img.naturalHeight;
+    if(!w||!h)return null;
+    let k=Math.min(1,1280/Math.max(w,h));
+    for(let attempt=0;attempt<4;attempt++){
+      const cw=Math.max(200,Math.round(w*k)),ch=Math.max(200,Math.round(h*k));
+      const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
+      const g=cv.getContext('2d');g.fillStyle='#FFFFFF';g.fillRect(0,0,cw,ch);g.drawImage(img,0,0,cw,ch);
+      for(const q of [0.8,0.68,0.56]){
+        const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',q));
+        if(blob&&blob.size<=380000)return blob;
+      }
+      k*=0.8;
+    }
+    return null;
+  }finally{URL.revokeObjectURL(url)}
+}
+async function crDphUp(id,file){
+  if(S.cr.dpb)return;
+  S.cr.dpb=id;paintCourier();
+  let r=null,blob=null;
+  try{blob=await shrinkDph(file);if(blob)r=await apiBin('POST','/api/courier/dphoto?id='+encodeURIComponent(id),blob)}catch(e){}
+  S.cr.dpb='';
+  const o=r&&r.ok&&r.data&&r.data.order;
+  if(o){
+    if(o.dph&&blob)S.dpc[o.id+':'+o.dph.v]=URL.createObjectURL(blob);   // только что снятое не грузим с сервера ещё раз
+    const i=S.cr.orders.findIndex(x=>x.id===o.id);if(i>=0)S.cr.orders[i]=o;
+    toast(L('Фото сохранено','Rasm saqlandi'));
+  }else{
+    const er=r&&r.data&&r.data.error;
+    toast(er==='dph_off'?L('Продавец выключил фото при доставке','Sotuvchi yetkazishdagi rasmni oʻchirdi'):er==='not_ready'?L('Заказ уже закрыт','Buyurtma allaqachon yopilgan')
+      :!blob?L('Не удалось открыть снимок. Попробуйте снять ещё раз.','Rasmni ochib boʻlmadi. Qayta rasmga oling.'):L('Не удалось сохранить фото. Проверьте соединение.','Rasmni saqlab boʻlmadi. Ulanishni tekshiring.'));
+  }
+  paintCourier();loadCourier();
+}
+async function openDph(id,v,cr){
+  closePtPhoto();
+  const o=(cr?S.cr.orders.concat(S.cr.my&&S.cr.my.data&&S.cr.my.data.orders||[]):S.allOrders).find(x=>x.id===id);
+  const p={id,pv:v,t:L('Фото при доставке','Yetkazilgandagi rasm')+' · '+id,al:L('Фото при доставке','Yetkazilgandagi rasm'),url:'',err:false};S.ptp=p;
+  if(o&&o.dph)p.t+=' · '+dphWho(o);
+  const el=document.createElement('div');el.id='ptsheet';document.body.appendChild(el);
+  document.documentElement.classList.add('sh-open');
+  ptSheetPaint();
+  const u=await dphUrl(id,v,cr);
   if(S.ptp!==p)return;
   if(u)p.url=u;else p.err=true;
   ptSheetPaint();
@@ -11863,6 +11981,7 @@ document.addEventListener('click',e=>{
   else if(a==='ptok')ptOk(t.dataset.id);
   else if(a==='ptph')openPtPhoto(t.dataset.id,t.dataset.v,t.dataset.t||'');
   else if(a==='ptx')closePtPhoto();
+  else if(a==='dphview')openDph(t.dataset.id,t.dataset.v,!!t.dataset.c);
   else if(a==='ptsgo')ptsGo();
   else if(a==='bfphdel')bfPhotoDel();
   else if(a==='basedel')baseDelete(t.dataset.id);
@@ -12563,6 +12682,11 @@ document.addEventListener('change',e=>{
   else if(t&&t.type==='file'&&t.dataset.imp){
     const f=t.files&&t.files[0];
     if(f)importFile(f);
+    try{t.value=''}catch(x){}
+  }
+  else if(t&&t.type==='file'&&t.dataset.dph){
+    const f=t.files&&t.files[0];
+    if(f)crDphUp(t.dataset.dph,f);
     try{t.value=''}catch(x){}
   }
   else if(t&&t.type==='file'&&t.dataset.bfph){
