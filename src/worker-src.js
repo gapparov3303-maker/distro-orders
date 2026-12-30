@@ -340,7 +340,7 @@ function sanitizeProd(d, old, mod) {
       on: o.on !== false,
       ...(o.hid === true ? { hid: true } : {}),   // продавец скрыл товар: покупатели его не видят, продавцу он виден с пометкой «Скрыт»
       tag: o.tag === 'sale' || o.tag === 'new' ? o.tag : '',
-      ...(o.ret === 't' || o.ret === 'i' ? { ret: o.ret } : {}),   // возвратная тара или инвентарь: идёт с товаром, магазин возвращает
+      ...(trKid(o.ret) ? { ret: o.ret } : {}),   // вид возвратной тары или инвентаря, который идёт с товаром (магазин возвращает)
       old: o.tag === 'sale' ? Math.round(clampN(o.old, 0, 1e8, 0)) : 0,
       pv: prev && typeof prev.pv === 'string' ? prev.pv : '',
       pv2: prev && typeof prev.pv2 === 'string' ? prev.pv2 : '',
@@ -503,7 +503,7 @@ function validateOrder(b, cfg, prod, stk, field, rp) {
       }
     }
     const line = { id: it.id, name: it.name, uz: it.uz || '', amount: it.amount, unit: it.unit, price, qty };
-    if (it.ret === 't' || it.ret === 'i') line.ret = it.ret;   // с товаром идёт тара или инвентарь
+    if (trKid(it.ret)) line.ret = it.ret;   // с товаром идёт тара или инвентарь этого вида
     if (price < base) line.bp = base;
     if (hasDims(it)) { line.dl = cleanDim(it.dl); line.dw = cleanDim(it.dw); line.dh = cleanDim(it.dh); }
     if (packSize(it, 'box')) line.box = packSize(it, 'box');
@@ -2096,32 +2096,93 @@ const trN = x => { x = Number(x); return Number.isInteger(x) && x >= 0 && x <= T
 /* заметка доставщика к таре: вид тары своими словами (у каждого покупателя своя). Только текст для себя, на подсчёт не влияет. */
 const TR_NOTE = 200;
 const trNote = x => typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TR_NOTE) : '';
-function cleanTr(v) {
-  if (!v || typeof v !== 'object') return null;
-  const out = {};
-  let any = false;
-  for (const k of TR_KINDS) {
-    const a = Array.isArray(v[k]) ? v[k] : [];
-    const l = trN(a[0]), b = trN(a[1]);
-    out[k] = [l, b];
-    if (l || b) any = true;
+/* Виды тары: продавец один раз заводит свои (ящик, бутыль, поддон…), каждый вид относится к таре или к инвентарю.
+   Встроенные виды 't' («Тара») и 'i' («Инвентарь») есть всегда: старая тара, записанная до видов, лежит в них. Продавец может их переименовать. */
+const TR_KN = 20, TR_KNAME = 40;
+const trKid = x => typeof x === 'string' && /^[a-z0-9]{1,8}$/.test(x);
+function trKinds(x) {
+  const out = [{ id: 't', n: '', k: 't' }, { id: 'i', n: '', k: 'i' }];
+  if (Array.isArray(x)) for (const e of x) {
+    if (!e || !trKid(e.id)) continue;
+    const n = trNote(e.n).slice(0, TR_KNAME), d = out.find(o => o.id === e.id);
+    if (d) { d.n = n; if (e.off) d.off = 1; continue; }
+    if (out.length >= TR_KN || !TR_KINDS.includes(e.k) || !n) continue;
+    out.push(Object.assign({ id: e.id, n, k: e.k }, e.off ? { off: 1 } : {}));
   }
+  return out;
+}
+const trKindOf = (ks, id) => (ks.find(x => x.id === id) || {}).k || (TR_KINDS.includes(id) ? id : '');
+/* в заказе: { t: [оставил, забрал], i: [...], c?: { t: { вид: [оставил, забрал] }, i: {...} } }; c только если есть свои виды.
+   С клиента приходит c: { вид: [оставил, забрал] } или по-старому t и i. */
+function cleanTr(v, ks) {
+  if (!v || typeof v !== 'object') return null;
+  ks = ks || trKinds(null);
+  const c = { t: {}, i: {} };
+  let any = false;
+  if (v.c && typeof v.c === 'object' && !Array.isArray(v.c)) {
+    for (const id of Object.keys(v.c).slice(0, TR_KN * 2)) {
+      const k = trKid(id) ? trKindOf(ks, id) : '';
+      if (!k) continue;
+      const a = Array.isArray(v.c[id]) ? v.c[id] : [], l = trN(a[0]), b = trN(a[1]);
+      if (l || b) { c[k][id] = [l, b]; any = true; }
+    }
+  } else for (const k of TR_KINDS) {
+    const a = Array.isArray(v[k]) ? v[k] : [], l = trN(a[0]), b = trN(a[1]);
+    if (l || b) { c[k][k] = [l, b]; any = true; }
+  }
+  const out = {};
+  for (const k of TR_KINDS) {
+    const ls = Object.values(c[k]);
+    out[k] = [Math.min(TR_MAX, ls.reduce((s, a) => s + a[0], 0)), Math.min(TR_MAX, ls.reduce((s, a) => s + a[1], 0))];
+  }
+  if (TR_KINDS.some(k => Object.keys(c[k]).some(id => id !== k))) out.c = c;   // только встроенные виды — запись как раньше
   const n = trNote(v.n);
   if (n) { out.n = n; any = true; }
   return any ? out : null;
 }
-const trEmpty = () => ({ t: 0, i: 0, ft: '', fi: '', at: '', n: '', log: [] });
+/* строки заказа по видам: { t: { вид: [оставил, забрал] }, i: {...} } (у старых заказов — встроенные виды) */
+const trLines = tr => {
+  if (tr && tr.c) return tr.c;
+  const c = { t: {}, i: {} };
+  if (tr) for (const k of TR_KINDS) if (Array.isArray(tr[k]) && (tr[k][0] || tr[k][1])) c[k][k] = [trN(tr[k][0]), trN(tr[k][1])];
+  return c;
+};
+const trEmpty = () => ({ t: 0, i: 0, ft: '', fi: '', at: '', n: '', c: { t: {}, i: {} }, log: [] });
+/* снять cnt штук: сначала с вида first, потом со встроенного, потом с остальных. Возвращает { вид: -сколько } */
+function trCSub(m, first, k, cnt) {
+  const d = {};
+  const order = [first, k, ...Object.keys(m).sort()].filter((x, j, a) => a.indexOf(x) === j);
+  for (const id of order) {
+    if (cnt <= 0) break;
+    const have = m[id] || 0, take = Math.min(have, cnt);
+    if (!take) continue;
+    if (have - take) m[id] = have - take; else delete m[id];
+    d[id] = (d[id] || 0) - take; cnt -= take;
+  }
+  return d;
+}
+const trCSum = m => Object.values(m).reduce((s, x) => s + x, 0);
 function trNorm(x) {
   const b = trEmpty();
   if (x && typeof x === 'object') {
     b.t = trN(x.t); b.i = trN(x.i);
     b.ft = typeof x.ft === 'string' ? x.ft : ''; b.fi = typeof x.fi === 'string' ? x.fi : '';
     b.at = typeof x.at === 'string' ? x.at : '';
-    b.n = trNote(x.n);   // последняя заметка о виде тары у этого покупателя
+    b.n = trNote(x.n);   // последняя заметка (до видов тары)
+    for (const k of TR_KINDS) {
+      const src = x.c && x.c[k] && typeof x.c[k] === 'object' ? x.c[k] : {};
+      for (const id of Object.keys(src)) { const v = trN(src[id]); if (trKid(id) && v > 0) b.c[k][id] = v; }
+      // остаток по видам всегда сходится с общим числом: разница — во встроенном виде (так старая тара попадает в «Тару» и «Инвентарь»)
+      const sum = trCSum(b.c[k]);
+      if (sum < b[k]) b.c[k][k] = (b.c[k][k] || 0) + (b[k] - sum);
+      else if (sum > b[k]) trCSub(b.c[k], k, k, sum - b[k]);
+    }
     b.log = Array.isArray(x.log) ? x.log.slice(0, TR_LOG) : [];
   }
   return b;
 }
+/* остаток по видам одним списком { вид: штук } — отдаётся, только если есть свои виды (иначе хватает t и i) */
+const trCFlat = b => { const o = {}; let own = false; for (const k of TR_KINDS) for (const id of Object.keys(b.c[k])) { o[id] = b.c[k][id]; if (id !== k) own = true; } return own ? o : null; };
 /* сколько дней тара этого вида лежит у магазина без возврата (0, если её нет) */
 const trDays = (b, k, now) => { const f = b['f' + k], t = Date.parse(f || ''); return b[k] > 0 && Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86400000)) : 0; };
 /* меняет остаток на d штук; back — сколько пустых вернули (возврат сбрасывает «давно не возвращает»). Возвращает, на сколько остаток изменился на самом деле. */
@@ -2131,6 +2192,37 @@ function trMove(b, k, d, back, nowIso) {
   if (v1 === 0) b['f' + k] = '';
   else if (v0 === 0 || back > 0 || !b['f' + k]) b['f' + k] = nowIso;
   return v1 - v0;
+}
+/* ставит запись заказа (строки по видам) на остаток b. Отдаёт, на сколько изменилось: trd — по таре и инвентарю, trv — по видам */
+function trDo(b, tr, nowIso) {
+  const c = trLines(tr), trd = {}, trv = { t: {}, i: {} };
+  for (const k of TR_KINDS) {
+    const m = b.c[k], ids = Object.keys(c[k]);
+    let back = 0;
+    for (const id of ids) {   // сначала то, что оставили
+      const net = c[k][id][0] - c[k][id][1];
+      back += c[k][id][1];
+      if (net > 0) { const add = Math.min(net, TR_MAX - trCSum(m)); if (add) { m[id] = (m[id] || 0) + add; trv[k][id] = (trv[k][id] || 0) + add; } }
+    }
+    for (const id of ids) {   // потом то, что забрали
+      const net = c[k][id][0] - c[k][id][1];
+      if (net < 0) { const d = trCSub(m, id, k, -net); for (const x of Object.keys(d)) trv[k][x] = (trv[k][x] || 0) + d[x]; }
+    }
+    trd[k] = trMove(b, k, trCSum(m) - b[k], back, nowIso);
+  }
+  return { trd, trv };
+}
+/* снимает с остатка то, что поставил заказ o (o.trv; у старых заказов только o.trd — по встроенным видам) */
+function trUndo(b, o, nowIso) {
+  for (const k of TR_KINDS) {
+    const m = b.c[k], rv = o.trv && o.trv[k] ? o.trv[k] : { [k]: Number(o.trd && o.trd[k]) || 0 };
+    for (const id of Object.keys(rv)) {
+      const d = Number(rv[id]) || 0;
+      if (d > 0) trCSub(m, id, k, d);
+      else if (d < 0) { const add = Math.min(-d, TR_MAX - trCSum(m)); if (add) m[id] = (m[id] || 0) + add; }
+    }
+    trMove(b, k, trCSum(m) - b[k], 0, nowIso);
+  }
 }
 function cleanPay(p, total, today) {
   if (p === undefined || p === null) return { m: 'cash' };
@@ -3571,6 +3663,8 @@ export class Shop {
       const a = trNorm(tf), b = trNorm(await this.st.get('tb:' + to));
       for (const k of TR_KINDS) { if (a[k] > 0 && (!b['f' + k] || (a['f' + k] && a['f' + k] < b['f' + k]))) b['f' + k] = a['f' + k]; b[k] = Math.min(TR_MAX, b[k] + a[k]); }
       if (a.n && (!b.n || String(a.at) > String(b.at))) b.n = a.n;
+      for (const k of TR_KINDS) for (const id of Object.keys(a.c[k])) b.c[k][id] = (b.c[k][id] || 0) + a.c[k][id];
+      for (const k of TR_KINDS) if (trCSum(b.c[k]) > b[k]) trCSub(b.c[k], k, k, trCSum(b.c[k]) - b[k]);   // общее число не выше TR_MAX
       if (String(a.at) > String(b.at)) b.at = a.at;
       b.log = a.log.concat(b.log).sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, TR_LOG);
       upd['tb:' + to] = b;
@@ -3799,8 +3893,11 @@ export class Shop {
     if (path === '/__/my-tara') {
       const uid = Number(b.uid);
       if (!Number.isSafeInteger(uid)) return json({ error: 'bad_request' }, 400);
-      const tb = await this.trGet(uid);
-      return json({ t: tb.t, i: tb.i, at: tb.at, has: !!tb.at });
+      const tb = await this.trGet(uid), ks = await this.trKindsGet();
+      // по видам: имя вида (пустое у встроенных — магазин видит «Тара» или «Инвентарь»), тара или инвентарь, сколько штук
+      const l = [];
+      for (const k of TR_KINDS) for (const id of Object.keys(tb.c[k])) { const e = ks.find(x => x.id === id); l.push({ n: e ? e.n : '', k, v: tb.c[k][id] }); }
+      return json({ t: tb.t, i: tb.i, at: tb.at, has: !!tb.at, l });
     }
     if (path === '/__/my-debt') {
       const uid = Number(b.uid);
@@ -4115,8 +4212,15 @@ export class Shop {
       }
       if (path === '/api/admin/debts' && method === 'GET') return json(await this.debtList());
       if (path === '/api/admin/tara' && method === 'GET') return json(await this.trList());
+      if (path === '/api/admin/tara/kinds' && method === 'POST') {
+        const r = await this.readBody(request, 4000);
+        if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
+        const res = await this.trKindsSet(r.body.kinds);
+        if (res.err) return json({ error: res.err }, 400);
+        return json(await this.trList());
+      }
       if (path === '/api/admin/tara/set' && method === 'POST') {
-        const r = await this.readBody(request, 500);
+        const r = await this.readBody(request, 3000);
         if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
         const res = await this.trSet(r.body, { id: uid, name: whoName(u) });
         if (res.err) return json({ error: res.err }, res.err === 'not_found' ? 404 : 400);
@@ -4768,6 +4872,8 @@ export class Shop {
     const hasNew = normProd(input).items.some(o => !(validId(o.id) && oldIds.has(o.id)));
     const mod = hasNew && !(await this.isOwnerUid(uid)) ? { state: newState || 'draft', at: new Date().toISOString() } : null;
     const prod = sanitizeProd(input, old, mod);
+    const kids = new Set((await this.trKindsGet()).map(x => x.id));
+    prod.items.forEach(i => { if (i.ret && !kids.has(i.ret)) delete i.ret; });   // вид тары, которого у продавца нет, не сохраняем
     const keep = new Set(prod.items.map(i => i.id));
     const gone = old.items.map(i => i.id).filter(id => !keep.has(id));
     const stk = await this.getStk();
@@ -5360,7 +5466,7 @@ export class Shop {
         o.pay = payRec;
         o.dk = cour ? 'c' : 's';   // кто выдал: доставщик (деньги у него) или продавец — нужно смене оплаты
         // тара и инвентарь: сколько оставили магазину и сколько пустых забрали
-        const trv = cleanTr(pay && pay.tr);
+        const trv = cleanTr(pay && pay.tr, pay && pay.tr ? await this.trKindsGet() : null);
         if (trv && o.uid) {
           o.tr = trv;
           const tp = await this.trApply(o.uid, o, by, 1);
@@ -6405,10 +6511,10 @@ export class Shop {
     if (path === '/api/courier/tara' && method === 'GET') { const r = await this.trList(); r.rows.forEach(x => { delete x.log; }); return json(r); }
     // доставщик собирает пустую тару по списку «Тара»: «Забрал» уменьшает остаток покупателя (не больше, чем числится)
     if (path === '/api/courier/tara-take' && method === 'POST') {
-      const r = await this.readBody(request, 500);
+      const r = await this.readBody(request, 3000);
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
       const res = await this.trTake(r.body, { id: uid, name: whoName(u) });
-      if (res.err) return json({ error: res.err, t: res.t, i: res.i }, res.err === 'not_found' ? 404 : res.err === 'too_many' ? 409 : 400);
+      if (res.err) return json({ error: res.err, t: res.t, i: res.i, c: res.c }, res.err === 'not_found' ? 404 : res.err === 'too_many' ? 409 : 400);
       const l = await this.trList(); l.rows.forEach(x => { delete x.log; }); return json(l);
     }
     const dm = path.match(/^\/api\/courier\/debts\/(\d{1,15})(?:\/(pay|remind))?$/);
@@ -6423,7 +6529,7 @@ export class Shop {
     }
     // доставщик дописывает или исправляет тару в своём выданном заказе: сколько оставил и сколько забрал пустых
     if (path === '/api/courier/tara-fix' && method === 'POST') {
-      const r = await this.readBody(request, 1000);
+      const r = await this.readBody(request, 3000);
       if (r.err || !r.body || typeof r.body !== 'object') return json({ error: 'bad_request' }, 400);
       const res = await this.trFixOrder(String(r.body.id || ''), r.body.tr, cour, { id: uid, name: whoName(u) });
       if (res.err) return json({ error: res.err }, res.err === 'not_found' ? 404 : res.err === 'not_yours' ? 403 : res.err === 'bad_request' ? 400 : 409);
@@ -6760,22 +6866,27 @@ export class Shop {
   /* --- журнал расчётов с магазинами (долги) --- */
   /* ---------- тара и инвентарь у магазинов ---------- */
   async trGet(uid) { return trNorm(await this.st.get('tb:' + uid)); }
-  /* sign 1: выдача заказа o (o.tr: оставил и забрал); -1: отмена этой выдачи (возвращает ровно o.trd). Отдаёт ключи для put; o.trd записывается в сам заказ. */
+  async trKindsGet() { return trKinds(await this.st.get('trk')); }
+  /* sign 1: выдача заказа o (o.tr: оставил и забрал по видам); -1: отмена этой выдачи (возвращает ровно то, что поставила выдача). Отдаёт ключи для put; o.trd и o.trv записываются в сам заказ. */
   async trApply(uid, o, by, sign) {
-    const b = await this.trGet(uid), nowIso = new Date().toISOString(), put = {}, d = {};
-    let moved = false;
-    for (const k of TR_KINDS) {
-      if (sign > 0) {
-        const a = (o.tr && o.tr[k]) || [0, 0];
-        d[k] = trMove(b, k, a[0] - a[1], a[1], nowIso);
-      } else d[k] = trMove(b, k, -(Number(o.trd && o.trd[k]) || 0), 0, nowIso);
-      if (d[k]) moved = true;
+    const b = await this.trGet(uid), nowIso = new Date().toISOString(), put = {};
+    let moved = false, d;
+    if (sign > 0) {
+      const r = trDo(b, o.tr, nowIso);
+      o.trd = r.trd;
+      if (TR_KINDS.some(k => Object.keys(r.trv[k]).some(id => id !== k))) o.trv = r.trv; else delete o.trv;
+      d = r.trd;
+    } else {
+      const t0 = b.t, i0 = b.i;
+      trUndo(b, o, nowIso);
+      d = { t: b.t - t0, i: b.i - i0 };
+      delete o.trd; delete o.trv;
     }
-    if (sign > 0) o.trd = d; else delete o.trd;
+    if (d.t || d.i) moved = true;
     b.at = nowIso;
     const n = sign > 0 && o.tr && o.tr.n ? o.tr.n : '';
     if (n) b.n = n;
-    b.log.unshift(Object.assign({ at: nowIso, k: sign > 0 ? 'g' : 'v', o: o.id, t: sign > 0 ? (o.tr && o.tr.t) || [0, 0] : d.t, i: sign > 0 ? (o.tr && o.tr.i) || [0, 0] : d.i, bn: (by && by.name) || '' }, n ? { n } : {}));
+    b.log.unshift(Object.assign({ at: nowIso, k: sign > 0 ? 'g' : 'v', o: o.id, t: sign > 0 ? (o.tr && o.tr.t) || [0, 0] : d.t, i: sign > 0 ? (o.tr && o.tr.i) || [0, 0] : d.i, bn: (by && by.name) || '' }, sign > 0 && o.tr && o.tr.c ? { c: o.tr.c } : {}, n ? { n } : {}));
     b.log = b.log.slice(0, TR_LOG);
     put['tb:' + uid] = b;
     if (moved || sign > 0) {
@@ -6784,14 +6895,14 @@ export class Shop {
     }
     return { put };
   }
-  /* сколько тары и инвентаря сейчас у покупателей этих заказов: { uid: {t, i} } (у кого записей нет — 0) */
+  /* сколько тары и инвентаря сейчас у покупателей этих заказов: { uid: {t, i, c?} } (у кого записей нет — 0; c — по видам, если есть свои виды) */
   async trhOf(orders) {
     const uids = [...new Set(orders.map(o => o && o.uid).filter(Boolean))];
     const m = uids.length ? await this.getMany(uids.map(u => 'tb:' + u)) : new Map(), out = {};
-    uids.forEach(u => { const b = trNorm(m.get('tb:' + u)); out[u] = Object.assign({ t: b.t, i: b.i }, b.n ? { n: b.n } : {}); });
+    uids.forEach(u => { const b = trNorm(m.get('tb:' + u)), c = trCFlat(b); out[u] = Object.assign({ t: b.t, i: b.i }, c ? { c } : {}); });
     return out;
   }
-  /* Тара в уже выданном заказе: прежняя запись заказа (o.trd) снимается с остатка покупателя, новая (оставил, забрал) ставится.
+  /* Тара в уже выданном заказе: прежняя запись заказа снимается с остатка покупателя, новая (оставил, забрал по видам) ставится.
      Остаток, список «Тара» у продавца и доставщика и строка в заказе меняются вместе. Всё по нулям — запись тары из заказа убирается. */
   async trFixOrder(id, trIn, cour, by) {
     const o = /^[A-Za-z0-9-]{1,24}$/.test(id) ? await this.st.get('o:' + id) : null;
@@ -6800,61 +6911,129 @@ export class Shop {
     if (o.status !== 'done' || o.vd) return { err: 'bad_state' };
     if (!o.uid) return { err: 'no_buyer' };
     if (!trIn || typeof trIn !== 'object') return { err: 'bad_request' };
-    const tr = cleanTr(trIn), nowIso = new Date().toISOString(), b = await this.trGet(o.uid), d = {}, old = o.tr || null;
-    for (const k of TR_KINDS) trMove(b, k, -(Number(o.trd && o.trd[k]) || 0), 0, nowIso);   // снимаем прежнюю запись заказа
-    for (const k of TR_KINDS) { const a = (tr && tr[k]) || [0, 0]; d[k] = trMove(b, k, a[0] - a[1], a[1], nowIso); }
-    if (tr) { o.tr = tr; o.trd = d; } else { delete o.tr; delete o.trd; }
+    const tr = cleanTr(trIn, await this.trKindsGet()), nowIso = new Date().toISOString(), b = await this.trGet(o.uid), old = o.tr || null;
+    trUndo(b, o, nowIso);   // снимаем прежнюю запись заказа
+    delete o.trd; delete o.trv;
+    if (tr) {
+      const r = trDo(b, tr, nowIso);
+      o.tr = tr; o.trd = r.trd;
+      if (TR_KINDS.some(k => Object.keys(r.trv[k]).some(x => x !== k))) o.trv = r.trv;
+    } else delete o.tr;
     o.tre = { at: nowIso, bn: by.name || '' };   // кто и когда исправил тару
     b.at = nowIso;
     if (tr && tr.n) b.n = tr.n;
-    b.log.unshift(Object.assign({ at: nowIso, k: 'e', o: o.id, t: tr ? tr.t : [0, 0], i: tr ? tr.i : [0, 0], was: old ? { t: old.t, i: old.i } : null, bn: by.name || '' }, tr && tr.n ? { n: tr.n } : {}));
+    b.log.unshift(Object.assign({ at: nowIso, k: 'e', o: o.id, t: tr ? tr.t : [0, 0], i: tr ? tr.i : [0, 0], was: old ? { t: old.t, i: old.i } : null, bn: by.name || '' }, tr && tr.c ? { c: tr.c } : {}, tr && tr.n ? { n: tr.n } : {}));
     b.log = b.log.slice(0, TR_LOG);
     const put = { ['o:' + o.id]: o, ['tb:' + o.uid]: b };
     const idx = (await this.st.get('tbx')) || [];
     if (!idx.includes(o.uid) && idx.length < TR_IDX) put.tbx = idx.concat([o.uid]);
     await this.st.put(put);
-    return { order: o, trh: Object.assign({ t: b.t, i: b.i }, b.n ? { n: b.n } : {}) };
+    const c = trCFlat(b);
+    return { order: o, trh: Object.assign({ t: b.t, i: b.i }, c ? { c } : {}) };
   }
-  /* «Тара» у продавца: все магазины, у которых что-то лежит или лежало, с остатком и сколько дней не возвращают */
+  /* «Тара» у продавца: все магазины, у которых что-то лежит или лежало, с остатком (и по видам) и сколько дней не возвращают; kinds — виды тары продавца */
   async trList() {
     const idx = (await this.st.get('tbx')) || [], now = Date.now();
     const recs = await this.getMany(idx.map(u => 'tb:' + u)), cls = await this.getMany(idx.map(u => 'c:' + u));
     const rows = [];
     idx.forEach(uid => {
-      const b = trNorm(recs.get('tb:' + uid)), c = cls.get('c:' + uid) || {};
-      rows.push({ uid, name: c.name || '', org: c.org || '', phone: c.phone || '', addr: (c.addrs || [])[0] || '', t: b.t, i: b.i, n: b.n, dt: trDays(b, 't', now), di: trDays(b, 'i', now), at: b.at, log: b.log.slice(0, 10) });
+      const b = trNorm(recs.get('tb:' + uid)), c = cls.get('c:' + uid) || {}, cf = trCFlat(b);
+      rows.push(Object.assign({ uid, name: c.name || '', org: c.org || '', phone: c.phone || '', addr: (c.addrs || [])[0] || '', t: b.t, i: b.i, dt: trDays(b, 't', now), di: trDays(b, 'i', now), at: b.at, log: b.log.slice(0, 10) }, cf ? { c: cf } : {}));
     });
     rows.sort((a, b) => Math.max(b.dt, b.di) - Math.max(a.dt, a.di) || (b.t + b.i) - (a.t + a.i));
-    return { rows, t: rows.reduce((s, r) => s + r.t, 0), i: rows.reduce((s, r) => s + r.i, 0), late: rows.filter(r => Math.max(r.dt, r.di) >= TR_LATE).length, lateDays: TR_LATE };
+    return { rows, t: rows.reduce((s, r) => s + r.t, 0), i: rows.reduce((s, r) => s + r.i, 0), late: rows.filter(r => Math.max(r.dt, r.di) >= TR_LATE).length, lateDays: TR_LATE, kinds: await this.trKindsGet() };
   }
-  /* доставщик забрал у покупателя пустую тару и инвентарь без заказа: остаток уменьшается, «давно не возвращает» сбрасывается */
+  /* виды тары продавца: можно переименовать, добавить, убрать (убранный вид не предлагается при выдаче, но его остаток виден) */
+  async trKindsSet(list) {
+    if (!Array.isArray(list) || list.length > TR_KN) return { err: 'bad_request' };
+    const cur = await this.trKindsGet(), out = [];
+    for (const e of list) {
+      if (!e || typeof e !== 'object') return { err: 'bad_request' };
+      const n = trNote(e.n).slice(0, TR_KNAME), was = trKid(e.id) ? cur.find(x => x.id === e.id) : null;
+      if (was) { out.push(Object.assign({ id: was.id, n, k: was.k }, e.off ? { off: 1 } : {})); continue; }   // у вида нельзя сменить «тара / инвентарь»: остаток уже посчитан
+      if (!n || !TR_KINDS.includes(e.k)) return { err: 'bad_request' };
+      let id;
+      do { id = 'k' + Math.random().toString(36).slice(2, 8); } while (cur.some(x => x.id === id) || out.some(x => x.id === id));
+      out.push({ id, n, k: e.k });
+    }
+    for (const x of cur) if (!out.some(y => y.id === x.id)) out.push(Object.assign({}, x, { off: 1 }));   // вид не удаляется совсем: у кого-то может лежать
+    const res = trKinds(out);
+    if (res.filter(x => !x.off).length === 0) return { err: 'bad_request' };
+    await this.st.put('trk', res);
+    return { ok: true };
+  }
+  /* доставщик забрал у покупателя пустую тару и инвентарь без заказа: остаток уменьшается, «давно не возвращает» сбрасывается.
+     c: { вид: штук } (или по-старому t и i). Больше, чем числится у покупателя по этому виду, нельзя. */
   async trTake(b, by) {
-    const uid = Number(b && b.uid), t = Number(b && b.t), i = Number(b && b.i);
-    if (!Number.isSafeInteger(uid) || uid <= 0 || ![t, i].every(x => Number.isInteger(x) && x >= 0 && x <= TR_MAX) || t + i === 0) return { err: 'bad_request' };
+    const uid = Number(b && b.uid);
+    if (!Number.isSafeInteger(uid) || uid <= 0) return { err: 'bad_request' };
+    const ks = await this.trKindsGet(), want = { t: {}, i: {} };
+    if (b.c && typeof b.c === 'object' && !Array.isArray(b.c)) {
+      for (const id of Object.keys(b.c).slice(0, TR_KN * 2)) {
+        const n = Number(b.c[id]), k = trKid(id) ? trKindOf(ks, id) : '';
+        if (!k || !Number.isInteger(n) || n < 0 || n > TR_MAX) return { err: 'bad_request' };
+        if (n) want[k][id] = n;
+      }
+    } else {
+      const t = Number(b.t), i = Number(b.i);
+      if (![t, i].every(x => Number.isInteger(x) && x >= 0 && x <= TR_MAX)) return { err: 'bad_request' };
+      if (t) want.t[''] = t;
+      if (i) want.i[''] = i;
+    }
+    if (!TR_KINDS.some(k => Object.keys(want[k]).length)) return { err: 'bad_request' };
     if (!((await this.st.get('tbx')) || []).includes(uid)) return { err: 'not_found' };
     const r = await this.trGet(uid);
-    if (t > r.t || i > r.i) return { err: 'too_many', t: r.t, i: r.i };
-    const nowIso = new Date().toISOString();
-    trMove(r, 't', -t, t, nowIso); trMove(r, 'i', -i, i, nowIso);
+    const over = TR_KINDS.some(k => Object.keys(want[k]).some(id => id ? want[k][id] > (r.c[k][id] || 0) : false) || trCSum(want[k]) > r[k]);
+    if (over) { const c = trCFlat(r); return Object.assign({ err: 'too_many', t: r.t, i: r.i }, c ? { c } : {}); }
+    const nowIso = new Date().toISOString(), lg = {};
+    for (const k of TR_KINDS) {
+      let n = 0;
+      for (const id of Object.keys(want[k])) { trCSub(r.c[k], id || k, k, want[k][id]); n += want[k][id]; }
+      trMove(r, k, trCSum(r.c[k]) - r[k], n, nowIso);
+      lg[k] = [0, n];
+    }
     r.at = nowIso;
-    r.log.unshift({ at: nowIso, k: 'take', t: [0, t], i: [0, i], bn: (by && by.name) || '' });
+    const cl = { t: {}, i: {} };
+    for (const k of TR_KINDS) for (const id of Object.keys(want[k])) cl[k][id || k] = [0, want[k][id]];
+    r.log.unshift(Object.assign({ at: nowIso, k: 'take', t: lg.t, i: lg.i, bn: (by && by.name) || '' }, TR_KINDS.some(k => Object.keys(cl[k]).some(id => id !== k)) ? { c: cl } : {}));
     r.log = r.log.slice(0, TR_LOG);
     await this.st.put('tb:' + uid, r);
     return { ok: true };
   }
-  /* продавец поправляет остаток магазина (например, тара была у магазина ещё до учёта в приложении) */
+  /* продавец поправляет остаток магазина (например, тара была у магазина ещё до учёта в приложении).
+     c: { вид: штук } — ставит ровно столько по каждому названному виду; по-старому t и i — общее число (разница во встроенном виде) */
   async trSet(b, by) {
     const uid = Number(b && b.uid);
     if (!Number.isSafeInteger(uid) || uid <= 0) return { err: 'bad_request' };
-    const t = Number(b.t), i = Number(b.i);
-    if (![t, i].every(x => Number.isInteger(x) && x >= 0 && x <= TR_MAX)) return { err: 'bad_request' };
+    const ks = await this.trKindsGet(), set = {};
+    let t, i;
+    if (b.c && typeof b.c === 'object' && !Array.isArray(b.c)) {
+      for (const id of Object.keys(b.c).slice(0, TR_KN * 2)) {
+        const n = Number(b.c[id]), k = trKid(id) ? trKindOf(ks, id) : '';
+        if (!k || !Number.isInteger(n) || n < 0 || n > TR_MAX) return { err: 'bad_request' };
+        set[id] = { k, n };
+      }
+    } else {
+      t = Number(b.t); i = Number(b.i);
+      if (![t, i].every(x => Number.isInteger(x) && x >= 0 && x <= TR_MAX)) return { err: 'bad_request' };
+    }
     const idx = (await this.st.get('tbx')) || [];
     if (!idx.includes(uid) && !(await this.getClient(uid))) return { err: 'not_found' };
-    const r = await this.trGet(uid), nowIso = new Date().toISOString(), put = {};
-    const d = { t: t - r.t, i: i - r.i };
-    for (const k of TR_KINDS) trMove(r, k, d[k], 0, nowIso);
+    const r = await this.trGet(uid), nowIso = new Date().toISOString(), put = {}, t0 = r.t, i0 = r.i;
+    if (b.c && typeof b.c === 'object' && !Array.isArray(b.c)) {
+      for (const id of Object.keys(set)) { const m = r.c[set[id].k]; if (set[id].n) m[id] = set[id].n; else delete m[id]; }
+      for (const k of TR_KINDS) { if (trCSum(r.c[k]) > TR_MAX) return { err: 'bad_request' }; trMove(r, k, trCSum(r.c[k]) - r[k], 0, nowIso); }
+    } else {
+      const want = { t, i };
+      for (const k of TR_KINDS) {
+        const d = want[k] - r[k];
+        if (d > 0) r.c[k][k] = (r.c[k][k] || 0) + d; else if (d < 0) trCSub(r.c[k], k, k, -d);
+        trMove(r, k, d, 0, nowIso);
+      }
+    }
     r.at = nowIso;
-    r.log.unshift({ at: nowIso, k: 'fix', t: d.t, i: d.i, bn: (by && by.name) || '' });
+    const cf = trCFlat(r);
+    r.log.unshift(Object.assign({ at: nowIso, k: 'fix', t: r.t - t0, i: r.i - i0, bn: (by && by.name) || '' }, cf ? { c: cf } : {}));
     r.log = r.log.slice(0, TR_LOG);
     put['tb:' + uid] = r;
     if (!idx.includes(uid)) { if (idx.length >= TR_IDX) return { err: 'full' }; put.tbx = idx.concat([uid]); }
@@ -9480,7 +9659,7 @@ export class Hub {
         try {
           const r = await shopCall(this.env, did, '/__/my-tara', { uid });
           const rec = all.find(x => x.id === did);
-          return r.ok && r.data && r.data.has ? { did, shopName: rec ? rec.name : did, t: Number(r.data.t) || 0, i: Number(r.data.i) || 0 } : null;
+          return r.ok && r.data && r.data.has ? { did, shopName: rec ? rec.name : did, t: Number(r.data.t) || 0, i: Number(r.data.i) || 0, l: Array.isArray(r.data.l) ? r.data.l.slice(0, 40).map(x => ({ n: String(x.n || '').slice(0, 40), k: x.k === 'i' ? 'i' : 't', v: Number(x.v) || 0 })) : [] } : null;
         } catch (e) { return null; }
       }));
       const items = got.filter(Boolean).sort((a, b) => (b.t + b.i) - (a.t + a.i));

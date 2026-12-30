@@ -231,7 +231,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .trr>b{align-self:center;font-size:14px}
 .trc{display:grid;gap:2px;font-size:12px;color:var(--mute)}
 .trc input{width:100%;min-width:0}
-.trnote{font-size:12px}
+.trkr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.trkr input,.trkr select{min-width:0;width:100%}
 .trn{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px}
 .tcard{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}   /* карточка «Тара»: всё друг под другом, на узком экране ничего не налезает */
 .tcard .hrow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
@@ -242,6 +243,9 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .trln{overflow-wrap:anywhere}
 .dmeta.bad{color:var(--bad)}
 .trlog{margin-top:8px;display:grid;gap:2px}
+.trtk{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.trkc{display:grid;gap:8px}
+.trkr.off input{opacity:.5}
 .payb .pt{font-weight:700;font-size:14px}
 /* раздел «Доставка»: вкладки одним рядом, одна кнопка продажи, одна рамка «нужно сделать», сжатые строки заказов */
 .crseg{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:4px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:14px;padding:4px;margin:0 0 12px}
@@ -3670,33 +3674,43 @@ function payChg(id,pay){
 const TRN={t:['Тара','Tara'],i:['Инвентарь','Inventar']};
 const trName=k=>L(TRN[k][0],TRN[k][1]);
 const TR_LATE_D=14;
-/* сколько штук тары и инвентаря идёт с товарами заказа: подставляется в «Оставил» */
+/* Виды тары: продавец заводит свои (ящик, бутыль, поддон…), каждый вид — тара или инвентарь. 't' и 'i' — встроенные виды «Тара» и «Инвентарь»: старая тара лежит в них.
+   Список приходит вместе с «Тарой» (S.tara.kinds). newTara и S создаются раньше этих строк, поэтому здесь только функции. */
+const trKs=()=>{const T=S.tara;return T&&T.ok&&T.did===S.did&&Array.isArray(T.kinds)&&T.kinds.length?T.kinds:[{id:'t',n:'',k:'t'},{id:'i',n:'',k:'i'}]};
+const trKOf=id=>{const e=trKs().find(x=>x.id===id);return e?e.k:(id==='t'||id==='i'?id:'')};
+const trKN=id=>{const e=trKs().find(x=>x.id===id);return e&&e.n?e.n:(id==='t'||id==='i')?trName(id):trName(e?e.k:'t')};
+/* какие виды показать: все, что сейчас в ходу, и те, что уже есть в записи (даже убранные) */
+const trRowIds=c=>{const ids=trKs().filter(x=>!x.off).map(x=>x.id);Object.keys(c||{}).forEach(id=>{if(!ids.includes(id))ids.push(id)});return ids};
+/* строки заказа одним списком { вид: [оставил, забрал] } (у старых заказов — «Тара» и «Инвентарь») */
+const trOC=tr=>{const o={};if(!tr)return o;if(tr.c)['t','i'].forEach(k=>Object.keys(tr.c[k]||{}).forEach(id=>{const a=tr.c[k][id];o[id]=[a[0],a[1]]}));else['t','i'].forEach(k=>{if(tr[k]&&(tr[k][0]||tr[k][1]))o[k]=[tr[k][0],tr[k][1]]});return o};
+/* остаток покупателя по видам { вид: штук } */
+const trHC=h=>!h?{}:h.c?h.c:{t:h.t||0,i:h.i||0};
+/* сколько штук каждого вида идёт с товарами заказа: подставляется в «Оставил» */
 function trFromItems(items,qtyOf){
-  const st={t:[0,0],i:[0,0]};
-  (items||[]).forEach(it=>{const k=it.ret;if(k==='t'||k==='i')st[k][0]+=Math.max(0,Math.round(Number(qtyOf?qtyOf(it):it.qty)||0))});
+  const st={c:{}};
+  (items||[]).forEach(it=>{const id=it.ret;if(id&&trKOf(id)){const q=Math.max(0,Math.round(Number(qtyOf?qtyOf(it):it.qty)||0));st.c[id]=[(st.c[id]?st.c[id][0]:0)+q,0]}});
   return st;
 }
-/* сколько оставили и забрали: две строки, в каждой два числа */
+/* сколько оставили и забрали: строка на каждый вид тары, в каждой два числа */
 function trBlockHTML(st,pre,dis,now){
-  const cell=(k,j,lab)=>'<label class="trc"><span>'+lab+'</span><input type="number" id="'+pre+'-'+k+'-'+j+'" data-tr="'+pre+'" data-k="'+k+'" data-j="'+j+'" inputmode="numeric" min="0" max="100000" step="1" value="'+(st[k][j]||'')+'" placeholder="0"'+(dis||'')+'></label>';
+  const c=st.c||(st.c={});
+  const cell=(id,j,lab)=>'<label class="trc"><span>'+lab+'</span><input type="number" id="'+pre+'-'+id+'-'+j+'" data-tr="'+pre+'" data-k="'+id+'" data-j="'+j+'" inputmode="numeric" min="0" max="100000" step="1" value="'+((c[id]&&c[id][j])||'')+'" placeholder="0"'+(dis||'')+'></label>';
   return '<div class="trb"><div class="pt">'+L('Тара и инвентарь','Tara va inventar')+'</div>'+(now?'<div class="pmute">'+esc(trNowTxt(now))+'</div>':'')
-    +['t','i'].map(k=>'<div class="trr"><b>'+esc(trName(k))+'</b>'+cell(k,0,L('Оставил','Qoldirdi'))+cell(k,1,L('Забрал пустых','Boʻsh oldi'))+'</div>').join('')
-    +'<label class="trc trnote"><span>'+L('Заметка: какая тара','Izoh: qanday tara')+'</span><input type="text" id="'+pre+'-n" data-trn="'+pre+'" maxlength="200" autocomplete="off" value="'+esc(st.n||'')+'" placeholder="'+esc(L('Например: синие ящики, 2 поддона','Masalan: koʻk yashiklar, 2 ta poddon'))+'"'+(dis||'')+'></label>'
-    +hintD('Сколько штук оставили покупателю и сколько пустых забрали. Залога нет, мы только считаем. Пусто: 0.','Xaridorga nechta qoldirildi va nechta boʻsh olindi. Garov yoʻq, faqat sanaymiz. Boʻsh: 0.')+'</div>';
+    +trRowIds(c).map(id=>'<div class="trr"><b>'+esc(trKN(id))+'</b>'+cell(id,0,L('Оставил','Qoldirdi'))+cell(id,1,L('Забрал пустых','Boʻsh oldi'))+'</div>').join('')
+    +hintD('Сколько штук каждого вида оставили покупателю и сколько пустых забрали. Залога нет, мы только считаем. Пусто: 0.','Har bir turdan xaridorga nechta qoldirildi va nechta boʻsh olindi. Garov yoʻq, faqat sanaymiz. Boʻsh: 0.')+'</div>';
 }
 const trVal=v=>{const n=Math.floor(Number(String(v===undefined?'':v).trim()||0));return Number.isFinite(n)&&n>=0&&n<=100000?n:0};
 /* что уходит на сервер: {t:[оставил,забрал], i:[…]}; всё по нулям — ничего */
-/* n — заметка доставщика, какая это тара (просто текст для себя, на подсчёт не влияет) */
-const trNt=st=>String((st&&st.n)||'').replace(/\s+/g,' ').trim().slice(0,200);
-const trPayload=st=>st&&(st.t[0]||st.t[1]||st.i[0]||st.i[1]||trNt(st))?Object.assign({t:[st.t[0],st.t[1]],i:[st.i[0],st.i[1]]},trNt(st)?{n:trNt(st)}:{}):undefined;
+/* что уходит на сервер: { c: { вид: [оставил, забрал] } }; всё по нулям — ничего */
+const trPayload=st=>{if(!st||!st.c)return undefined;const c={};Object.keys(st.c).forEach(id=>{const a=st.c[id];if(a&&(a[0]||a[1]))c[id]=[a[0]||0,a[1]||0]});return Object.keys(c).length?{c}:undefined};
 /* строка в заказе после выдачи: «Тара: оставили 5, забрали 3» */
 /* сколько тары и инвентаря сейчас у покупателя: продавец и доставщик видят у заказа в работе (и при нуле) */
-const trNowTxt=h=>L('Сейчас у покупателя: ','Hozir xaridorda: ')+trName('t').toLowerCase()+' '+trPcs(h.t||0)+', '+trName('i').toLowerCase()+' '+trPcs(h.i||0);
+const trNowTxt=h=>{const c=trHC(h);return L('Сейчас у покупателя: ','Hozir xaridorda: ')+trRowIds(c).filter(id=>(c[id]||0)>0||!trKs().find(x=>x.id===id&&x.off)).map(id=>trKN(id).toLowerCase()+' '+trPcs(c[id]||0)).join(', ')};
 function trOrderHTML(o,m){
-  if(o.trh&&(m==='seller'||m==='courier')&&o.status!=='done'&&o.status!=='cancelled')return '<div class="pmute trln">📦 '+esc(trNowTxt(o.trh))+(o.trh.n?' · '+esc(o.trh.n):'')+'</div>';
+  if(o.trh&&(m==='seller'||m==='courier')&&o.status!=='done'&&o.status!=='cancelled')return '<div class="pmute trln">📦 '+esc(trNowTxt(o.trh))+'</div>';
   if(!o.tr||o.vd)return '';
-  const parts=['t','i'].filter(k=>o.tr[k]&&(o.tr[k][0]||o.tr[k][1])).map(k=>esc(trName(k))+': '+L('оставили ','qoldirildi ')+o.tr[k][0]+', '+L('забрали ','olindi ')+o.tr[k][1]);
-  if(o.tr.n&&m!=='mine')parts.push(esc(o.tr.n));   // заметка — для продавца и доставщика, покупателю не показываем
+  const c=trOC(o.tr),parts=Object.keys(c).map(id=>esc(trKN(id))+': '+L('оставили ','qoldirildi ')+c[id][0]+', '+L('забрали ','olindi ')+c[id][1]);
+  if(o.tr.n&&m!=='mine')parts.push(esc(o.tr.n));   // старая заметка (до видов тары) — для продавца и доставщика
   return parts.length?'<div class="pmute trln">📦 '+parts.join(' · ')+(o.tre?' · '+L('исправлено','tuzatildi'):'')+'</div>':'';
 }
 const trPcs=n=>n+' '+L('шт.','dona');
@@ -3704,19 +3718,19 @@ const trPcs=n=>n+' '+L('шт.','dona');
 const trFixBtn=o=>o.vd?'':'<button type="button" class="btn ghost sm" data-act="trfix" data-id="'+esc(o.id)+'">📦 '+L('Тара','Tara')+'</button>';
 function trFixOpen(id){
   const o=crOrd(id);if(!o)return;
-  const st=o.tr?{t:[o.tr.t[0],o.tr.t[1]],i:[o.tr.i[0],o.tr.i[1]],n:o.tr.n||''}:trFromItems(o.items);
+  const st=o.tr?{c:trOC(o.tr)}:trFromItems(o.items);
   S.cr.trf={id,st,busy:false};paintCourier();if(S.cr.tab==='orders')paintCrMy();
 }
 function trFixHTML(o){
   const f=S.cr.trf,dis=f.busy?' disabled':'';
   return '<div class="payb">'+trBlockHTML(f.st,'trf',dis,o.trh)
-    +hintD('Впишите, сколько на самом деле оставили и забрали в этом заказе. Остаток покупателя пересчитается.','Bu buyurtmada aslida nechta qoldirilgani va olinganini yozing. Xaridor qoldigʻi qayta hisoblanadi.')
+    +hintD('Впишите по каждому виду, сколько на самом деле оставили и забрали в этом заказе. Остаток покупателя пересчитается.','Har bir tur boʻyicha bu buyurtmada aslida nechta qoldirilgani va olinganini yozing. Xaridor qoldigʻi qayta hisoblanadi.')
     +'<div class="pyrow"><button type="button" class="btn sm" data-act="trfixgo" data-id="'+esc(o.id)+'"'+dis+'>'+(f.busy?L('Сохраняем…','Saqlanmoqda…'):L('Сохранить','Saqlash'))+'</button><button type="button" class="btn ghost sm" data-act="trfixx">'+L('Отмена','Bekor qilish')+'</button></div></div>';
 }
 async function trFixGo(id){
   const f=S.cr.trf;if(!f||f.id!==id||f.busy)return;
   f.busy=true;paintCourier();if(S.cr.tab==='orders')paintCrMy();
-  const r=await api('POST','/api/courier/tara-fix',{id,tr:Object.assign({t:[f.st.t[0],f.st.t[1]],i:[f.st.i[0],f.st.i[1]]},trNt(f.st)?{n:trNt(f.st)}:{})});
+  const r=await api('POST','/api/courier/tara-fix',{id,tr:trPayload(f.st)||{c:{}}});
   if(S.cr.trf!==f)return;
   f.busy=false;
   if(r.ok&&r.data&&r.data.order){
@@ -3731,13 +3745,13 @@ async function trFixGo(id){
 
 /* продавец: вкладка «Тара» */
 /* newTara и newMyTara вызываются при создании S, раньше, чем объявлены константы ниже: внутри только числа и строки */
-function newTara(){return {ok:false,did:'',rows:[],t:0,i:0,late:0,lateDays:14,open:null,take:null,form:{t:'',i:''},busy:false,flt:'all'}}
+function newTara(){return {ok:false,did:'',rows:[],kinds:[],kf:null,t:0,i:0,late:0,lateDays:14,open:null,take:null,form:{},busy:false,flt:'all'}}
 async function loadTara(){
   if(!S.admin||!S.did)return;
   const did=S.did,r=await api('GET','/api/admin/tara');
   if(S.did!==did||!r.ok||!r.data||!Array.isArray(r.data.rows))return;
-  const T=S.tara,same=T.ok&&T.did===did&&JSON.stringify([T.rows,T.late])===JSON.stringify([r.data.rows,r.data.late]);
-  Object.assign(T,{ok:true,did,rows:r.data.rows,t:r.data.t,i:r.data.i,late:r.data.late,lateDays:r.data.lateDays||TR_LATE_D});
+  const T=S.tara,kinds=Array.isArray(r.data.kinds)?r.data.kinds:[],same=T.ok&&T.did===did&&JSON.stringify([T.rows,T.late,T.kinds])===JSON.stringify([r.data.rows,r.data.late,kinds]);
+  Object.assign(T,{ok:true,did,rows:r.data.rows,kinds,t:r.data.t,i:r.data.i,late:r.data.late,lateDays:r.data.lateDays||TR_LATE_D});
   if(same)return;
   renderNav();
   if(S.view==='seller'&&S.sellerTab==='tara'){paintTabs();const ae=document.activeElement;if(!(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)))paintSeller()}
@@ -3746,8 +3760,8 @@ async function loadCrTara(){
   if(!S.courier||!S.did)return;
   const did=S.did,r=await api('GET','/api/courier/tara');
   if(S.did!==did||!r.ok||!r.data||!Array.isArray(r.data.rows))return;
-  const T=S.tara,same=T.ok&&T.did===did&&JSON.stringify([T.rows,T.late])===JSON.stringify([r.data.rows,r.data.late]);
-  Object.assign(T,{ok:true,did,rows:r.data.rows,t:r.data.t,i:r.data.i,late:r.data.late,lateDays:r.data.lateDays||TR_LATE_D});
+  const T=S.tara,kinds=Array.isArray(r.data.kinds)?r.data.kinds:[],same=T.ok&&T.did===did&&JSON.stringify([T.rows,T.late,T.kinds])===JSON.stringify([r.data.rows,r.data.late,kinds]);
+  Object.assign(T,{ok:true,did,rows:r.data.rows,kinds,t:r.data.t,i:r.data.i,late:r.data.late,lateDays:r.data.lateDays||TR_LATE_D});
   if(same)return;
   renderNav();
   if(S.view==='courier'&&S.cr.tab==='tara'){paintCrTabs();paintCourier()}
@@ -3761,51 +3775,61 @@ function taraHTML(ro){
     +'<div class="stat"><small>'+esc(trName('i'))+L(' у покупателей',' xaridorlarda')+'</small><b>'+trPcs(T.i)+'</b></div>'
     +'<div class="stat"><small>'+L('Покупателей с тарой','Tarali xaridorlar')+'</small><b>'+T.rows.filter(r=>r.t+r.i>0).length+'</b></div>'
     +'<div class="stat'+(T.late?' hot':'')+'"><small>'+L('Не возвращают '+ld+'+ дн.',ld+'+ kun qaytarmaydi')+'</small><b>'+T.late+'</b></div></div>';
+  if(!ro)h+=trKindsHTML();
   h+='<div class="filters">'+[['all',L('Все','Hammasi')],['has',L('Есть тара','Tara bor')],['late',L('Давно не возвращают','Uzoq qaytarmaydi')]].map(f=>'<button type="button" class="chip" data-act="trflt" data-v="'+f[0]+'" aria-pressed="'+(T.flt===f[0])+'">'+f[1]+'</button>').join('')+'</div>';
   const rows=T.rows.filter(r=>T.flt==='has'?r.t+r.i>0:T.flt==='late'?Math.max(r.dt,r.di)>=ld:true);
   if(!T.rows.length&&ro)return h+'<div class="empty"><b>'+L('Пока пусто','Hozircha boʻsh')+'</b>'+L('Когда при выдаче заказа вы впишете, сколько тары оставили, покупатель появится здесь.','Buyurtmani topshirishda nechta tara qoldirganingizni yozsangiz, xaridor shu yerda paydo boʻladi.')+'</div>';
   if(!T.rows.length)return h+'<div class="empty"><b>'+L('Пока пусто','Hozircha boʻsh')+'</b>'+L('Отметьте у товара в «Каталоге» поле «Тара или инвентарь». Когда доставщик выдаст заказ и впишет, сколько оставил и забрал, покупатель появится здесь.','«Katalog»da mahsulotga «Tara yoki inventar» maydonini belgilang. Yetkazuvchi buyurtmani topshirib, nechta qoldirgani va olganini yozsa, xaridor shu yerda paydo boʻladi.')+'</div>';
   if(!rows.length)h+='<div class="empty"><b>'+L('Таких покупателей нет','Bunday xaridorlar yoʻq')+'</b></div>';
   h+=rows.map(r=>{
-    const d=Math.max(r.dt,r.di),late=d>=ld,open=T.open===r.uid,dis=T.busy?' disabled':'';
+    const d=Math.max(r.dt,r.di),late=d>=ld,open=T.open===r.uid,dis=T.busy?' disabled':'',hc=trHC(r);
     const nmr=r.org||r.name||L('Покупатель','Xaridor');
     let x='<div class="card tcard'+(late?' late':'')+'"><div class="hrow"><div><b>'+esc(nmr)+'</b>'+(r.org&&r.name?'<div class="dmeta">'+esc(r.name)+'</div>':'')+(r.phone?'<div class="dmeta">'+esc(r.phone)+'</div>':'')+'</div>'
       +(ro?'<button type="button" class="btn sm" data-act="trtake" data-uid="'+r.uid+'" aria-expanded="'+(T.take===r.uid)+'"'+(r.t+r.i>0?'':' disabled')+'>'+L('Забрал','Oldim')+'</button>':'<button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'" aria-expanded="'+open+'">'+L('Изменить','Oʻzgartirish')+'</button>')+'</div>'
-      +'<div class="trn"><span>'+esc(trName('t'))+': <b>'+trPcs(r.t)+'</b></span><span>'+esc(trName('i'))+': <b>'+trPcs(r.i)+'</b></span></div>'
-      +(r.n?'<div class="dmeta">📝 '+esc(r.n)+'</div>':'')
+      +'<div class="trn">'+trRowIds(hc).filter(id=>(hc[id]||0)>0||!trKs().find(x=>x.id===id&&x.off)).map(id=>'<span>'+esc(trKN(id))+': <b>'+trPcs(hc[id]||0)+'</b></span>').join('')+'</div>'
       +(r.t+r.i>0?'<div class="dmeta'+(late?' bad':'')+'">'+(d>0?L('Не возвращает '+d+' дн.',d+' kun qaytarmaydi'):L('Возвращал сегодня или тара новая','Bugun qaytargan yoki tara yangi'))+'</div>':'<div class="dmeta">'+L('Всё вернул','Hammasini qaytardi')+'</div>');
     if(ro&&T.take===r.uid){
-      x+='<div class="pyrow"><label for="trk-t">'+esc(trName('t'))+'</label><input type="number" id="trk-t" data-trk="t" inputmode="numeric" min="0" max="'+r.t+'" step="1" value="'+esc(T.form.t)+'"'+dis+'>'
-        +'<label for="trk-i">'+esc(trName('i'))+'</label><input type="number" id="trk-i" data-trk="i" inputmode="numeric" min="0" max="'+r.i+'" step="1" value="'+esc(T.form.i)+'"'+dis+'></div>'
+      x+='<div class="trtk">'+Object.keys(hc).filter(id=>hc[id]>0).map(id=>'<label class="trc"><span>'+esc(trKN(id))+' ('+L('есть ','bor ')+hc[id]+')</span><input type="number" id="trk-'+id+'" data-trk="'+id+'" inputmode="numeric" min="0" max="'+hc[id]+'" step="1" value="'+esc(T.form[id]||'')+'" placeholder="0"'+dis+'></label>').join('')+'</div>'
         +hintD('Сколько пустых забрали у покупателя. Больше, чем у него числится, записать нельзя.','Xaridordan nechta boʻsh olindi. Unda hisoblangandan koʻp yozib boʻlmaydi.')
         +'<div class="pyrow"><button type="button" class="btn sm" data-act="trtakego" data-uid="'+r.uid+'"'+dis+'>'+(T.busy?L('Записываем…','Yozilmoqda…'):L('Записать','Yozish'))+'</button><button type="button" class="btn ghost sm" data-act="trtake" data-uid="'+r.uid+'">'+L('Отмена','Bekor qilish')+'</button></div>';
     }
     if(open&&!ro){
-      x+='<div class="pyrow"><label for="trf-t">'+esc(trName('t'))+'</label><input type="number" id="trf-t" data-trf="t" inputmode="numeric" min="0" max="100000" step="1" value="'+esc(T.form.t)+'"'+dis+'>'
-        +'<label for="trf-i">'+esc(trName('i'))+'</label><input type="number" id="trf-i" data-trf="i" inputmode="numeric" min="0" max="100000" step="1" value="'+esc(T.form.i)+'"'+dis+'></div>'
-        +hintD('Сколько штук сейчас у покупателя на самом деле. Например, тара была у него ещё до учёта в приложении.','Hozir xaridorda aslida necha dona bor. Masalan, tara ilovada hisob boshlanishidan oldin ham bor edi.')
+      x+='<div class="trtk">'+trRowIds(hc).map(id=>'<label class="trc"><span>'+esc(trKN(id))+'</span><input type="number" id="trf-'+id+'" data-trf="'+id+'" inputmode="numeric" min="0" max="100000" step="1" value="'+esc(T.form[id]===undefined?'':T.form[id])+'" placeholder="0"'+dis+'></label>').join('')+'</div>'
+        +hintD('Сколько штук каждого вида сейчас у покупателя на самом деле. Например, тара была у него ещё до учёта в приложении.','Hozir xaridorda har bir turdan aslida necha dona bor. Masalan, tara ilovada hisob boshlanishidan oldin ham bor edi.')
         +'<div class="pyrow"><button type="button" class="btn sm" data-act="trsave" data-uid="'+r.uid+'"'+dis+'>'+(T.busy?L('Сохраняем…','Saqlanmoqda…'):L('Сохранить','Saqlash'))+'</button><button type="button" class="btn ghost sm" data-act="tropen" data-uid="'+r.uid+'">'+L('Отмена','Bekor qilish')+'</button></div>';
-      if(r.log&&r.log.length)x+='<div class="trlog">'+r.log.map(e=>'<div class="dmeta">'+esc(jrDate(e.at))+' · '+(e.k==='take'?L('Забрал доставщик: ','Yetkazuvchi oldi: ')+['t','i'].filter(k=>e[k]&&e[k][1]).map(k=>esc(trName(k))+' '+e[k][1]).join(', '):'')+(e.k==='e'?L('Исправили тару в заказе ','Buyurtmada tara tuzatildi ')+esc(e.o||'')+' · ':'')+(e.k==='g'||e.k==='e'?(e.k==='g'?esc(e.o||'')+' · ':'')+['t','i'].filter(k=>e[k]&&(e[k][0]||e[k][1])).map(k=>esc(trName(k))+' +'+e[k][0]+' / −'+e[k][1]).join(', '):e.k==='v'?L('Продажа отменена','Sotuv bekor qilindi')+' '+esc(e.o||''):e.k==='take'?'':L('Поправили остаток','Qoldiq tuzatildi'))+(e.n?' · '+esc(e.n):'')+(e.bn?' · '+esc(e.bn):'')+'</div>').join('')+'</div>';
+      if(r.log&&r.log.length)x+='<div class="trlog">'+r.log.map(e=>'<div class="dmeta">'+esc(jrDate(e.at))+' · '+trLogTxt(e)+(e.n?' · '+esc(e.n):'')+(e.bn?' · '+esc(e.bn):'')+'</div>').join('')+'</div>';
     }
     return x+'</div>';
   }).join('');
   return h;
 }
+/* строка журнала «Тары»: что было (по видам, если они есть в записи) */
+function trLogTxt(e){
+  const lines=e.k==='fix'?{}:trOC(e);
+  const lst=f=>Object.keys(lines).map(id=>esc(trKN(id))+' '+f(lines[id])).join(', ');
+  if(e.k==='take')return L('Забрал доставщик: ','Yetkazuvchi oldi: ')+lst(a=>a[1]);
+  if(e.k==='g')return esc(e.o||'')+' · '+lst(a=>'+'+a[0]+' / −'+a[1]);
+  if(e.k==='e')return L('Исправили тару в заказе ','Buyurtmada tara tuzatildi ')+esc(e.o||'')+' · '+lst(a=>'+'+a[0]+' / −'+a[1]);
+  if(e.k==='v')return L('Продажа отменена','Sotuv bekor qilindi')+' '+esc(e.o||'');
+  return L('Поправили остаток','Qoldiq tuzatildi');
+}
+/* число из поля: пусто — 0; не целое или минус — NaN */
+const trInt=v=>{const x=String(v===undefined?'':v).trim();if(!x)return 0;const n=Number(x);return Number.isInteger(n)&&n>=0&&n<=100000?n:NaN};
 function taraTake(uid){
   const T=S.tara,r=T.rows.find(x=>x.uid===uid);
   if(!r)return;
-  if(T.take===uid)T.take=null;else{T.take=uid;T.form={t:String(r.t),i:String(r.i)}}
+  if(T.take===uid)T.take=null;else{const hc=trHC(r);T.take=uid;T.form={};Object.keys(hc).forEach(id=>{if(hc[id]>0)T.form[id]=String(hc[id])})}
   paintCourier();
 }
 async function taraTakeGo(uid){
   const T=S.tara,r=T.rows.find(x=>x.uid===uid);if(!r||T.busy)return;
-  const t=Number(String(T.form.t).trim()||0),i=Number(String(T.form.i).trim()||0);
-  if(![t,i].every(x=>Number.isInteger(x)&&x>=0)||t+i===0){toast(L('Впишите, сколько штук забрали','Nechta dona olinganini yozing'));return}
-  if(t>r.t||i>r.i){toast(L('Больше, чем числится у покупателя: тара '+r.t+', инвентарь '+r.i,'Xaridorda hisoblangandan koʻp: tara '+r.t+', inventar '+r.i));return}
+  const hc=trHC(r),c={};
+  for(const id of Object.keys(hc)){const n=trInt(T.form[id]);if(Number.isNaN(n)){toast(L('Впишите целое число штук, от 0','Butun dona sonini yozing, 0 dan'));return}if(n>hc[id]){toast(L('Больше, чем есть у покупателя: '+trKN(id).toLowerCase()+' '+hc[id],'Xaridorda borligidan koʻp: '+trKN(id).toLowerCase()+' '+hc[id]));return}if(n)c[id]=n}
+  if(!Object.keys(c).length){toast(L('Впишите, сколько штук забрали','Nechta dona olinganini yozing'));return}
   T.busy=true;paintCourier();
-  const res=await api('POST','/api/courier/tara-take',{uid,t,i});
+  const res=await api('POST','/api/courier/tara-take',{uid,c});
   T.busy=false;
-  if(res.ok&&res.data&&Array.isArray(res.data.rows)){Object.assign(T,{rows:res.data.rows,t:res.data.t,i:res.data.i,late:res.data.late,take:null});toast(L('Записано: забрали ','Yozildi: olindi ')+[t?trName('t').toLowerCase()+' '+t:'',i?trName('i').toLowerCase()+' '+i:''].filter(Boolean).join(', '));renderNav();paintCrTabs()}
+  if(res.ok&&res.data&&Array.isArray(res.data.rows)){Object.assign(T,{rows:res.data.rows,t:res.data.t,i:res.data.i,late:res.data.late,take:null},Array.isArray(res.data.kinds)?{kinds:res.data.kinds}:{});toast(L('Записано: забрали ','Yozildi: olindi ')+Object.keys(c).map(id=>trKN(id).toLowerCase()+' '+c[id]).join(', '));renderNav();paintCrTabs()}
   else if(res.data&&res.data.error==='too_many')toast(L('Больше, чем числится у покупателя. Обновили список.','Xaridorda hisoblangandan koʻp. Roʻyxat yangilandi.'));
   else toast(L('Не получилось. Проверьте соединение и попробуйте ещё раз.','Boʻlmadi. Ulanishni tekshirib, qayta urining.'));
   if(res.data&&res.data.error==='too_many')loadCrTara();
@@ -3814,18 +3838,50 @@ async function taraTakeGo(uid){
 function taraOpen(uid){
   const T=S.tara,r=T.rows.find(x=>x.uid===uid);
   if(!r)return;
-  if(T.open===uid){T.open=null}else{T.open=uid;T.form={t:String(r.t),i:String(r.i)}}
+  if(T.open===uid){T.open=null}else{const hc=trHC(r);T.open=uid;T.form={};trRowIds(hc).forEach(id=>{T.form[id]=String(hc[id]||0)})}
   paintSeller();
 }
 async function taraSave(uid){
   const T=S.tara;if(T.busy)return;
-  const t=Number(String(T.form.t).trim()||0),i=Number(String(T.form.i).trim()||0);
-  if(![t,i].every(x=>Number.isInteger(x)&&x>=0&&x<=100000)){toast(L('Впишите целое число штук, от 0','Butun dona sonini yozing, 0 dan'));return}
+  const c={};
+  for(const id of Object.keys(T.form)){const n=trInt(T.form[id]);if(Number.isNaN(n)){toast(L('Впишите целое число штук, от 0','Butun dona sonini yozing, 0 dan'));return}c[id]=n}
   T.busy=true;paintSeller();
-  const r=await api('POST','/api/admin/tara/set',{uid,t,i});
+  const r=await api('POST','/api/admin/tara/set',{uid,c});
   T.busy=false;
-  if(r.ok&&r.data&&Array.isArray(r.data.rows)){Object.assign(T,{rows:r.data.rows,t:r.data.t,i:r.data.i,late:r.data.late,open:null});toast(L('Остаток сохранён','Qoldiq saqlandi'));renderNav();paintTabs()}
+  if(r.ok&&r.data&&Array.isArray(r.data.rows)){Object.assign(T,{rows:r.data.rows,t:r.data.t,i:r.data.i,late:r.data.late,open:null},Array.isArray(r.data.kinds)?{kinds:r.data.kinds}:{});toast(L('Остаток сохранён','Qoldiq saqlandi'));renderNav();paintTabs()}
   else toast(L('Не получилось. Проверьте соединение и попробуйте ещё раз.','Boʻlmadi. Ulanishni tekshirib, qayta urining.'));
+  paintSeller();
+}
+/* продавец: свои виды тары (ящик, бутыль, поддон…). Убранный вид не предлагается при выдаче, но его остаток у покупателей виден. */
+function trKindsHTML(){
+  const T=S.tara,f=T.kf,dis=T.busy?' disabled':'';
+  if(!f)return '<div class="card trkc"><div class="hrow"><div><b>'+L('Виды тары','Tara turlari')+'</b><div class="dmeta">'+trKs().filter(x=>!x.off).map(x=>esc(trKN(x.id))).join(', ')+'</div></div><button type="button" class="btn ghost sm" data-act="tkopen">'+L('Изменить','Oʻzgartirish')+'</button></div></div>';
+  return '<div class="card trkc"><b>'+L('Виды тары','Tara turlari')+'</b>'
+    +f.map((e,j)=>'<div class="trkr'+(e.off?' off':'')+'"><input type="text" data-tkn="'+j+'" maxlength="40" autocomplete="off" value="'+esc(e.n)+'" placeholder="'+esc(e.id==='t'||e.id==='i'?trName(e.id):L('Например: ящик','Masalan: yashik'))+'" aria-label="'+esc(L('Название вида','Tur nomi'))+'"'+(e.off?' disabled':'')+dis+'>'
+      +(e.id?'<span class="dmeta">'+esc(trName(e.k==='i'?'i':'t'))+'</span>':'<select data-tkk="'+j+'" aria-label="'+esc(L('Тара или инвентарь','Tara yoki inventar'))+'"'+dis+'><option value="t"'+(e.k!=='i'?' selected':'')+'>'+esc(trName('t'))+'</option><option value="i"'+(e.k==='i'?' selected':'')+'>'+esc(trName('i'))+'</option></select>')
+      +'<button type="button" class="btn ghost sm" data-act="tkoff" data-v="'+j+'"'+dis+'>'+(e.off?L('Вернуть','Qaytarish'):L('Убрать','Olib tashlash'))+'</button></div>').join('')
+    +hintD('Например: ящик, бутыль, поддон. Доставщик ставит число напротив каждого вида. Убранный вид не предлагается, остаток у покупателей виден.','Masalan: yashik, butilka, poddon. Yetkazuvchi har bir tur qarshisiga son qoʻyadi. Olib tashlangan tur taklif qilinmaydi, qoldigʻi koʻrinadi.')
+    +'<div class="pyrow"><button type="button" class="btn ghost sm" data-act="tkadd"'+dis+(f.length>=20?' disabled':'')+'>＋ '+L('Добавить вид','Tur qoʻshish')+'</button></div>'
+    +'<div class="pyrow"><button type="button" class="btn sm" data-act="tksave"'+dis+'>'+(T.busy?L('Сохраняем…','Saqlanmoqda…'):L('Сохранить','Saqlash'))+'</button><button type="button" class="btn ghost sm" data-act="tkx"'+dis+'>'+L('Отмена','Bekor qilish')+'</button></div></div>';
+}
+function trKindsAct(a,v){
+  const T=S.tara;
+  if(a==='tkopen')T.kf=trKs().map(x=>({id:x.id,n:x.n||'',k:x.k,off:!!x.off}));
+  else if(a==='tkx')T.kf=null;
+  else if(a==='tkadd'&&T.kf&&T.kf.length<20)T.kf.push({id:'',n:'',k:'t',off:false});
+  else if(a==='tkoff'&&T.kf&&T.kf[v]){if(!T.kf[v].id)T.kf.splice(v,1);else T.kf[v].off=!T.kf[v].off}
+  paintSeller();
+  if(a==='tkadd')setTimeout(()=>{const el=$('[data-tkn="'+(T.kf.length-1)+'"]');if(el)el.focus()},0);
+}
+async function trKindsSave(){
+  const T=S.tara;if(!T.kf||T.busy)return;
+  const list=T.kf.filter(e=>e.id||e.n.trim()).map(e=>Object.assign({n:e.n.trim(),k:e.k},e.id?{id:e.id}:{},e.off?{off:1}:{}));
+  if(!list.some(e=>!e.off)){toast(L('Оставьте хотя бы один вид','Kamida bitta turni qoldiring'));return}
+  T.busy=true;paintSeller();
+  const r=await api('POST','/api/admin/tara/kinds',{kinds:list});
+  T.busy=false;
+  if(r.ok&&r.data&&Array.isArray(r.data.rows)){Object.assign(T,{rows:r.data.rows,t:r.data.t,i:r.data.i,late:r.data.late,kinds:Array.isArray(r.data.kinds)?r.data.kinds:T.kinds,kf:null});toast(L('Виды тары сохранены','Tara turlari saqlandi'))}
+  else toast(L('Не получилось. Проверьте названия и соединение.','Boʻlmadi. Nomlar va ulanishni tekshiring.'));
   paintSeller();
 }
 
@@ -3849,7 +3905,7 @@ function renderMyTara(){
   else{
     h+='<div class="stats"><div class="stat"><small>'+esc(trName('t'))+'</small><b>'+trPcs(m.t)+'</b></div><div class="stat"><small>'+esc(trName('i'))+'</small><b>'+trPcs(m.i)+'</b></div></div>';
     h+=hintD('Столько штук продавцов сейчас у вас. Залог не нужен. Пустую тару отдайте доставщику, он отметит.','Hozir sizda sotuvchilarning shuncha donasi bor. Garov kerak emas. Boʻsh tarani yetkazuvchiga bering, u belgilab qoʻyadi.');
-    h+=m.items.length?m.items.map(x=>'<div class="card"><b>'+esc(x.shopName||'')+'</b><div class="trn"><span>'+esc(trName('t'))+': <b>'+trPcs(x.t)+'</b></span><span>'+esc(trName('i'))+': <b>'+trPcs(x.i)+'</b></span></div></div>').join('')
+    h+=m.items.length?m.items.map(x=>'<div class="card"><b>'+esc(x.shopName||'')+'</b><div class="trn">'+(Array.isArray(x.l)&&x.l.some(y=>y.n)?x.l.map(y=>'<span>'+esc(y.n||trName(y.k))+': <b>'+trPcs(y.v)+'</b></span>').join(''):'<span>'+esc(trName('t'))+': <b>'+trPcs(x.t)+'</b></span><span>'+esc(trName('i'))+': <b>'+trPcs(x.i)+'</b></span>')+'</div></div>').join('')
       :'<div class="empty"><b>'+L('Тары нет','Tara yoʻq')+'</b>'+L('Когда продавец оставит вам тару или инвентарь, здесь будет видно, сколько штук.','Sotuvchi sizga tara yoki inventar qoldirsa, bu yerda necha dona ekani koʻrinadi.')+'</div>';
   }
   view.innerHTML=h+'</div>';
@@ -7099,7 +7155,7 @@ function prodBody(p){
     +pfHintRow('old')
     +'<div class="full"><label class="chk"><input type="checkbox" data-pid="'+id+'" data-pp="show"'+(p.hid?'':' checked')+'> '+L('Показывать покупателям','Xaridorlarga koʻrsatish')+'</label></div>'
     +pfHintRow('show')
-    +fld('ret',L('Тара или инвентарь','Tara yoki inventar'),'<select id="pret-'+id+'" data-pid="'+id+'" data-pp="ret"><option value=""'+(!p.ret?' selected':'')+'>'+L('Нет','Yoʻq')+'</option><option value="t"'+(p.ret==='t'?' selected':'')+'>'+esc(trName('t'))+'</option><option value="i"'+(p.ret==='i'?' selected':'')+'>'+esc(trName('i'))+'</option></select>','full')
+    +fld('ret',L('Тара или инвентарь','Tara yoki inventar'),'<select id="pret-'+id+'" data-pid="'+id+'" data-pp="ret"><option value=""'+(!p.ret?' selected':'')+'>'+L('Нет','Yoʻq')+'</option>'+trRowIds(p.ret?{[p.ret]:1}:{}).filter(k=>k===p.ret||!trKs().find(x=>x.id===k&&x.off)).map(k=>'<option value="'+esc(k)+'"'+(p.ret===k?' selected':'')+'>'+esc(trKN(k))+'</option>').join('')+'</select>','full')
     +'<div class="full hint">'+esc(L('С товаром покупателю остаётся тара (ящик, бутыль) или инвентарь (поддон, стойка), и её нужно вернуть. Залога нет: доставщик пишет, сколько оставил и забрал, а вы видите остаток в «Тара».','Mahsulot bilan xaridorda tara (yashik, butil) yoki inventar (poddon, stend) qoladi va uni qaytarish kerak. Garov yoʻq: yetkazuvchi nechta qoldirgani va olganini yozadi, qoldiqni «Tara»da koʻrasiz.'))+'</div>'
     +tiersEditHTML(p)
     +fld('blk',packLab(p,'blk'),inp('blk','number',p.blk||0,' inputmode="numeric" step="1" min="0" max="10000"'))
@@ -11814,6 +11870,8 @@ document.addEventListener('click',e=>{
   else if(a==='trtakego')taraTakeGo(Number(t.dataset.uid))
   else if(a==='tropen')taraOpen(Number(t.dataset.uid))
   else if(a==='trsave')taraSave(Number(t.dataset.uid))
+  else if(a==='tkopen'||a==='tkx'||a==='tkadd'||a==='tkoff')trKindsAct(a,Number(t.dataset.v))
+  else if(a==='tksave')trKindsSave()
   else if(a==='trflt'){S.tara.flt=t.dataset.v;S.tara.open=null;if(S.view==='courier')paintCourier();else paintSeller()}
   else if(a==='adpay')adPay(t.dataset.did)
   else if(a==='aoend'){const v=S.ao?S.ao.from:'base';aoEnd();go(v)}
@@ -12429,8 +12487,9 @@ document.addEventListener('input',e=>{
   else if(t.dataset.cm!==undefined)S.cm[t.dataset.cm]=t.value;
   else if(t.dataset.cmo!==undefined){const f=S.cm.ow[t.dataset.did]||(S.cm.ow[t.dataset.did]={a:'',note:'',open:true});f[t.dataset.cmo]=t.value}
   else if(t.dataset.ad!==undefined&&S.adp)S.adp.amt[t.dataset.ad]=t.value;
-  else if(t.dataset.tr!==undefined){const st=t.dataset.tr==='onstr'?S.ons.tr:t.dataset.tr==='trf'?(S.cr.trf||{}).st:(curPay()||{}).tr;if(st&&st[t.dataset.k])st[t.dataset.k][Number(t.dataset.j)?1:0]=trVal(t.value)}
-  else if(t.dataset.trn!==undefined){const st=t.dataset.trn==='onstr'?S.ons.tr:t.dataset.trn==='trf'?(S.cr.trf||{}).st:(curPay()||{}).tr;if(st)st.n=t.value.slice(0,200)}
+  else if(t.dataset.tr!==undefined){const st=t.dataset.tr==='onstr'?S.ons.tr:t.dataset.tr==='trf'?(S.cr.trf||{}).st:(curPay()||{}).tr;if(st){const c=st.c||(st.c={}),a=c[t.dataset.k]||(c[t.dataset.k]=[0,0]);a[Number(t.dataset.j)?1:0]=trVal(t.value)}}
+  else if(t.dataset.tkn!==undefined){const f=S.tara.kf;if(f&&f[Number(t.dataset.tkn)])f[Number(t.dataset.tkn)].n=t.value.slice(0,40)}
+  else if(t.dataset.tkk!==undefined){const f=S.tara.kf;if(f&&f[Number(t.dataset.tkk)])f[Number(t.dataset.tkk)].k=t.value==='i'?'i':'t'}
   else if(t.dataset.trf!==undefined)S.tara.form[t.dataset.trf]=t.value;
   else if(t.dataset.trk!==undefined)S.tara.form[t.dataset.trk]=t.value;
   else if(t.dataset.sgtake!==undefined)S.sg.take[t.dataset.sgtake]=t.value;
