@@ -3886,6 +3886,9 @@ async function trKindsSave(){
 }
 
 /* магазин: «Тара и инвентарь» — сколько штук лежит у него от каждой компании */
+/* кнопка «Мои виды тары» внизу: только тому, кто ещё и продавец (как строка «Моя компания» в меню); ведёт в «Моя компания» → «Тара» */
+const myTkOn=()=>{const as=viewAs(),mine=S.auth&&S.hub.me&&S.hub.me.sells||[];return !!S.auth&&(!as||as==='seller')&&(mine.length>0||!!(uiSeller()&&S.did))};
+function myTkGo(){const mine=S.auth&&S.hub.me&&S.hub.me.sells||[],id=uiSeller()&&S.did?S.did:(mine[0]||{}).id;if(id)enterSeller(id,'tara')}
 function newMyTara(){return {ok:false,items:[],t:0,i:0}}
 async function loadMyTara(){
   if(!S.auth)return;
@@ -3908,6 +3911,8 @@ function renderMyTara(){
     h+=m.items.length?m.items.map(x=>'<div class="card"><b>'+esc(x.shopName||'')+'</b><div class="trn">'+(Array.isArray(x.l)&&x.l.some(y=>y.n)?x.l.map(y=>'<span>'+esc(y.n||trName(y.k))+': <b>'+trPcs(y.v)+'</b></span>').join(''):'<span>'+esc(trName('t'))+': <b>'+trPcs(x.t)+'</b></span><span>'+esc(trName('i'))+': <b>'+trPcs(x.i)+'</b></span>')+'</div></div>').join('')
       :'<div class="empty"><b>'+L('Тары нет','Tara yoʻq')+'</b>'+L('Когда продавец оставит вам тару или инвентарь, здесь будет видно, сколько штук.','Sotuvchi sizga tara yoki inventar qoldirsa, bu yerda necha dona ekani koʻrinadi.')+'</div>';
   }
+  if(myTkOn())h+='<div class="pyrow mytk"><button type="button" class="btn ghost" data-act="mytk">📦 '+L('Мои виды тары','Mening tara turlarim')+'</button></div>'
+    +hintD('Вы ещё и продавец: откроется «Моя компания», раздел «Тара», где вы заводите виды тары.','Siz sotuvchi ham ekansiz: «Kompaniyam»ning «Tara» boʻlimi ochiladi, u yerda tara turlarini qoʻshasiz.');
   view.innerHTML=h+'</div>';
 }
 
@@ -11801,6 +11806,7 @@ document.addEventListener('click',e=>{
   else if(a==='viewas')setViewAs(t.dataset.v||'');
   else if(a==='vasw'){S.vam=!S.vam;renderNav();if(S.vam){const l=$('#masl');if(l)try{l.scrollIntoView({block:'nearest'})}catch(e){}}}
   else if(a==='coopen'){menuSet(false);coOpen()}
+  else if(a==='mytk')myTkGo()
   else if(a==='inbox'){menuSet(false);inboxOpen()}
   else if(a==='shops')go('shops');
   else if(a==='opencat'){if(SHOP_CATS.includes(t.dataset.k)){navHere();S.shopsCat=t.dataset.k;S.shopsBz='';renderShops();window.scrollTo(0,0)}}

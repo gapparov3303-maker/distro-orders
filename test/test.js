@@ -13811,6 +13811,25 @@ await t('виды тары: продавец заводит свои (ящик, 
   assert.ok(/dataset\.tkn!==undefined/.test(html) && /a==='tksave'\)trKindsSave\(\)/.test(html), 'поля видов и кнопка «Сохранить» подключены');
 });
 
+await t('экран покупателя «Тара и инвентарь»: кнопка «Мои виды тары» только у того, кто ещё и продавец, ведёт в «Моя компания» → «Тара»', () => {
+  const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
+  const one = n => { const i = html.indexOf(n); return html.slice(i, html.indexOf('\n', i)); };
+  const fnb = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i) + 2); };
+  const log = [];
+  const ctx = { S: { auth: true, hub: { me: { sells: [{ id: 'd9' }] } }, did: '', admin: false, mtara: { ok: true, items: [], t: 0, i: 0 } }, L: (a, b) => a, esc: x => String(x), TRN: { t: ['Тара', 'Tara'], i: ['Инвентарь', 'Inventar'] }, hintD: () => '', trPcs: n => n + ' шт.', viewAs: () => '', uiSeller: () => false, enterSeller: (d, t) => log.push([d, t]), view: { innerHTML: '' } };
+  vm.createContext(ctx);
+  vm.runInContext([one('const trName='), one('const myTkOn=')].join('\n') + '\n' + fnb('myTkGo') + fnb('renderMyTara'), ctx);
+  vm.runInContext('renderMyTara()', ctx);
+  assert.ok(ctx.view.innerHTML.includes('data-act="mytk"') && ctx.view.innerHTML.includes('Мои виды тары'), 'продавец видит кнопку, и при нуле');
+  vm.runInContext('myTkGo()', ctx);
+  assert.deepEqual(log, [['d9', 'tara']], 'кнопка открывает свою компанию на разделе «Тара»');
+  vm.runInContext("S.hub.me.sells=[];renderMyTara()", ctx);
+  assert.ok(!ctx.view.innerHTML.includes('data-act="mytk"'), 'обычный покупатель кнопку не видит');
+  vm.runInContext("S.hub.me.sells=[{id:'d9'}];viewAs=()=>'shop';renderMyTara()", ctx);
+  assert.ok(!ctx.view.innerHTML.includes('data-act="mytk"'), '«Смотреть как покупатель» — без кнопки');
+  assert.ok(/a==='mytk'\)myTkGo\(\)/.test(html), 'нажатие подключено');
+});
+
 await t('запуск приложения: функции, которые вызываются при создании S, не берут константы, объявленные ниже S (иначе пустой экран)', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const s0 = html.indexOf('\nconst S={'), s1 = html.indexOf('\n};', s0);
