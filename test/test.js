@@ -13722,49 +13722,93 @@ await t('тара и инвентарь: товар с меткой, выдач�
   assert.ok(Array.isArray(mt.items) && mt.t === 0, 'у самого агента тары нет: пустой список');
 });
 
-await t('тара: заметка доставщика (какая тара) сохраняется с заказом и у покупателя, видна в «Таре» и в заказе, на подсчёт не влияет', async () => {
+await t('виды тары: продавец заводит свои (ящик, бутыль), доставщик пишет число по каждому виду, остаток покупателя по видам, старая тара во встроенных видах', async () => {
   const { sid, rec } = await fieldWorld();
-  const st = shopSt(sid), prod = await st.get('prod');
-  prod.items.find(x => x.id === 'p1').ret = 't';
-  await st.put('prod', prod);
-  const uid = fsUid(rec.id);
-  let r = await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash', tr: { t: [3, 0], i: [0, 0], n: '  синие\u0007 ящики\n  по 20 л ' } }, expectTotal: 1394000, lang: 'ru' });
+  const st = shopSt(sid), uid = fsUid(rec.id);
+  const kinds = body => callS(sid, 'POST', '/api/admin/tara/kinds', { init: iD(), body });
+  assert.equal((await kinds({ kinds: [{ n: '', k: 't' }] })).status, 400, 'новый вид без названия не сохраняется');
+  assert.equal((await kinds({ kinds: [{ id: 't', n: 'Ящик', off: 1 }, { id: 'i', n: '', off: 1 }] })).status, 400, 'хотя бы один вид остаётся');
+  assert.equal((await callS(sid, 'POST', '/api/admin/tara/kinds', { init: iR(), body: { kinds: [] } })).status, 403, 'доставщик виды не меняет');
+  let r = await kinds({ kinds: [{ id: 't', n: 'Ящик', k: 'i' }, { id: 'i', n: '' }, { n: '  Бутыль ', k: 't' }] });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  let L0 = await jsonOf(r);
+  const kb = L0.kinds.find(x => x.n === 'Бутыль');
+  assert.ok(kb && /^k[a-z0-9]{1,7}$/.test(kb.id) && kb.k === 't');
+  assert.deepEqual(L0.kinds.slice(0, 2), [{ id: 't', n: 'Ящик', k: 't' }, { id: 'i', n: '', k: 'i' }], 'встроенный вид переименован, «тара или инвентарь» у него не меняется');
+  assert.deepEqual((await jsonOf(await callS(sid, 'GET', '/api/courier/tara', { init: iR() }))).kinds.map(x => x.n), ['Ящик', '', 'Бутыль'], 'доставщик получает виды');
+  // товар с видом «Бутыль»: чужой вид не сохраняется
+  const sent = JSON.parse(JSON.stringify(await st.get('prod')));
+  sent.items.find(x => x.id === 'p1').ret = kb.id; sent.items.find(x => x.id === 'p2').ret = 'knope1';
+  assert.equal((await callS(sid, 'PUT', '/api/admin/products', { init: iD(), body: { prod: sent } })).status, 200);
+  const saved = await st.get('prod');
+  assert.deepEqual([saved.items.find(x => x.id === 'p1').ret, saved.items.find(x => x.id === 'p2').ret], [kb.id, undefined]);
+  // выдача: 2 ящика и 1 бутыль
+  r = await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'cash', tr: { c: { t: [2, 0], [kb.id]: [1, 0], zz: [9, 0] } } }, expectTotal: 1394000, lang: 'ru' });
   assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
   const d1 = await jsonOf(r);
-  assert.deepEqual(d1.order.tr, { t: [3, 0], i: [0, 0], n: 'синие ящики по 20 л' }, 'заметка очищена от лишних пробелов и служебных знаков');
+  assert.deepEqual(d1.order.tr, { t: [3, 0], i: [0, 0], c: { t: { t: [2, 0], [kb.id]: [1, 0] }, i: {} } }, 'в заказе по видам, неизвестный вид отброшен');
   let tb = await st.get('tb:' + uid);
-  assert.deepEqual([tb.t, tb.n, tb.log[0].n], [3, 'синие ящики по 20 л', 'синие ящики по 20 л'], 'заметка у покупателя и в журнале, остаток как обычно');
-  const adm = await jsonOf(await callS(sid, 'GET', '/api/admin/tara', { init: iD() }));
-  assert.equal(adm.rows.find(x => x.uid === uid).n, 'синие ящики по 20 л', 'продавец видит заметку в «Таре»');
-  const cr = await jsonOf(await callS(sid, 'GET', '/api/courier/tara', { init: iR() }));
-  assert.equal(cr.rows.find(x => x.uid === uid).n, 'синие ящики по 20 л', 'доставщик видит заметку в «Таре»');
-  // только заметка, без чисел: остаток не меняется
+  assert.deepEqual([tb.t, tb.c.t], [3, { t: 2, [kb.id]: 1 }]);
+  const row = async () => (await jsonOf(await callS(sid, 'GET', '/api/admin/tara', { init: iD() }))).rows.find(x => x.uid === uid);
+  assert.deepEqual((await row()).c, { t: 2, [kb.id]: 1 }, 'продавец видит остаток по видам');
+  // вторая: забрал 1 пустую бутыль — ящики не трогаются
+  r = await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'card', tr: { c: { [kb.id]: [0, 1] } } }, expectTotal: 30000, lang: 'ru' });
+  const d2 = await jsonOf(r);
+  assert.deepEqual([(await row()).t, (await row()).c], [2, undefined], 'остались только ящики (встроенный вид — список по видам не нужен)');
+  r = await callS(sid, 'POST', '/api/courier/sale-void', { init: iR(), body: { id: d2.order.id, mode: 'cancel', why: 'ошибся', ack: true } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.deepEqual((await row()).c, { t: 2, [kb.id]: 1 }, 'отмена вернула бутыль');
+  // «Тара» в выданном заказе: было 2 ящика и 1 бутыль, стало 2 ящика и 2 бутыли
   const fx = body => callS(sid, 'POST', '/api/courier/tara-fix', { init: iR(), body });
-  r = await fx({ id: d1.order.id, tr: { t: [3, 0], i: [0, 0], n: 'x'.repeat(300) } });
+  r = await fx({ id: d1.order.id, tr: { c: { t: [2, 0], [kb.id]: [2, 0] } } });
   assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
   let fr = await jsonOf(r);
-  assert.deepEqual([fr.order.tr.n.length, fr.trh.t, fr.trh.n.length], [200, 3, 200], 'длинная заметка обрезана до 200 знаков, остаток тот же');
-  r = await fx({ id: d1.order.id, tr: { t: [0, 0], i: [0, 0], n: 'зелёные' } });
-  fr = await jsonOf(r);
-  assert.deepEqual([fr.order.tr, fr.trh.t, fr.trh.n], [{ t: [0, 0], i: [0, 0], n: 'зелёные' }, 0, 'зелёные'], 'заметка без чисел остаётся в заказе, остаток считается по числам');
-  r = await fx({ id: d1.order.id, tr: { t: [3, 0], i: [0, 0] } });
-  fr = await jsonOf(r);
-  assert.deepEqual([fr.order.tr, fr.trh.t, fr.trh.n], [{ t: [3, 0], i: [0, 0] }, 3, 'зелёные'], 'без новой заметки у покупателя остаётся прежняя');
-  assert.equal((await fx({ id: d1.order.id, tr: { t: [0, 0], i: [0, 0], n: 5 } })).status, 200, 'не текст — заметка просто не пишется');
-  // заказ в работе: доставщик видит последнюю заметку покупателя рядом с остатком
+  assert.deepEqual(fr.trh, { t: 4, i: 0, c: { t: 2, [kb.id]: 2 } }, 'новая бутыль не превращает ящики в бутыли');
+  // «Забрал» по видам
+  const tk = body => callS(sid, 'POST', '/api/courier/tara-take', { init: iR(), body });
+  assert.equal((await tk({ uid, c: { [kb.id]: 3 } })).status, 409, 'бутылей больше, чем есть, нельзя');
+  assert.equal((await tk({ uid, c: { [kb.id]: 1 } })).status, 200);
+  assert.deepEqual((await row()).c, { t: 2, [kb.id]: 1 });
+  assert.equal((await tk({ uid, t: 1, i: 0 })).status, 200, 'по-старому: забрал 1 тару');
+  assert.deepEqual((await row()).c, { t: 1, [kb.id]: 1 }, 'по-старому снимается сначала со встроенного вида');
+  tb = await st.get('tb:' + uid);
+  assert.deepEqual(tb.log[1].c, { t: {}, i: {}, ...{ t: { [kb.id]: [0, 1] } } }, 'в журнале видно, какой вид забрали');
+  // продавец ставит остаток по видам
+  assert.equal((await callS(sid, 'POST', '/api/admin/tara/set', { init: iD(), body: { uid, c: { t: 0, [kb.id]: 4 } } })).status, 200);
+  assert.deepEqual([(await row()).t, (await row()).c], [4, { [kb.id]: 4 }]);
+  // убранный вид: не теряется, остаток виден
+  r = await kinds({ kinds: [{ id: 't', n: 'Ящик' }, { id: 'i', n: '' }, { id: kb.id, n: 'Бутыль', off: 1 }] });
+  L0 = await jsonOf(r);
+  assert.deepEqual([L0.kinds.find(x => x.id === kb.id).off, L0.rows.find(x => x.uid === uid).c], [1, { [kb.id]: 4 }]);
+  r = await kinds({ kinds: [{ id: 't', n: 'Ящик' }] });
+  assert.ok((await jsonOf(r)).kinds.find(x => x.id === kb.id && x.off), 'вид, которого нет в списке, убирается, а не удаляется');
+  // старая запись без видов: вся тара во встроенных видах
+  await st.put('tb:777001', { t: 5, i: 1, ft: '', fi: '', at: '2026-12-01T00:00:00Z', log: [] });
+  await st.put('tbx', ((await st.get('tbx')) || []).concat([777001]));
+  const old = (await jsonOf(await callS(sid, 'GET', '/api/admin/tara', { init: iD() }))).rows.find(x => x.uid === 777001);
+  assert.deepEqual([old.t, old.i, old.c], [5, 1, undefined], 'старая тара — во встроенных «Таре» и «Инвентаре»');
+  // экран: строки по видам, названия, остаток по видам, виды в каталоге
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
-  const fn = n => { const i = html.indexOf(n); return html.slice(i, html.indexOf('\n', i)); };
-  const ctx = { L: (a, b) => a, esc: x => String(x).replace(/</g, '&lt;').replace(/"/g, '&quot;'), TRN: { t: ['Тара', 'Tara'], i: ['Инвентарь', 'Inventar'] }, hintD: () => '' };
+  const one = n => { const i = html.indexOf(n); return html.slice(i, html.indexOf('\n', i)); };
+  const fnb = n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i) + 2); };
+  const ctx = { S: { did: 'd1', tara: { ok: true, did: 'd1', kinds: [{ id: 't', n: 'Ящик', k: 't' }, { id: 'i', n: '', k: 'i' }, { id: kb.id, n: 'Бутыль', k: 't' }, { id: 'kold', n: 'Старый', k: 't', off: 1 }] } }, L: (a, b) => a, esc: x => String(x).replace(/</g, '&lt;').replace(/"/g, '&quot;'), TRN: { t: ['Тара', 'Tara'], i: ['Инвентарь', 'Inventar'] }, hintD: () => '' };
   vm.createContext(ctx);
-  vm.runInContext([fn('const trName='), fn('const trPcs='), fn('const trNowTxt='), fn('const trNt='), fn('const trPayload=')].join('\n') + '\n' + ['trOrderHTML', 'trBlockHTML'].map(n => { const i = html.indexOf('function ' + n + '('); return html.slice(i, html.indexOf('\n}\n', i) + 2); }).join('\n'), ctx);
-  const u = vm.runInContext(`[trPayload({t:[0,0],i:[0,0],n:'  ящики '}),trPayload({t:[2,0],i:[0,0],n:''}),trPayload({t:[0,0],i:[0,0],n:' '}),
-    trOrderHTML({status:'ready',trh:{t:3,i:0,n:'синие'}},'courier'),trOrderHTML({status:'done',tr:{t:[3,0],i:[0,0],n:'синие'}},'seller'),trOrderHTML({status:'done',tr:{t:[3,0],i:[0,0],n:'синие'}},'mine'),
-    trBlockHTML({t:[1,0],i:[0,0],n:'a"b'},'tr','')]`, ctx);
-  assert.deepEqual(JSON.parse(JSON.stringify([u[0], u[1], u[2] || null])), [{ t: [0, 0], i: [0, 0], n: 'ящики' }, { t: [2, 0], i: [0, 0] }, null], 'заметка уходит на сервер, пустая — нет');
-  assert.ok(u[3].includes('синие') && u[4].includes('синие') && !u[5].includes('синие'), 'заметку видят доставщик и продавец, покупатель — нет');
-  assert.ok(u[6].includes('data-trn="tr"') && u[6].includes('Заметка: какая тара') && u[6].includes('value="a&quot;b"') && u[6].includes('maxlength="200"'), 'под числами поле заметки');
-  assert.ok(/t\.dataset\.trn!==undefined\)\{const st=t\.dataset\.trn==='onstr'\?S\.ons\.tr:t\.dataset\.trn==='trf'\?\(S\.cr\.trf\|\|\{\}\)\.st:\(curPay\(\)\|\|\{\}\)\.tr;if\(st\)st\.n=/.test(html), 'ввод заметки пишется в выдачу, в «Тару» выданного заказа и в продажу на месте');
-  assert.ok(html.includes("n:o.tr.n||''") && html.includes('trNt(f.st)?{n:trNt(f.st)}'), '«Тара» в выданном заказе открывается с прежней заметкой и отправляет новую');
+  vm.runInContext(['const trName=', 'const trPcs=', 'const trKs=', 'const trKOf=', 'const trKN=', 'const trRowIds=', 'const trOC=', 'const trHC=', 'const trNowTxt=', 'const trPayload='].map(one).join('\n') + '\n' + ['trFromItems', 'trBlockHTML', 'trOrderHTML', 'trKindsHTML'].map(fnb).join('\n'), ctx);
+  const u = JSON.parse(vm.runInContext(`JSON.stringify([trFromItems([{ret:'${kb.id}',qty:3},{ret:'t',qty:2},{ret:'zz',qty:5},{qty:1}]),trPayload({c:{t:[0,0],'${kb.id}':[2,1]}}),trPayload({c:{t:[0,0]}})||null,
+    trBlockHTML({c:{kold:[1,0]}},'tr',''),trOrderHTML({status:'done',tr:{t:[3,0],i:[0,0],c:{t:{t:[2,0],'${kb.id}':[1,0]},i:{}}}},'seller'),trOrderHTML({status:'done',tr:{t:[1,0],i:[0,0]}},'mine'),
+    trOrderHTML({status:'ready',trh:{t:3,i:0,c:{t:2,'${kb.id}':1}}},'courier'),trKindsHTML()])`, ctx));
+  assert.deepEqual([u[0], u[1], u[2]], [{ c: { [kb.id]: [3, 0], t: [2, 0] } }, { c: { [kb.id]: [2, 1] } }, null], '«Оставил» подставляется по виду товара; на сервер уходят только виды с числами');
+  assert.ok(['Ящик', 'Инвентарь', 'Бутыль', 'Старый'].every(n => u[3].includes('<b>' + n + '</b>')) && u[3].includes('data-k="' + kb.id + '"'), 'при выдаче строка на каждый вид; убранный вид — только если он уже в записи');
+  assert.ok(!vm.runInContext("trBlockHTML({c:{}},'tr','')", ctx).includes('Старый'), 'убранный вид при новой выдаче не предлагается');
+  assert.ok(u[4].includes('Ящик: оставили 2, забрали 0') && u[4].includes('Бутыль: оставили 1, забрали 0'), 'в заказе по видам');
+  assert.ok(u[5].includes('Ящик: оставили 1'), 'старый заказ показывается под новым названием встроенного вида');
+  assert.ok(u[6].includes('Сейчас у покупателя: ящик 2 шт., инвентарь 0 шт., бутыль 1 шт.'), 'в заказе в работе остаток по видам, и при нуле');
+  assert.ok(u[7].includes('Виды тары') && u[7].includes('Ящик, Инвентарь, Бутыль') && u[7].includes('data-act="tkopen"'), 'продавец видит свои виды и может их изменить');
+  vm.runInContext("S.tara.kf=trKs().map(x=>({id:x.id,n:x.n,k:x.k,off:!!x.off})).concat([{id:'',n:'',k:'t',off:false}])", ctx);
+  const ed = vm.runInContext('trKindsHTML()', ctx);
+  assert.ok(ed.includes('data-tkn="4"') && ed.includes('data-tkk="4"') && !ed.includes('data-tkk="0"') && ed.includes('data-act="tksave"') && ed.includes('data-act="tkadd"'), 'у нового вида выбор «тара / инвентарь», у старых нет');
+  assert.ok(html.includes("trRowIds(p.ret?{[p.ret]:1}:{})"), 'в каталоге у товара выбор из видов продавца');
+  assert.ok(/dataset\.tkn!==undefined/.test(html) && /a==='tksave'\)trKindsSave\(\)/.test(html), 'поля видов и кнопка «Сохранить» подключены');
 });
 
 await t('запуск приложения: функции, которые вызываются при создании S, не берут константы, объявленные ниже S (иначе пустой экран)', () => {
@@ -13790,7 +13834,7 @@ await t('вкладка «Тара»: карточка покупателя в �
   assert.ok(html.includes('<div class="card tcard') && !html.includes('card trow'), 'карточка со своим классом');
   assert.ok(/\n\.tcard\{display:grid;grid-template-columns:minmax\(0,1fr\)/.test(css), 'строки карточки друг под другом');
   assert.ok(/\n\.trn\{display:flex;flex-wrap:wrap/.test(css), 'числа тары переносятся, если не помещаются');
-  for (const c of ['tcard', 'trn', 'trb', 'trr', 'trc', 'trln', 'trlog', 'trnote']) assert.equal((css.match(new RegExp('\\n\\.' + c + '\\{', 'g')) || []).length, 1, 'класс .' + c + ' объявлен один раз');
+  for (const c of ['tcard', 'trn', 'trb', 'trr', 'trc', 'trln', 'trlog', 'trtk', 'trkc', 'trkr']) assert.equal((css.match(new RegExp('\\n\\.' + c + '\\{', 'g')) || []).length, 1, 'класс .' + c + ' объявлен один раз');
   assert.ok(html.includes('class="pmute trln"') && !html.includes('class="pmute trl"'), 'строка тары в заказе со своим классом');
 });
 
