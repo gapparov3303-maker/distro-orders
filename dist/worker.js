@@ -3387,9 +3387,59 @@ export class Shop {
     const need = list.filter(o => o && o.uid && o.mode === 'delivery' && (!pick || pick(o)));
     if (!need.length) return list;
     const info = await this.baseInfo(need.map(o => o.uid));
-    return list.map(o => need.includes(o) && info[o.uid] ? Object.assign({}, o, { bs: info[o.uid] }) : o);
+    const bsOf = x => { const y = Object.assign({}, x); delete y.chk; return y; };   // проверено ли название — служебное, в заказ не идёт
+    return list.map(o => need.includes(o) && info[o.uid] ? Object.assign({}, o, { bs: bsOf(info[o.uid]) }) : o);
   }
   async bs1(o) { return o ? (await this.withBs([o]))[0] : o; }
+  /* Одно имя магазина везде. Название из общей базы («Покупатели») — главное: оно становится названием (org) в карточке покупателя,
+     во всех его заказах, в долгах и отчётах, а значит и в «Таре», у доставщика, в накладных и выгрузках. map: { аккаунт: название }.
+     orders: перебрать и старые заказы (их может быть много — по 500 за раз, пишем по 100). */
+  async bnApply(map, orders) {
+    const nm = {};
+    for (const k of Object.keys(map || {})) { const u = Number(k), n = cleanStr(typeof map[k] === 'string' ? map[k] : '', 80); if (Number.isSafeInteger(u) && n) nm[u] = n; }
+    const uids = Object.keys(nm).map(Number);
+    if (!uids.length) return { n: 0 };
+    const put = {};
+    const cls = await this.getMany(uids.map(u => 'c:' + u)), lhs = await this.getMany(uids.map(u => 'lh:' + u));
+    uids.forEach(u => {
+      const c = cls.get('c:' + u); if (c && typeof c === 'object' && c.org !== nm[u]) { c.org = nm[u]; put['c:' + u] = c; }
+      const h = lhs.get('lh:' + u); if (h && typeof h === 'object' && h.org !== nm[u]) { h.org = nm[u]; put['lh:' + u] = h; }
+    });
+    if (orders || Object.keys(put).length) {
+      let after = '';
+      for (;;) {
+        const page = await this.st.list(Object.assign({ prefix: 'o:', limit: 500 }, after ? { startAfter: after } : {}));
+        page.forEach((o, k) => { after = k; if (o && typeof o === 'object' && nm[o.uid] !== undefined && o.org !== nm[o.uid]) { o.org = nm[o.uid]; put[k] = o; } });
+        if (page.size < 500) break;
+      }
+      const rps = await this.getMany(((await this.st.get('rpx')) || []).map(d => 'rp:' + d));
+      rps.forEach((r, k) => { if (!r || !Array.isArray(r.cl)) return; let ch = false; r.cl.forEach(c => { if (nm[c.uid] !== undefined && c.org !== nm[c.uid]) { c.org = nm[c.uid]; ch = true; } }); if (ch) put[k] = r; });
+    }
+    const keys = Object.keys(put);
+    for (let i = 0; i < keys.length; i += 100) { const part = {}; keys.slice(i, i + 100).forEach(k => { part[k] = put[k]; }); await this.st.put(part); }
+    return { n: keys.length };
+  }
+  /* Сверка названий с общей базой: не чаще раза в час (bnAt). Первый раз перебирает и все старые заказы. */
+  async bnSync(force) {
+    if (!this.env.HUB) return;
+    const at = await this.st.get('bnAt'), now = Date.now();
+    if (!force && at && now - Date.parse(at) < 3600000) return;
+    await this.st.put('bnAt', new Date(now).toISOString());
+    const idx = await this.clientsIdx(), map = {}, up = {};
+    for (let i = 0; i < idx.length; i += 200) {
+      const part = idx.slice(i, i + 200), info = await this.baseInfo(part), cls = await this.getMany(part.map(u => 'c:' + u));
+      for (const u of Object.keys(info)) {
+        const x = info[u], c = cls.get('c:' + u);
+        if (!x || !x.name) continue;
+        if (x.chk) map[u] = x.name;                                 // проверенное название — берём из «Покупателей»
+        else if (c && c.org && c.org !== x.name) up[u] = c.org;     // непроверенное: в «Покупатели» уходит название из карточки
+      }
+    }
+    try {
+      await this.bnApply(map, !at);
+      if (Object.keys(up).length) await hubCall(this.env, '/__/bnfix', { did: this.did, map: up });
+    } catch (e) { console.error('name sync failed', e && e.message || e); }
+  }
   /* Районы покупателей для фильтра «Территория» в «Заказах»: аккаунт -> название района из общей базы. Если площадка не ответила, фильтр просто без районов. */
   async buyerTerrNames(uids) {
     const ids = [...new Set(uids.filter(Number.isSafeInteger))].slice(0, 5000);
@@ -4403,6 +4453,7 @@ export class Shop {
       return json({ ok: true, courier: { id: c.id, name: c.name } });
     }
     if (path === '/__/off') { if (b.off) await this.st.put('off', 1); else await this.st.delete('off'); return json({ ok: true }); }
+    if (path === '/__/bname') { const r = await this.bnApply(b.map, true); return json({ ok: true, n: r.n }); }   // площадка: в «Покупателях» поменялось название магазина
     if (path === '/__/my-tara') {
       const uid = Number(b.uid);
       if (!Number.isSafeInteger(uid)) return json({ error: 'bad_request' }, 400);
@@ -4680,6 +4731,7 @@ export class Shop {
       }
       if (path === '/api/admin/clients' && method === 'GET') {
         await this.ensureClients();
+        await this.bnSync();
         const idx = await this.clientsIdx();
         const map = await this.getMany(idx.map(x => 'c:' + x));
         return json({ clients: idx.map(x => map.get('c:' + x)).filter(Boolean) });
@@ -4691,7 +4743,8 @@ export class Shop {
         if (method === 'GET') {
           const c = await this.getClient(cuid);
           if (!c) return json({ error: 'not_found' }, 404);
-          return json({ client: c, orders: (await this.getOrders((await this.st.get('m:' + cuid)) || [])).map(adminOrder) });
+          const bi = (await this.baseInfo([cuid]))[cuid] || {}, bn = bi.chk ? bi.name : '';   // название проверено в «Покупателях»: правится там
+          return json({ client: Object.assign({}, c, bn ? { org: cleanStr(bn, 80), bn: 1 } : {}), orders: (await this.getOrders((await this.st.get('m:' + cuid)) || [])).map(adminOrder) });
         }
         if (method === 'PUT') {
           const r = await this.readBody(request, 8000);
@@ -4701,8 +4754,15 @@ export class Shop {
           const v = cleanClient(r.body, true);
           if (v.err) return json({ error: v.err }, 400);
           Object.assign(c, v.v);
+          // название проверено в «Покупателях»: везде как там (поменять его можно только там); не проверено — новое название уходит туда
+          const bi = (await this.baseInfo([cuid]))[cuid] || {}, bn = bi.chk ? bi.name : '';
+          if (bn) c.org = cleanStr(bn, 80);
           await this.st.put('c:' + cuid, c);
-          return json({ client: c });
+          if (!bn && bi.name && c.org && c.org !== bi.name) {
+            try { await hubCall(this.env, '/__/bnfix', { did: this.did, map: { [cuid]: c.org } }); } catch (e) { console.error('bnfix failed', e && e.message || e); }
+            await this.bnApply({ [cuid]: c.org }, true);   // и в старых заказах, долгах и «Таре» этой компании
+          }
+          return json({ client: Object.assign({}, c, bn ? { bn: 1 } : {}) });
         }
         if (method === 'DELETE') {
           const dh = await this.st.get('lh:' + cuid);
@@ -4724,7 +4784,7 @@ export class Shop {
         return json({ stats: await this.dlvStats('', Number(q.get('days')), Number(q.get('lim'))) });
       }
       if (path === '/api/admin/debts' && method === 'GET') return json(await this.debtList());
-      if (path === '/api/admin/tara' && method === 'GET') return json(await this.trList());
+      if (path === '/api/admin/tara' && method === 'GET') { await this.bnSync(); return json(await this.trList()); }
       if (path === '/api/admin/tara/kinds' && method === 'POST') {
         const r = await this.readBody(request, 4000);
         if (r.err || !r.body) return json({ error: 'bad_request' }, 400);
@@ -5309,6 +5369,8 @@ export class Shop {
     };
     if (ao) { order.agk = ao.k; order.agn = ao.n; if (isVu(uid)) order.vu = 1; if (validBid(ao.bid)) order.bid = ao.bid; }   // bid — точка из базы: при первой выдаче новая точка агента принимается сама   // кто из агентов принял заказ (agk — ключ агента на площадке, наружу не уходит)
     if (cl0 && cl0.org) order.org = cl0.org;
+    const bi0 = (await this.baseInfo([uid]))[uid] || {}, bn0 = bi0.chk ? bi0.name : '';
+    if (bn0) order.org = cleanStr(bn0, 80);   // магазин есть в «Покупателях»: в заказе его название оттуда (одно имя везде)
     if (v.mode === 'delivery' && v.region) order.region = v.region;
     if (v.loc) order.loc = v.loc;   // только в заказе: в базу покупателей точка попадает после подтверждения агентом
     if (v.fee > 0 || v.disc > 0) order.sub = v.sub;
@@ -5340,6 +5402,7 @@ export class Shop {
     if (cl) {
       if (!cl.name) cl.name = order.name;
       if (!cl.phone) cl.phone = order.phone;
+      if (bn0) cl.org = order.org;
       if (order.mode === 'delivery' && order.address && cl.addrs.length < MAX_ADDRS && !cl.addrs.some(a => sameAddr(a, order.address))) cl.addrs.push(order.address);
       cl.n += 1;
       cl.last = order.createdAt;
@@ -6864,6 +6927,8 @@ export class Shop {
     if (cour.phone) order.crp = cour.phone;
     if (isVu(suid)) order.vu = 1;
     if (cl0 && cl0.org) order.org = cl0.org;
+    const bi0 = (await this.baseInfo([suid]))[suid] || {}, bn0 = bi0.chk ? bi0.name : '';
+    if (bn0) order.org = cleanStr(bn0, 80);   // название магазина как в «Покупателях»
     if (v.disc > 0) { order.sub = v.sub; order.disc = v.disc; order.dpct = v.dpct; }
     if (v.md > 0) order.md = v.md;     // сколько сум скинул доставщик (кто — в crn); цены в строках уже со скидкой, обычная цена в bp
     const ids = (await this.st.get('m:' + suid)) || [];
@@ -6890,6 +6955,7 @@ export class Shop {
     if (cl) {
       if (!cl.name) cl.name = order.name;
       if (!cl.phone) cl.phone = order.phone;
+      if (bn0) cl.org = order.org;
       if (order.address && cl.addrs.length < MAX_ADDRS && !cl.addrs.some(a => sameAddr(a, order.address))) cl.addrs.push(order.address);
       cl.n += 1;
       cl.last = nowIso;
@@ -7021,7 +7087,7 @@ export class Shop {
     if (path === '/api/courier/calls' || path === '/api/courier/calls/del') return await this.callsApi(request, path, method, u, cour);
     if (path === '/api/courier/debts' && method === 'GET') return json(await this.debtList());
     // «Тара» доставщика: у кого сколько тары и инвентаря и сколько дней не возвращают (только смотреть, править остаток может продавец)
-    if (path === '/api/courier/tara' && method === 'GET') { const r = await this.trList(); r.rows.forEach(x => { delete x.log; }); return json(r); }
+    if (path === '/api/courier/tara' && method === 'GET') { await this.bnSync(); const r = await this.trList(); r.rows.forEach(x => { delete x.log; }); return json(r); }
     // доставщик собирает пустую тару по списку «Тара»: «Забрал» уменьшает остаток покупателя (не больше, чем числится)
     if (path === '/api/courier/tara-take' && method === 'POST') {
       const r = await this.readBody(request, 3000);
@@ -8663,6 +8729,27 @@ export class Hub {
       uids.forEach(u => { const r = recs.get('b:' + bu.get('bu:' + u)); const t = r && r.terr && terrs.find(x => x.id === r.terr); if (t) tn[u] = t.name; });
       return json({ tn });
     }
+    if (path === '/__/bnfix') {
+      // компания поправила название магазина в карточке покупателя, а в «Покупателях» его ещё никто не проверял: там берём её название (одно имя везде)
+      if (!validDid(b.did) || !b.map || typeof b.map !== 'object') return json({ ok: false });
+      let n = 0;
+      for (const k of Object.keys(b.map).slice(0, 200)) {
+        const u = Number(k), name = cleanStr(typeof b.map[k] === 'string' ? b.map[k] : '', 60);
+        if (!Number.isSafeInteger(u) || name.length < 2) continue;
+        const bid = await this.st.get('bu:' + u), rec = bid ? await this.st.get('b:' + bid) : null;
+        if (!rec || rec.chk || rec.name === name) continue;
+        const shops = await this.userShops(u);
+        if (!shops.includes(b.did) && !(rec.lo && rec.lo[b.did])) continue;   // только компания, где он покупал
+        const was = this.idxOf(rec), next = Object.assign({}, rec, { name, upd: new Date().toISOString(), ver: (Number(rec.ver) || 0) + 1 });
+        if (await this.findDup([], name, next.addr, rec.id)) continue;   // такое название с этим адресом уже у другого магазина
+        const now = this.idxOf(next), del = Object.keys(was).filter(x => !(x in now));
+        await this.st.put(Object.assign({ ['b:' + rec.id]: next }, now));
+        if (del.length) await this.st.delete(del);
+        await this.bnPush(next);
+        n++;
+      }
+      return json({ ok: true, n });
+    }
     if (path === '/__/shopinfo') {
       // данные магазина из общей базы для карточки заказа у доставщика и продавца: аккаунт -> название, номера, адрес, сохранённая точка
       const uids = (Array.isArray(b.uids) ? b.uids : []).slice(0, 200).map(Number).filter(Number.isSafeInteger);
@@ -8673,6 +8760,7 @@ export class Hub {
         const r = recs.get('b:' + bu.get('bu:' + u));
         if (!r) return;
         const x = { name: r.name, phone: r.phone };
+        if (r.chk) x.chk = 1;   // название проверил владелец или агент: оно главное везде
         if (r.ph && r.ph.length) x.ph = r.ph.slice();
         if (r.addr) x.addr = r.addr;
         const tn = r.terr && (terrs.find(t => t.id === r.terr) || {}).name;
@@ -9398,6 +9486,22 @@ export class Hub {
     await this.st.put(Object.assign({ ['b:' + id]: rec, bn: n + 1 }, this.idxOf(rec)));
     return json({ item: baseOwn(rec) });
   }
+  /* Название магазина из базы уходит во все компании, где покупали его аккаунты: там оно становится названием в карточке, заказах, долгах и «Таре». */
+  async bnPush(rec) {
+    if (!rec || !rec.id || !rec.name) return;
+    try {
+      const uids = new Set(rec.uid ? [Number(rec.uid)] : []);
+      (await this.st.list({ prefix: 'bu:' })).forEach((bid, k) => { if (bid === rec.id) uids.add(Number(k.slice(3))); });
+      const byDid = {};
+      for (const u of uids) {
+        if (!Number.isSafeInteger(u)) continue;
+        const dids = new Set(Object.keys(rec.lo && typeof rec.lo === 'object' ? rec.lo : {}).concat(isVu(u) ? [] : await this.userShops(u)));
+        for (const d of dids) if (validDid(d)) (byDid[d] = byDid[d] || {})[u] = rec.name;
+      }
+      for (const x of Array.isArray(rec.vs) ? rec.vs : []) if (x && validDid(x.d) && Number.isSafeInteger(Number(x.u))) (byDid[x.d] = byDid[x.d] || {})[Number(x.u)] = rec.name;   // продажи на месте
+      for (const d of Object.keys(byDid)) { try { await shopCall(this.env, d, '/__/bname', { map: byDid[d] }); } catch (e) { console.error('bname push failed', d, e && e.message || e); } }
+    } catch (e) { console.error('bname push failed', e && e.message || e); }
+  }
   async baseUpdate(role, id, b) {
     const rec = await this.st.get('b:' + id);
     if (!rec) return json({ error: 'not_found' }, 404);
@@ -9426,6 +9530,7 @@ export class Hub {
     next.upd = new Date().toISOString();
     await this.st.put(Object.assign({ ['b:' + id]: next }, now, upd));
     if (del.length) await this.st.delete(del);
+    if (v.name !== undefined && v.name !== rec.name) await this.bnPush(next);   // одно имя магазина везде: компании, где он покупал, получают новое название
     return json({ item: baseOwn(next) });
   }
   /* Что получится при объединении магазина gone в keep (keep остаётся). Ничего не пишет. null в err, если всё в порядке.
@@ -9514,6 +9619,7 @@ export class Hub {
     await this.st.delete(del.filter(k => !(k in put)));
     // у объединённой записи уже есть настоящий аккаунт, а продажи на месте остались на заготовке: переносим
     if (pl.next.uid && pl.next.vs && pl.next.vs.length) { try { await this.saleClaim(pl.next, ''); } catch (e) { console.error('sale claim failed', e && e.message || e); } }
+    await this.bnPush(pl.next);   // у аккаунтов объединённой записи название теперь одно
     return json({ item: baseOwn(pl.next), moved: pl.moved.length, accounts: pl.all.length });
   }
   /* Фото точки (одно, как его снял агент): bph:<номер> — JPEG, в записи pv — версия. Смотрят владелец и агент этой зоны,
