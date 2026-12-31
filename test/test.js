@@ -13833,6 +13833,57 @@ await t('экран покупателя «Тара и инвентарь»: к�
   assert.ok(ctx.view.innerHTML.startsWith('<div class="wrap page mtpg">') && /\n\.mtpg>\.mytk\{margin-top:12px\}/.test(html) && /\n\.mtpg>\.hint\{margin:6px 0 12px\}/.test(html), 'кнопка и пояснение с отступом, не прилипают к рамке');
 });
 
+await t('одно имя магазина везде: название из «Покупателей» (проверенное) уходит в карточку, заказы, долги и «Тару» компании; продавец его не перебивает', async () => {
+  const { sid, rec } = await fieldWorld();
+  const st = shopSt(sid), uid = fsUid(rec.id);
+  let r = await fsSale(sid, { bid: rec.id, cart: CART, pay: { m: 'credit', days: 7 }, expectTotal: 1394000, lang: 'ru' });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d1 = await jsonOf(r);
+  // в компании название было другим (как раньше у Dunyo Market)
+  const c0 = await st.get('c:' + uid); c0.org = 'Ромашка старая'; await st.put('c:' + uid, c0);
+  const o0 = await st.get('o:' + d1.order.id); o0.org = 'Ромашка старая'; await st.put('o:' + d1.order.id, o0);
+  const h0 = await st.get('lh:' + uid); if (h0) { h0.org = 'Ромашка старая'; await st.put('lh:' + uid, h0); }
+  // в «Покупателях» название поменяли: компания получает его везде
+  r = await baseSend('PUT', '/' + rec.id, { name: 'Ромашка Мир' });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal((await st.get('c:' + uid)).org, 'Ромашка Мир', 'в карточке покупателя');
+  assert.equal((await st.get('o:' + d1.order.id)).org, 'Ромашка Мир', 'в старом заказе');
+  if (h0) assert.equal((await st.get('lh:' + uid)).org, 'Ромашка Мир', 'в долгах');
+  r = await fsSale(sid, { bid: rec.id, cart: [{ id: 'p4', qty: 4 }], pay: { m: 'cash', tr: { t: [1, 0], i: [0, 0] } }, expectTotal: 30000, lang: 'ru' });
+  const d2 = await jsonOf(r);
+  assert.equal((await st.get('o:' + d2.order.id)).org, 'Ромашка Мир', 'новый заказ сразу с этим названием');
+  const row = (await jsonOf(await callS(sid, 'GET', '/api/admin/tara', { init: iD() }))).rows.find(x => x.uid === uid);
+  assert.equal(row.org, 'Ромашка Мир', 'в «Таре»');
+  // продавец правит название в карточке: проверенное название из «Покупателей» остаётся
+  r = await callS(sid, 'PUT', '/api/admin/clients/' + uid, { init: iD(), body: { org: 'Как хочу' } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const cc = (await jsonOf(r)).client;
+  assert.deepEqual([cc.org, cc.bn], ['Ромашка Мир', 1], 'название правится только в «Покупателях»');
+  // сверка раз в час: если где-то осталось старое название, оно заменяется
+  const c1 = await st.get('c:' + uid); c1.org = 'Сбилось'; await st.put('c:' + uid, c1);
+  await st.delete('bnAt');
+  const row2 = (await jsonOf(await callS(sid, 'GET', '/api/admin/tara', { init: iD() }))).rows.find(x => x.uid === uid);
+  assert.equal(row2.org, 'Ромашка Мир', 'сверка вернула название из «Покупателей»');
+  assert.ok(await st.get('bnAt'), 'время сверки записано');
+});
+
+await t('одно имя магазина везде: название в «Покупателях» ещё не проверено — продавец поправил его в карточке, и в «Покупателях» оно такое же', async () => {
+  const { sid } = await shopWorld();
+  assert.equal((await putProd(SAMPLE_PROD())).status, 200);
+  const A = newUser();
+  await ordBase(sid, A, { name: 'Анвар', phone: '+998 90 555 66 77' }, 'delivery');
+  let d = await baseGet();
+  const it = d.items.find(x => x.phone === '+998 90 555 66 77');
+  assert.deepEqual([it.name, it.chk], ['Анвар', false]);
+  const r = await callS(sid, 'PUT', '/api/admin/clients/' + A.u.id, { init: iD(), body: { org: 'Dunyo Мир Market' } });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal((await jsonOf(r)).client.org, 'Dunyo Мир Market');
+  d = await baseGet();
+  assert.equal(d.items.find(x => x.id === it.id).name, 'Dunyo Мир Market', 'в «Покупателях» то же название');
+  const o = (await jsonOf(await callS(sid, 'GET', '/api/admin/orders', { init: iD() }))).orders.find(x => x.phone === '+998 90 555 66 77');
+  assert.equal(o.org, 'Dunyo Мир Market', 'и в заказе');
+});
+
 await t('запуск приложения: функции, которые вызываются при создании S, не берут константы, объявленные ниже S (иначе пустой экран)', () => {
   const html = fs.readFileSync(path.join(root, 'src/app.html'), 'utf8');
   const s0 = html.indexOf('\nconst S={'), s1 = html.indexOf('\n};', s0);
