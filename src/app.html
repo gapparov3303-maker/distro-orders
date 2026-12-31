@@ -246,6 +246,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .trtk{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
 .trkc{display:grid;gap:8px}
 .trkr.off input{opacity:.5}
+.mtpg>.hint{margin:6px 0 12px}   /* экран покупателя «Тара и инвентарь»: пояснение не прилипает к карточкам ниже */
+.mtpg>.mytk{margin-top:12px}     /* и кнопка «Мои виды тары» не прилипает к рамке «Тары нет» */
 .payb .pt{font-weight:700;font-size:14px}
 /* раздел «Доставка»: вкладки одним рядом, одна кнопка продажи, одна рамка «нужно сделать», сжатые строки заказов */
 .crseg{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:4px;background:var(--surface-2);border:1.5px solid var(--edge);border-radius:14px;padding:4px;margin:0 0 12px}
@@ -3921,7 +3923,7 @@ async function loadMyTara(){
 }
 function renderMyTara(){
   const m=S.mtara;
-  let h='<div class="wrap page"><h1>'+L('Тара и инвентарь','Tara va inventar')+'</h1>';
+  let h='<div class="wrap page mtpg"><h1>'+L('Тара и инвентарь','Tara va inventar')+'</h1>';
   if(!S.auth)h+='<div class="empty"><b>'+L('Откройте через бота','Bot orqali oching')+'</b>'+L('Чтобы видеть свою тару, откройте приложение из бота в Telegram.','Tarangizni koʻrish uchun ilovani Telegramdagi botdan oching.')+'</div>';
   else if(!m.ok)h+='<div class="empty"><b>'+L('Загружаем','Yuklanmoqda')+'</b>'+L('Подождите секунду.','Bir soniya kuting.')+'</div>';
   else{

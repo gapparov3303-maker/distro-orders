@@ -13830,6 +13830,7 @@ await t('экран покупателя «Тара и инвентарь»: к�
   vm.runInContext("S.hub.me.sells=[{id:'d9'}];viewAs=()=>'shop';renderMyTara()", ctx);
   assert.ok(!ctx.view.innerHTML.includes('data-act="mytk"'), '«Смотреть как покупатель» — без кнопки');
   assert.ok(/a==='mytk'\)myTkGo\(\)/.test(html), 'нажатие подключено');
+  assert.ok(ctx.view.innerHTML.startsWith('<div class="wrap page mtpg">') && /\n\.mtpg>\.mytk\{margin-top:12px\}/.test(html) && /\n\.mtpg>\.hint\{margin:6px 0 12px\}/.test(html), 'кнопка и пояснение с отступом, не прилипают к рамке');
 });
 
 await t('запуск приложения: функции, которые вызываются при создании S, не берут константы, объявленные ниже S (иначе пустой экран)', () => {
